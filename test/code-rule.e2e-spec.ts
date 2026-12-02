@@ -9,7 +9,12 @@ import { configureApp } from '../src/app.setup.js';
 import { PermissionSource } from '../src/core/permission/permission-source.js';
 import { RequestContext } from '../src/core/tenant/request-context.js';
 import { CodeRuleService } from '../src/modules/code-rule/service/code-rule.service.js';
-import { CODE_USAGES } from '../src/modules/code-rule/service/usage-registry.js';
+import {
+  CODE_USAGES,
+  CodeUsageRegistry,
+} from '../src/modules/code-rule/service/usage-registry.js';
+import { CodeUsageDiagnostics } from '../src/modules/code-rule/service/usage-diagnostics.js';
+import { fieldUsageKey } from '../src/core/crud/crud-code.js';
 import { createTestModule } from './support/test-auth.js';
 import { assertTestDatabase } from './support/test-database.js';
 import { clearTestRedis, rawRedis } from './support/test-redis.js';
@@ -133,6 +138,60 @@ describe('T43真实MySQL编码分配、规则与用途隔离', () => {
         service.nextManyInTx(m, [{ usageKey: key, count }]),
       ),
     );
+
+  it('实际自动编码列或租户唯一索引不匹配时记录失败并保留登记基线和绑定', async () => {
+    assertTestDatabase(db.options.database, process.env.DB_NAME);
+    const usageKey = fieldUsageKey('crud', 'order/test', 'orderNo');
+    const boundRule = await bound('Qa-Schema-', '1', '1', usageKey);
+    const registry = app.get(CodeUsageRegistry);
+    const diagnostics = app.get(CodeUsageDiagnostics);
+    const invalid = vi.spyOn(diagnostics, 'invalid');
+    const definitions = vi.spyOn(diagnostics, 'definitions');
+    try {
+      for (const [alter, restore, detail] of [
+        [
+          'RENAME COLUMN order_no TO probe_order_no',
+          'RENAME COLUMN probe_order_no TO order_no',
+          '不存在',
+        ],
+        [
+          'MODIFY order_no VARCHAR(65) NOT NULL',
+          'MODIFY order_no VARCHAR(64) NOT NULL',
+          '长度',
+        ],
+        [
+          'DROP INDEX uk_order_test_order_no',
+          'ADD UNIQUE INDEX uk_order_test_order_no (tenant_id, order_no, active_guard)',
+          '唯一索引',
+        ],
+      ] as const) {
+        invalid.mockClear();
+        await db.query(`ALTER TABLE order_test ${alter}`);
+        try {
+          await registry.onApplicationBootstrap();
+          expect(invalid).toHaveBeenCalledWith(
+            { key: usageKey, resource: 'order/test', field: 'orderNo' },
+            expect.stringContaining(detail),
+          );
+          expect(definitions).not.toHaveBeenCalled();
+        } finally {
+          await db.query(`ALTER TABLE order_test ${restore}`);
+        }
+      }
+      await registry.onApplicationBootstrap();
+      expect(definitions).toHaveBeenCalledOnce();
+      const bindings = await db.query(
+        'SELECT rule_id FROM sys_code_binding WHERE usage_key = ?',
+        [usageKey],
+      );
+      expect(
+        bindings.map((binding: { rule_id: string }) => String(binding.rule_id)),
+      ).toEqual([String(boundRule.id)]);
+    } finally {
+      invalid.mockRestore();
+      definitions.mockRestore();
+    }
+  });
   it('序号监控按周期和最近编码搜索，规则过滤与租户边界仍生效', async () => {
     const first = await bound('search_');
     await bound('other_', '1', '1', 'other_code');

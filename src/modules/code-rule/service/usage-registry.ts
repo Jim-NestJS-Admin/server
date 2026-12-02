@@ -13,6 +13,14 @@ import { DataSource } from 'typeorm';
 import { AppConfigService } from '../../../core/config/app-config.service.js';
 import type { CodeUsage } from './rule-config.js';
 export const CODE_USAGES = Symbol('code-usages');
+type PhysicalCodeField = {
+  target: Pick<CodeUsage, 'key' | 'resource' | 'field'>;
+  tableName: string;
+  columnName: string;
+  length: number;
+  indexColumns: string[];
+};
+
 @Injectable()
 export class CodeUsageRegistry implements OnModuleInit, OnApplicationBootstrap {
   private readonly entries = new Map<string, CodeUsage>();
@@ -81,9 +89,56 @@ export class CodeUsageRegistry implements OnModuleInit, OnApplicationBootstrap {
         `编码字段登记失败：${failures.join('、')}，详见registration_failed日志`,
       );
   }
-  onApplicationBootstrap() {
-    if (!this.config.openApiExport)
-      this.diagnostics.definitions([...this.list(), ...this.crudUsages()]);
+  async onApplicationBootstrap() {
+    if (this.config.openApiExport) return;
+    const fields: PhysicalCodeField[] = [];
+    const usages = this.crudUsages(fields);
+    if (fields.length && !(await this.checkPhysicalFields(fields))) return;
+    this.diagnostics.definitions([...this.list(), ...usages]);
+  }
+  private async checkPhysicalFields(fields: PhysicalCodeField[]) {
+    const runner = this.db.createQueryRunner();
+    try {
+      const tables = new Map(
+        await Promise.all(
+          [...new Set(fields.map((field) => field.tableName))].map(
+            async (name) => [name, await runner.getTable(name)] as const,
+          ),
+        ),
+      );
+      let valid = true;
+      for (const field of fields) {
+        const table = tables.get(field.tableName);
+        const column = table?.findColumnByName(field.columnName);
+        const matchesIndex = (columns: string[]) =>
+          columns.length === field.indexColumns.length &&
+          field.indexColumns.every((name) => columns.includes(name));
+        const unique =
+          table?.indices.some(
+            (index) => index.isUnique && matchesIndex(index.columnNames),
+          ) || table?.uniques.some((index) => matchesIndex(index.columnNames));
+        let detail: string | undefined;
+        if (!column) detail = '数据库中的自动编码字段不存在';
+        else if (
+          !['varchar', 'char'].includes(column.type) ||
+          column.isNullable ||
+          Number(column.length) !== field.length
+        )
+          detail = '数据库中的自动编码字段类型、长度或可空性与声明不一致';
+        else if (!unique)
+          detail = '数据库中缺少租户、自动编码字段和 activeGuard 的唯一索引';
+        if (detail) {
+          valid = false;
+          this.diagnostics.invalid(field.target, detail);
+        }
+      }
+      return valid;
+    } catch (error) {
+      this.diagnostics.failure('读取数据库编码字段表结构失败', error);
+      return false;
+    } finally {
+      await runner.release();
+    }
   }
   addSource(
     name: string,
@@ -92,7 +147,7 @@ export class CodeUsageRegistry implements OnModuleInit, OnApplicationBootstrap {
     if (this.sources.has(name)) throw new Error('编码用途来源重复');
     this.sources.set(name, source);
   }
-  private crudUsages(): CodeUsage[] {
+  private crudUsages(physicalFields?: PhysicalCodeField[]): CodeUsage[] {
     const failures: string[] = [];
     const usages: CodeUsage[] = this.runtime.list().flatMap((r) =>
       [
@@ -112,20 +167,18 @@ export class CodeUsageRegistry implements OnModuleInit, OnApplicationBootstrap {
         r.fields
           .filter((f) => f.code)
           .flatMap((f): CodeUsage[] => {
-            const column = this.db
-              .getMetadata(r.entity)
-              .findColumnWithPropertyName(f.property);
+            const metadata = this.db.getMetadata(r.entity);
+            const column = metadata.findColumnWithPropertyName(f.property);
             const length = Number(column?.length);
-            const unique = this.db
-              .getMetadata(r.entity)
-              .indices.some(
-                (i) =>
-                  i.isUnique &&
-                  i.columns.length === 3 &&
-                  ['tenantId', f.property, 'activeGuard'].every((key) =>
-                    i.columns.some((c) => c.propertyName === key),
-                  ),
-              );
+            const unique = metadata.indices.find(
+              (i) =>
+                i.isUnique &&
+                i.columns.length === 3 &&
+                ['tenantId', f.property, 'activeGuard'].every((key) =>
+                  i.columns.some((c) => c.propertyName === key),
+                ),
+            );
+            const key = fieldUsageKey('crud', r.resource, f.property);
             if (
               !column ||
               !['varchar', 'char'].includes(String(column.type)) ||
@@ -142,7 +195,7 @@ export class CodeUsageRegistry implements OnModuleInit, OnApplicationBootstrap {
                 '自动编码字段必须为1至64位非空文本，并具有租户+字段+activeGuard唯一索引';
               this.diagnostics.invalid(
                 {
-                  key: fieldUsageKey('crud', r.resource, f.property),
+                  key,
                   resource: r.resource,
                   field: f.property,
                 },
@@ -151,9 +204,16 @@ export class CodeUsageRegistry implements OnModuleInit, OnApplicationBootstrap {
               failures.push(`${r.resource}.${f.property}${detail}`);
               return [];
             }
+            physicalFields?.push({
+              target: { key, resource: r.resource, field: f.property },
+              tableName: metadata.tablePath,
+              columnName: column.databaseName,
+              length,
+              indexColumns: unique.columns.map((item) => item.databaseName),
+            });
             return [
               {
-                key: fieldUsageKey('crud', r.resource, f.property),
+                key,
                 name: `${r.label} / ${f.label}`,
                 resource: r.resource,
                 field: f.property,

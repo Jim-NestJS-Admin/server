@@ -145,7 +145,9 @@ export async function advanceWorkflow(input: {
       register() {
         return undefined;
       },
-      getScript() {
+      getScript(language, element) {
+        // 条件连线会先探测脚本，无脚本时由白名单表达式解析器处理。
+        if (!language && element.type === 'bpmn:SequenceFlow') return undefined;
         throw new Error('审批执行禁止脚本');
       },
     },
@@ -268,7 +270,8 @@ export async function advanceWorkflow(input: {
   } catch (error) {
     throw policyFailure ?? error;
   } finally {
-    // 已结束/出错的execution不再发stop事件，等待它会让HTTP请求和事务永久悬挂。
-    if (engine.execution?.isRunning) await engine.stop();
+    // stop 会同步发起清理，但出错的定义不保证再发出 stop 确认。
+    if (engine.execution?.isRunning)
+      await Promise.race([engine.stop(), setImmediate()]);
   }
 }
