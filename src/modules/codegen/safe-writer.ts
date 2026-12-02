@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 /** 每个项目允许写入的子目录（架构「生成器的安全边界 · 只能写进白名单子目录」） */
 const ALLOWED: Record<'server' | 'admin', string[]> = {
@@ -63,21 +63,26 @@ export function resolveSafe(
   if (FORBIDDEN.test(rel))
     throw new UnsafePathError(`这个文件不允许生成：${rel}`);
   const realRoot = realPath(root);
-  const target = join(realRoot, ...parts);
+  const target = resolve(realRoot, rel);
+  const targetRelative = relative(realRoot, target);
+  if (
+    targetRelative.startsWith('..' + sep) ||
+    targetRelative === '..' ||
+    isAbsolute(targetRelative)
+  )
+    throw new UnsafePathError(`路径跳出了项目目录：${rel}`);
+  const rootPrefix = realRoot.endsWith(sep) ? realRoot : realRoot + sep;
   let probe = dirname(target);
   while (!existsSync(probe)) probe = dirname(probe);
   const realProbe = realPath(probe);
-  if (realProbe !== realRoot && !realProbe.startsWith(realRoot + sep))
+  if (realProbe !== realRoot && !realProbe.startsWith(rootPrefix))
     throw new UnsafePathError(`路径通过链接跳出了项目目录：${rel}`);
-  if (existsSync(target)) {
-    const realTarget = realPath(target);
-    if (!realTarget.startsWith(realRoot + sep))
-      throw new UnsafePathError(`文件是指向项目外的链接：${rel}`);
-  }
   // 项目内链接也不能把白名单路径重定向到 .git、配置或其他禁止目录。
   const realTarget = existsSync(target)
     ? realPath(target)
     : join(realProbe, relative(probe, target));
+  if (!realTarget.startsWith(rootPrefix))
+    throw new UnsafePathError(`文件是指向项目外的链接：${rel}`);
   const realRelative = relative(realRoot, realTarget).split(sep).join('/');
   if (
     !ALLOWED[project].some((prefix) => realRelative.startsWith(prefix)) ||
