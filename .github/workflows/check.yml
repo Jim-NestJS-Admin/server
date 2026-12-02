@@ -1,6 +1,9 @@
 name: 后端检查
 on: [push, pull_request]
 
+permissions:
+  contents: read
+
 # 架构「部署与 CI」：代码检查、单元测试、租户隔离等端到端测试、构建、接口文档一致性；
 # 安全基线（T25）：依赖漏洞检查、密钥泄露检查。
 jobs:

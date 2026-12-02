@@ -2,6 +2,7 @@ import { HttpStatus } from '@nestjs/common';
 import type { CookieOptions, Request, Response } from 'express';
 import { BusinessException } from '../exceptions/business.exception.js';
 import { ErrorCode } from '../exceptions/error-code.js';
+import { trimOriginTrailingSlashes } from '../security/origin.js';
 
 /** 刷新令牌 Cookie（契约 auth-session.md）：只在调用 /admin/auth/* 时带上，前端读不到 */
 export const REFRESH_COOKIE = 'jna_rt';
@@ -53,7 +54,7 @@ export function readBearer(req: Request): string | null {
  * 浏览器跨站请求带不上 SameSite=Strict 的 Cookie，这里再加一道（架构「安全基线 · CSRF」）。
  */
 export function assertAdminOrigin(req: Request, allowed: string[]): void {
-  const origin = req.headers.origin?.replace(/\/+$/, '');
+  const origin = trimOriginTrailingSlashes(req.headers.origin ?? '');
   if (!origin || !allowed.includes(origin))
     throw new BusinessException(
       ErrorCode.Forbidden,

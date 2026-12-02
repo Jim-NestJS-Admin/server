@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { assertAdminOrigin } from '../auth/http.js';
 import {
   corsDelegate,
   endpointOfPath,
@@ -95,6 +96,18 @@ describe('按端跨域', () => {
       'https://www.example.com',
     );
     expect(run('/app/x', 'https://admin.example.com')).toBe(false);
+  });
+
+  it('跨域和会话检查按相同规则去掉源站末尾斜杠', () => {
+    const allowed = ['https://admin.example.com'];
+    const origin = allowed[0] + '///';
+    expect(run('/admin/users', origin)).toBe(allowed[0]);
+    expect(() =>
+      assertAdminOrigin({ headers: { origin } } as Request, allowed),
+    ).not.toThrow();
+    expect(() =>
+      assertAdminOrigin({ headers: { origin: '///' } } as Request, allowed),
+    ).toThrow('请求来源不被允许');
   });
 
   it('/open 和基础接口一律不开跨域；没带 Origin 也不回', () => {

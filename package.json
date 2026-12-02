@@ -10,6 +10,11 @@
     "node": ">=22"
   },
   "packageManager": "pnpm@10.28.0",
+  "pnpm": {
+    "overrides": {
+      "exceljs@4.4.0>uuid": "11.1.1"
+    }
+  },
   "scripts": {
     "bootstrap:local": "nest build && node dist/scripts/bootstrap-local.js",
     "migration:local": "nest build && node dist/scripts/bootstrap-local.js --migrate-only",
@@ -68,7 +73,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@nestjs/cli": "^12.0.0",
+    "@nestjs/cli": "^12.0.15",
     "@nestjs/schematics": "^12.0.0",
     "@nestjs/testing": "^12.0.1",
     "@types/ali-oss": "^6.23.4",
