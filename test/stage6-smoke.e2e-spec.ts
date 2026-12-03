@@ -195,7 +195,11 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       throw new Error('OAuth换令牌失败：' + JSON.stringify(result.body));
     return { result, code, verifier };
   }
-  async function login(index: number, username = 'admin') {
+  async function login(
+    index: number,
+    username = 'admin',
+    candidate = password,
+  ) {
     const challenge = await http()
       .get('/admin/auth/captcha')
       .set('X-Tenant-Code', codes[index])
@@ -210,7 +214,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     const response = await http()
       .post('/admin/auth/login')
       .set('X-Tenant-Code', codes[index])
-      .send({ username, password, captchaId, captchaCode: answer })
+      .send({ username, password: candidate, captchaId, captchaCode: answer })
       .expect(200);
     expect(response.body.code).toBe(1000);
     return response.body.data.accessToken as string;
@@ -1547,12 +1551,27 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     const grant = mine.body.data.list.find(
       (item: { active: boolean }) => item.active,
     ) as { id: string };
-    expect(grant).toBeDefined();
+    expect(grant).toMatchObject({
+      clientId: oauthClientId,
+      orgId: orgs[0],
+      audience,
+      active: true,
+      scopes: expect.arrayContaining(['ai:read']),
+    });
     await post('oauth/grant/revoke-mine', tokens[1], { id: grant.id }).expect(
       404,
     );
     await post('oauth/grant/revoke-mine', tokens[0], { id: grant.id }).expect(
       200,
+    );
+    const after = await http()
+      .get('/admin/oauth/grant/mine')
+      .set('Authorization', `Bearer ${tokens[0]}`)
+      .expect(200);
+    expect(after.body.data.list).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: grant.id, active: false }),
+      ]),
     );
     await expect(
       app
@@ -2636,5 +2655,47 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       roleIds: ['999999999999999999'],
     }).expect(400);
     expect(await counts()).toEqual(before);
+  });
+
+  it('本人改密拒绝错误原密码，改密成功后旧会话失效并能用新密码登录', async () => {
+    const endpoint = 'system/user/change-password';
+    const username = 'password-regression';
+    const passwordHash = await app
+      .get(SystemTenantService)
+      .passwordHash(password);
+    const id = await context.run({ tenantId: tenants[0] }, () =>
+      repos.for(SystemUser).insert({
+        username,
+        nickname: '改密测试成员',
+        passwordHash,
+        enabled: true,
+        locale: 'zh-CN',
+      }),
+    );
+    const me = (token: string) =>
+      http()
+        .get('/admin/system/user/me')
+        .set('Authorization', `Bearer ${token}`);
+    const session = await login(0, username);
+    const { version } = (await me(session).expect(200)).body.data;
+    const nextPassword = `Regression9!${randomUUID()}`;
+    await post(endpoint, session, {
+      version,
+      oldPassword: 'wrong-test-password',
+      password: nextPassword,
+    }).expect(400);
+    expect((await me(session).expect(200)).body.data.version).toBe(version);
+    await post(endpoint, session, {
+      version,
+      oldPassword: password,
+      password: nextPassword,
+    }).expect(200);
+    await me(session).expect(401);
+    const nextSession = await login(0, username, nextPassword);
+    expect((await me(nextSession).expect(200)).body.data).toMatchObject({
+      id,
+      username,
+      version: version + 1,
+    });
   });
 });
