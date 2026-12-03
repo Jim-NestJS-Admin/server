@@ -1,5 +1,6 @@
 import { CreateOrderTest1814906215522 } from '../database/migrations/1814906215522-CreateOrderTest.js';
 import { FormVersionArchive1814906215523 } from '../database/migrations/1814906215523-FormVersionArchive.js';
+import { SystemSelfProfile1814906215525 } from '../database/migrations/1814906215525-SystemSelfProfile.js';
 import { WorkflowApplication1814906215524 } from '../database/migrations/1814906215524-WorkflowApplication.js';
 import { CodeRuleService } from '../modules/code-rule/service/code-rule.service.js';
 import { FormSubmission1794621600000 } from '../database/migrations/1794621600000-FormSubmission.js';
@@ -138,6 +139,7 @@ async function bootstrapLocal(): Promise<void> {
           CreateOrderTest1814906215522,
           FormVersionArchive1814906215523,
           WorkflowApplication1814906215524,
+          SystemSelfProfile1814906215525,
         ],
     namingStrategy: new SnakeNamingStrategy(),
     synchronize: false,

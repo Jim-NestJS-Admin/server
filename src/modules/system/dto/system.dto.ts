@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
+  IsEmail,
   IsInt,
   IsOptional,
   IsString,
@@ -46,6 +48,42 @@ export class ChangeSystemAvatar {
   @MaxLength(500)
   avatar: string | null;
 }
+export const SELF_AVATAR_PATH = '/admin/system/user/avatar';
+export const MAX_AVATAR_BYTES = 256 * 1024;
+
+export class UploadSystemAvatar {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  version: number;
+}
+
+export class UpdateSystemProfile {
+  @ApiProperty() @IsInt() @Min(1) version: number;
+  @ApiProperty()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @Length(1, 100)
+  nickname: string;
+  @ApiProperty({ type: String, nullable: true })
+  @ValidateIf((_object, value) => value !== null)
+  @IsEmail()
+  @MaxLength(254)
+  email: string | null;
+  @ApiProperty({ type: String, nullable: true })
+  @ValidateIf((_object, value) => value !== null)
+  @IsString()
+  @Matches(/^\+?[0-9][0-9 ()-]{5,24}$/)
+  phone: string | null;
+  @ApiProperty({ type: String, nullable: true })
+  @ValidateIf((_object, value) => value !== null)
+  @IsString()
+  @MaxLength(250)
+  bio: string | null;
+}
+
 export class SystemMutationResult {
   @ApiProperty({ type: String }) id: string;
 }
@@ -53,6 +91,9 @@ export class SystemSelfAccount {
   @ApiProperty({ type: String }) id: string;
   @ApiProperty() username: string;
   @ApiProperty() nickname: string;
+  @ApiProperty({ type: String, nullable: true }) email: string | null;
+  @ApiProperty({ type: String, nullable: true }) phone: string | null;
+  @ApiProperty({ type: String, nullable: true }) bio: string | null;
   @ApiProperty({ type: String, nullable: true }) avatar: string | null;
   @ApiProperty() version: number;
 }

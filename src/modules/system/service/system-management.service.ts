@@ -25,7 +25,14 @@ import {
   SystemMenu,
   SystemUserSupervisor,
 } from '../entity/system.entity.js';
-import type { CreateSystemUser, SystemSelfAccount } from '../dto/system.dto.js';
+import {
+  MAX_AVATAR_BYTES,
+  SELF_AVATAR_PATH,
+  type CreateSystemUser,
+  type SystemSelfAccount,
+  type UpdateSystemProfile,
+} from '../dto/system.dto.js';
+import { inspectFile } from '../../file/file.policy.js';
 import { validOrganizations } from './organization-policy.js';
 
 /** 公共管理资源的写入仍走BaseService，提交后才失效权限缓存。 */
@@ -73,34 +80,81 @@ export class SystemUserService extends BaseService<SystemUser> {
   @Inject(TenantQuotaService)
   private readonly quota?: TenantQuotaService;
   async selfAccount(): Promise<SystemSelfAccount> {
-    const id = this.context.current().userId;
-    const row = await this.repos
-      .for(SystemUser)
-      .query('u')
-      .where('u.id = :id', { id })
-      .getOne();
-    if (!row?.enabled) throw crudErrors.notFound();
-    return this.accountView(row);
+    return this.accountView(
+      await this.getSelf(undefined, ['u.email', 'u.phone', 'u.bio']),
+    );
   }
 
-  async changeAvatar(
-    version: number,
-    avatar: string | null,
-  ): Promise<SystemSelfAccount> {
+  async selfAvatar() {
+    const row = await this.getSelf(undefined, ['u.avatarData']);
+    if (!row.avatarData || !row.avatarMime) throw crudErrors.notFound();
+    return { data: row.avatarData, mime: row.avatarMime };
+  }
+
+  async uploadAvatar(version: number, avatarData: Buffer) {
+    const { mime: avatarMime } = await inspectFile(avatarData, {
+      maxBytes: MAX_AVATAR_BYTES,
+      mimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+    });
+    return this.updateSelf(version, { avatar: null, avatarData, avatarMime });
+  }
+
+  changeAvatar(version: number, avatar: string | null) {
+    return this.updateSelf(version, {
+      avatar,
+      avatarData: null,
+      avatarMime: null,
+    });
+  }
+
+  updateProfile({ version, ...profile }: UpdateSystemProfile) {
+    return this.updateSelf(version, profile);
+  }
+
+  private async getSelf(manager?: CrudTx['manager'], extra: string[] = []) {
     const id = this.context.current().userId;
+    const query = this.repos
+      .for(SystemUser)
+      .query('u', manager)
+      .addSelect(['u.accountType', ...extra])
+      .where('u.id = :id', { id });
+    if (manager) query.setLock('pessimistic_write');
+    const row = await query.getOne();
+    if (!row?.enabled || row.accountType === 'service')
+      throw crudErrors.notFound();
+    return row;
+  }
+
+  private updateSelf(
+    version: number,
+    values: Partial<
+      Pick<
+        SystemUser,
+        | 'nickname'
+        | 'email'
+        | 'phone'
+        | 'bio'
+        | 'avatar'
+        | 'avatarData'
+        | 'avatarMime'
+      >
+    >,
+  ) {
     return this.transaction(async (tx) => {
-      const users = this.repos.for(SystemUser);
-      const row = await users
-        .query('u', tx.manager)
-        .where('u.id = :id', { id })
-        .setLock('pessimistic_write')
-        .getOne();
-      if (!row?.enabled || row.accountType === 'service')
-        throw crudErrors.notFound();
+      const row = await this.getSelf(tx.manager, [
+        'u.email',
+        'u.phone',
+        'u.bio',
+      ]);
       if (row.version !== version) throw crudErrors.versionConflict();
-      if (row.avatar === avatar) return this.accountView(row);
-      await users.update([row.id], { avatar }, tx.manager);
-      row.avatar = avatar;
+      const unchanged = Object.entries(values).every(([key, value]) =>
+        key === 'avatarData'
+          ? value === null && !row.avatarMime
+          : Reflect.get(row, key) === value,
+      );
+      if (unchanged) return this.accountView(row);
+      await this.repos.for(SystemUser).update([row.id], values, tx.manager);
+      Object.assign(row, values);
       row.version += 1;
       return this.accountView(row);
     });
@@ -111,7 +165,10 @@ export class SystemUserService extends BaseService<SystemUser> {
       id: row.id,
       username: row.username,
       nickname: row.nickname,
-      avatar: row.avatar,
+      email: row.email ?? null,
+      phone: row.phone ?? null,
+      bio: row.bio ?? null,
+      avatar: row.avatarMime ? SELF_AVATAR_PATH : row.avatar,
       version: row.version,
     };
   }

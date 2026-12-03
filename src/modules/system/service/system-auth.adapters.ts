@@ -5,6 +5,7 @@ import {
   type AuthUser,
 } from '../../../core/auth/auth-user.store.js';
 import { PermissionSource } from '../../../core/permission/permission-source.js';
+import { SELF_AVATAR_PATH } from '../dto/system.dto.js';
 import { SystemDirectory } from './system-directory.service.js';
 
 @Injectable()
@@ -36,7 +37,7 @@ export class SystemAuthUserStore extends AuthUserStore {
           id: user.id,
           username: user.username,
           nickname: user.nickname,
-          avatar: user.avatar,
+          avatar: user.avatarMime ? SELF_AVATAR_PATH : user.avatar,
           enabled: user.enabled,
           locale: user.locale,
         }

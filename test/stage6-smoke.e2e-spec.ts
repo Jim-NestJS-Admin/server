@@ -451,6 +451,100 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     expect((await me().expect(200)).body.data.avatar).toBeNull();
   });
 
+  it('普通账号可以上传、读取和移除本人头像并更新个人资料', async () => {
+    const token = limitedToken;
+    const me = () =>
+      http()
+        .get('/admin/system/user/me')
+        .set('Authorization', `Bearer ${token}`);
+    const avatar = (access: string) =>
+      http()
+        .get('/admin/system/user/avatar')
+        .set('Authorization', `Bearer ${access}`);
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4VsAAAAASUVORK5CYII=',
+      'base64',
+    );
+    const upload = (version: number, data: Buffer) =>
+      http()
+        .post('/admin/system/user/upload-avatar')
+        .set('Authorization', `Bearer ${token}`)
+        .field('version', String(version))
+        .attach('file', data, {
+          filename: 'avatar.png',
+          contentType: 'image/png',
+        });
+    const before = (await me().expect(200)).body.data;
+    await http().get('/admin/system/user/avatar').expect(401);
+    await upload(before.version, Buffer.from('<svg/>')).expect(400);
+    await upload(before.version, Buffer.alloc(256 * 1024 + 1)).expect(413);
+    const updated = (await upload(before.version, png).expect(200)).body.data;
+    expect(updated.avatar).toBe('/admin/system/user/avatar');
+    const downloaded = await avatar(token)
+      .buffer(true)
+      .expect('Content-Type', 'image/png')
+      .expect(200);
+    expect(downloaded.body).toEqual(png);
+    await avatar(tokens[1]).expect(404);
+    await upload(before.version, png).expect(409);
+
+    const fields = {
+      nickname: '验收中的个人资料',
+      email: 'profile@example.test',
+      phone: '+86 13800138000',
+      bio: '隔离测试账号',
+    };
+    await post('system/user/update-profile', token, {
+      ...fields,
+      version: updated.version,
+      id: '1',
+    }).expect(400);
+    await post('system/user/update-profile', token, {
+      ...fields,
+      version: updated.version,
+      email: 'invalid',
+    }).expect(400);
+    const saved = (
+      await post('system/user/update-profile', token, {
+        ...fields,
+        version: updated.version,
+        nickname: `  ${fields.nickname}  `,
+      }).expect(200)
+    ).body.data;
+    expect(saved).toMatchObject({
+      ...fields,
+      id: before.id,
+      version: updated.version + 1,
+    });
+    expect((await me().expect(200)).body.data).toEqual(saved);
+    const other = await http()
+      .get('/admin/system/user/me')
+      .set('Authorization', `Bearer ${tokens[1]}`)
+      .expect(200);
+    expect(other.body.data.email).toBeNull();
+    const session = await http()
+      .get('/admin/session/profile')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(session.body.data.user).toMatchObject({
+      nickname: fields.nickname,
+      avatar: '/admin/system/user/avatar',
+    });
+    expect(session.body.data.user).not.toHaveProperty('email');
+    const cleared = await post('system/user/change-avatar', token, {
+      version: saved.version,
+      avatar: null,
+    }).expect(200);
+    await avatar(token).expect(404);
+    await post('system/user/update-profile', token, {
+      version: cleared.body.data.version,
+      nickname: before.nickname,
+      email: null,
+      phone: null,
+      bio: null,
+    }).expect(200);
+  });
+
   it('新增列表按统一页面描述开放查询，密文字段不能进入搜索和筛选', async () => {
     const queries: Record<string, Record<string, unknown>> = {
       'oauth/client': {
