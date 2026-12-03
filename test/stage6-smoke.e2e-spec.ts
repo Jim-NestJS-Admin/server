@@ -406,6 +406,51 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     await post('platform/tenant/page', tokens[0], {}).expect(403);
   });
 
+  it('当前账号可更新及清空自己的头像，校验 URL 和记录版本', async () => {
+    const token = limitedToken;
+    const me = () =>
+      http()
+        .get('/admin/system/user/me')
+        .set('Authorization', `Bearer ${token}`);
+    const before = (await me().expect(200)).body.data;
+    const avatar = 'https://example.invalid/avatar.png';
+    await post('system/user/change-avatar', token, {
+      version: before.version,
+      avatar: 'http://example.invalid/avatar.png',
+    }).expect(400);
+    await post('system/user/change-avatar', token, {
+      version: before.version,
+      avatar,
+      id: '1',
+    }).expect(400);
+    const result = (
+      await post('system/user/change-avatar', token, {
+        version: before.version,
+        avatar,
+      }).expect(200)
+    ).body.data;
+    expect(result).toMatchObject({
+      id: before.id,
+      version: before.version + 1,
+      avatar,
+    });
+    expect((await me().expect(200)).body.data).toEqual(result);
+    const profile = await http()
+      .get('/admin/session/profile')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(profile.body.data.user.avatar).toBe(avatar);
+    await post('system/user/change-avatar', token, {
+      version: before.version,
+      avatar: null,
+    }).expect(409);
+    await post('system/user/change-avatar', token, {
+      version: result.version,
+      avatar: null,
+    }).expect(200);
+    expect((await me().expect(200)).body.data.avatar).toBeNull();
+  });
+
   it('新增列表按统一页面描述开放查询，密文字段不能进入搜索和筛选', async () => {
     const queries: Record<string, Record<string, unknown>> = {
       'oauth/client': {

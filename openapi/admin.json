@@ -1203,6 +1203,22 @@
         ],
         "type": "object"
       },
+      "ChangeSystemAvatar": {
+        "properties": {
+          "avatar": {
+            "nullable": true,
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "version",
+          "avatar"
+        ],
+        "type": "object"
+      },
       "ChangeSystemPassword": {
         "properties": {
           "oldPassword": {
@@ -13608,6 +13624,10 @@
       },
       "SystemSelfAccount": {
         "properties": {
+          "avatar": {
+            "nullable": true,
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -13625,6 +13645,7 @@
           "id",
           "username",
           "nickname",
+          "avatar",
           "version"
         ],
         "type": "object"
@@ -33860,6 +33881,98 @@
           "code": "system:user-supervisor:update",
           "risk": "normal"
         }
+      }
+    },
+    "/admin/system/user/change-avatar": {
+      "post": {
+        "operationId": "systemUserChangeAvatar",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeSystemAvatar"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SystemSelfAccount"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4001：没有登录、访问令牌无效或会话已失效"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4004：数据不存在或无权访问"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4009：数据已被他人修改，请刷新后重试"
+          }
+        },
+        "summary": "通过 HTTPS 图片地址更新本人头像",
+        "tags": [
+          "system/user 用户"
+        ]
       }
     },
     "/admin/system/user/change-password": {

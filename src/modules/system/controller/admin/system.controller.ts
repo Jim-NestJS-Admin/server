@@ -29,6 +29,7 @@ import {
 } from '../../service/system-management.service.js';
 import {
   CreateSystemUser,
+  ChangeSystemAvatar,
   ChangeSystemPassword,
   ResetSystemPassword,
   SystemMutationResult,
@@ -108,6 +109,20 @@ export class SystemUserController extends BaseController<SystemUser> {
   @ApiErrors(400, 403, 404, 409)
   resetPassword(@Body() body: ResetSystemPassword) {
     return this.users.setPassword(body.id, body.version, body.password);
+  }
+
+  @Post('change-avatar')
+  @HttpCode(200)
+  @LoginOnly()
+  @ApiOperation({
+    operationId: 'systemUserChangeAvatar',
+    summary: '通过 HTTPS 图片地址更新本人头像',
+  })
+  @ApiBody({ type: ChangeSystemAvatar })
+  @ApiResult(SystemSelfAccount)
+  @ApiErrors(400, 401, 404, 409)
+  changeAvatar(@Body() body: ChangeSystemAvatar) {
+    return this.users.changeAvatar(body.version, body.avatar);
   }
 
   @Post('change-password')

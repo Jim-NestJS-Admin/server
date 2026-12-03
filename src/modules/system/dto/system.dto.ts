@@ -4,6 +4,9 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUrl,
+  MaxLength,
+  ValidateIf,
   Length,
   Matches,
   Min,
@@ -35,6 +38,14 @@ export class ChangeSystemPassword {
   @ApiProperty({ writeOnly: true }) @IsString() oldPassword: string;
   @ApiProperty({ writeOnly: true }) @IsString() password: string;
 }
+export class ChangeSystemAvatar {
+  @ApiProperty() @IsInt() @Min(1) version: number;
+  @ApiProperty({ type: String, nullable: true })
+  @ValidateIf((_object, value) => value !== null)
+  @IsUrl({ protocols: ['https'], require_protocol: true, disallow_auth: true })
+  @MaxLength(500)
+  avatar: string | null;
+}
 export class SystemMutationResult {
   @ApiProperty({ type: String }) id: string;
 }
@@ -42,5 +53,6 @@ export class SystemSelfAccount {
   @ApiProperty({ type: String }) id: string;
   @ApiProperty() username: string;
   @ApiProperty() nickname: string;
+  @ApiProperty({ type: String, nullable: true }) avatar: string | null;
   @ApiProperty() version: number;
 }

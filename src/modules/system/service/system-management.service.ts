@@ -25,7 +25,7 @@ import {
   SystemMenu,
   SystemUserSupervisor,
 } from '../entity/system.entity.js';
-import type { CreateSystemUser } from '../dto/system.dto.js';
+import type { CreateSystemUser, SystemSelfAccount } from '../dto/system.dto.js';
 import { validOrganizations } from './organization-policy.js';
 
 /** 公共管理资源的写入仍走BaseService，提交后才失效权限缓存。 */
@@ -72,12 +72,7 @@ export class SystemUserService extends BaseService<SystemUser> {
   @Optional()
   @Inject(TenantQuotaService)
   private readonly quota?: TenantQuotaService;
-  async selfAccount(): Promise<{
-    id: string;
-    username: string;
-    nickname: string;
-    version: number;
-  }> {
+  async selfAccount(): Promise<SystemSelfAccount> {
     const id = this.context.current().userId;
     const row = await this.repos
       .for(SystemUser)
@@ -85,10 +80,38 @@ export class SystemUserService extends BaseService<SystemUser> {
       .where('u.id = :id', { id })
       .getOne();
     if (!row?.enabled) throw crudErrors.notFound();
+    return this.accountView(row);
+  }
+
+  async changeAvatar(
+    version: number,
+    avatar: string | null,
+  ): Promise<SystemSelfAccount> {
+    const id = this.context.current().userId;
+    return this.transaction(async (tx) => {
+      const users = this.repos.for(SystemUser);
+      const row = await users
+        .query('u', tx.manager)
+        .where('u.id = :id', { id })
+        .setLock('pessimistic_write')
+        .getOne();
+      if (!row?.enabled || row.accountType === 'service')
+        throw crudErrors.notFound();
+      if (row.version !== version) throw crudErrors.versionConflict();
+      if (row.avatar === avatar) return this.accountView(row);
+      await users.update([row.id], { avatar }, tx.manager);
+      row.avatar = avatar;
+      row.version += 1;
+      return this.accountView(row);
+    });
+  }
+
+  private accountView(row: SystemUser): SystemSelfAccount {
     return {
       id: row.id,
       username: row.username,
       nickname: row.nickname,
+      avatar: row.avatar,
       version: row.version,
     };
   }
