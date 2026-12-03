@@ -52,7 +52,13 @@ export class EndpointGuard implements CanActivate {
   private readonly audit: PlatformAuditSink;
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
-    if (ctx.getType() !== 'http') return false;
+    const type = ctx.getType<'http' | 'mcp'>();
+    if (type === 'mcp') {
+      // MCP 请求只有通过 OAuth 和入口权限校验后才会绑定到内部请求对象。
+      const request = ctx.getArgByIndex<{ request?: object }>(1)?.request;
+      return !!(request && this.internal?.principal(request));
+    }
+    if (type !== 'http') return false;
     // 只认控制器上的 @Public：方法上的标记不生效（启动检查也会直接拒绝），避免后台控制器里藏一个免登录的方法
     if (this.reflector.get<boolean>(PUBLIC_KEY, ctx.getClass())) return true;
     const endpoint = this.reflector.get<EndpointKind | undefined>(

@@ -1721,6 +1721,53 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       : result.body;
     expect(message.result?.isError).not.toBe(true);
     expect(JSON.parse(message.result.content[0].text)).toHaveProperty('list');
+    const protocolRequest = async (method: string, params: object = {}) => {
+      const reply = await http()
+        .post('/mcp')
+        .set('Authorization', `Bearer ${mcpToken}`)
+        .set('Accept', 'application/json, text/event-stream')
+        .send({ jsonrpc: '2.0', id: randomUUID(), method, params })
+        .expect(200);
+      const event = reply.text
+        .split('\n')
+        .findLast((line) => line.startsWith('data: '));
+      return event ? JSON.parse(event.slice(6)) : reply.body;
+    };
+    const discovered = await protocolRequest('tools/call', {
+      name: 'list_resources',
+      arguments: {},
+    });
+    expect(JSON.parse(discovered.result.content[0].text).resources).toContain(
+      'system.parameter',
+    );
+    const concreteResources = await protocolRequest('resources/list');
+    expect(concreteResources.result.resources).toEqual([]);
+    const templates = await protocolRequest('resources/templates/list');
+    expect(templates.result.resourceTemplates).toContainEqual(
+      expect.objectContaining({ uriTemplate: 'jim-admin://schema/{resource}' }),
+    );
+    const defaultQuery = await protocolRequest('tools/call', {
+      name: 'query',
+      arguments: { resource: 'system.parameter' },
+    });
+    expect(defaultQuery.result.isError).not.toBe(true);
+    expect(JSON.parse(defaultQuery.result.content[0].text)).toHaveProperty(
+      'list',
+    );
+    const uri = 'jim-admin://schema/system.parameter';
+    const schema = await protocolRequest('resources/read', { uri });
+    expect(schema.result.contents[0]).toMatchObject({
+      uri,
+      mimeType: 'application/json',
+    });
+    expect(JSON.parse(schema.result.contents[0].text)).toMatchObject({
+      resource: 'system.parameter',
+    });
+    const hidden = await protocolRequest('resources/read', {
+      uri: 'jim-admin://schema/mcp.operation',
+    });
+    expect(hidden.error).toBeDefined();
+    expect(hidden.result).toBeUndefined();
     await expect(
       mcpCall('system.parameter', 'add', { data: { key: '', value: 1 } }),
     ).rejects.toThrow();
