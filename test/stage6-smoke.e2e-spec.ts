@@ -490,6 +490,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
 
     const fields = {
       nickname: '验收中的个人资料',
+      fullName: 'Élodie Anne-Marie Smith',
       email: 'profile@example.test',
       phone: '+86 13800138000',
       bio: '隔离测试账号',
@@ -531,14 +532,24 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       avatar: '/admin/system/user/avatar',
     });
     expect(session.body.data.user).not.toHaveProperty('email');
-    const cleared = await post('system/user/change-avatar', token, {
+    expect(session.body.data.user).not.toHaveProperty('fullName');
+    const chinese = await post('system/user/update-profile', token, {
+      ...fields,
       version: saved.version,
+      fullName: '欧阳小明',
+    }).expect(200);
+    expect(chinese.body.data.fullName).toBe('欧阳小明');
+    expect((await me().expect(200)).body.data.fullName).toBe('欧阳小明');
+    const cleared = await post('system/user/change-avatar', token, {
+      version: chinese.body.data.version,
       avatar: null,
     }).expect(200);
     await avatar(token).expect(404);
+    expect(cleared.body.data.fullName).toBe('欧阳小明');
     await post('system/user/update-profile', token, {
       version: cleared.body.data.version,
       nickname: before.nickname,
+      fullName: null,
       email: null,
       phone: null,
       bio: null,

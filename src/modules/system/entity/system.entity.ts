@@ -49,6 +49,8 @@ export class SystemUser extends BaseEntity {
   @Length(1, 100)
   @Column({ type: 'varchar', length: 100 })
   nickname: string;
+  @Column({ type: 'varchar', length: 120, nullable: true, select: false })
+  fullName!: string | null;
   @CrudField({ label: '头像', nullable: true, list: false })
   @IsOptional()
   @IsString()

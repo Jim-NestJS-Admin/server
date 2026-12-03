@@ -35,6 +35,8 @@ import {
 import { inspectFile } from '../../file/file.policy.js';
 import { validOrganizations } from './organization-policy.js';
 
+const SELF_PROFILE_COLUMNS = ['u.fullName', 'u.email', 'u.phone', 'u.bio'];
+
 /** 公共管理资源的写入仍走BaseService，提交后才失效权限缓存。 */
 export abstract class SystemCrudService<
   T extends BaseEntity,
@@ -81,7 +83,7 @@ export class SystemUserService extends BaseService<SystemUser> {
   private readonly quota?: TenantQuotaService;
   async selfAccount(): Promise<SystemSelfAccount> {
     return this.accountView(
-      await this.getSelf(undefined, ['u.email', 'u.phone', 'u.bio']),
+      await this.getSelf(undefined, SELF_PROFILE_COLUMNS),
     );
   }
 
@@ -107,8 +109,11 @@ export class SystemUserService extends BaseService<SystemUser> {
     });
   }
 
-  updateProfile({ version, ...profile }: UpdateSystemProfile) {
-    return this.updateSelf(version, profile);
+  updateProfile({ version, fullName, ...profile }: UpdateSystemProfile) {
+    return this.updateSelf(version, {
+      ...profile,
+      ...(fullName === undefined ? {} : { fullName }),
+    });
   }
 
   private async getSelf(manager?: CrudTx['manager'], extra: string[] = []) {
@@ -131,6 +136,7 @@ export class SystemUserService extends BaseService<SystemUser> {
       Pick<
         SystemUser,
         | 'nickname'
+        | 'fullName'
         | 'email'
         | 'phone'
         | 'bio'
@@ -141,11 +147,7 @@ export class SystemUserService extends BaseService<SystemUser> {
     >,
   ) {
     return this.transaction(async (tx) => {
-      const row = await this.getSelf(tx.manager, [
-        'u.email',
-        'u.phone',
-        'u.bio',
-      ]);
+      const row = await this.getSelf(tx.manager, SELF_PROFILE_COLUMNS);
       if (row.version !== version) throw crudErrors.versionConflict();
       const unchanged = Object.entries(values).every(([key, value]) =>
         key === 'avatarData'
@@ -165,6 +167,7 @@ export class SystemUserService extends BaseService<SystemUser> {
       id: row.id,
       username: row.username,
       nickname: row.nickname,
+      fullName: row.fullName ?? null,
       email: row.email ?? null,
       phone: row.phone ?? null,
       bio: row.bio ?? null,

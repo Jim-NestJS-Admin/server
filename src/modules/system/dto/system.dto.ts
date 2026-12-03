@@ -67,6 +67,15 @@ export class UpdateSystemProfile {
   @IsString()
   @Length(1, 100)
   nickname: string;
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: 120 })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() || null : value,
+  )
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  @Matches(/^[^\p{Cc}\p{Cs}]+$/u)
+  fullName?: string | null;
   @ApiProperty({ type: String, nullable: true })
   @ValidateIf((_object, value) => value !== null)
   @IsEmail()
@@ -91,6 +100,7 @@ export class SystemSelfAccount {
   @ApiProperty({ type: String }) id: string;
   @ApiProperty() username: string;
   @ApiProperty() nickname: string;
+  @ApiProperty({ type: String, nullable: true }) fullName: string | null;
   @ApiProperty({ type: String, nullable: true }) email: string | null;
   @ApiProperty({ type: String, nullable: true }) phone: string | null;
   @ApiProperty({ type: String, nullable: true }) bio: string | null;

@@ -13636,6 +13636,10 @@
             "nullable": true,
             "type": "string"
           },
+          "fullName": {
+            "nullable": true,
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -13657,6 +13661,7 @@
           "id",
           "username",
           "nickname",
+          "fullName",
           "email",
           "phone",
           "bio",
@@ -14959,6 +14964,11 @@
             "type": "string"
           },
           "email": {
+            "nullable": true,
+            "type": "string"
+          },
+          "fullName": {
+            "maxLength": 120,
             "nullable": true,
             "type": "string"
           },
