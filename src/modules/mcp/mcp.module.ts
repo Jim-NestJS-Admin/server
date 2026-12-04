@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { McpModule as NestMcpModule } from '@nestjs/mcp';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { OAuthModule } from '../oauth/oauth.module.js';
 import { SystemModule } from '../system/system.module.js';
@@ -14,6 +15,7 @@ import {
 } from './entity/mcp.entity.js';
 import { McpService } from './service/mcp.service.js';
 import { McpRuntimeService } from './service/mcp-runtime.service.js';
+import { McpPrimitivesService } from './service/mcp-primitives.service.js';
 import { McpOperationListService } from './service/mcp-operation-list.service.js';
 import { McpOperationListController } from './controller/admin/mcp-operation-list.controller.js';
 import {
@@ -23,6 +25,14 @@ import {
 } from './controller/admin/mcp.controller.js';
 @Module({
   imports: [
+    NestMcpModule.forRoot({
+      name: 'jim-admin',
+      version: '1.0.0',
+      // 现有入口负责精确 Origin 白名单、OAuth 校验和限流，再交给官方传输服务。
+      path: false,
+      include: [McpModule],
+      http: { allowedOrigins: false, maxRequestBodySize: 1024 * 1024 },
+    }),
     OAuthModule,
     SystemModule,
     NotifyModule,
@@ -36,7 +46,12 @@ import {
       McpApprover,
     ]),
   ],
-  providers: [McpService, McpRuntimeService, McpOperationListService],
+  providers: [
+    McpService,
+    McpRuntimeService,
+    McpPrimitivesService,
+    McpOperationListService,
+  ],
   controllers: [
     McpOperationController,
     McpConfigController,

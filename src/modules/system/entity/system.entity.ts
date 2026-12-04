@@ -49,12 +49,24 @@ export class SystemUser extends BaseEntity {
   @Length(1, 100)
   @Column({ type: 'varchar', length: 100 })
   nickname: string;
+  @Column({ type: 'varchar', length: 120, nullable: true, select: false })
+  fullName!: string | null;
   @CrudField({ label: '头像', nullable: true, list: false })
   @IsOptional()
   @IsString()
   @Length(0, 500)
   @Column({ type: 'varchar', length: 500, nullable: true })
   avatar: string | null;
+  @Column({ type: 'mediumblob', nullable: true, select: false })
+  avatarData!: Buffer | null;
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  avatarMime!: string | null;
+  @Column({ type: 'varchar', length: 254, nullable: true, select: false })
+  email!: string | null;
+  @Column({ type: 'varchar', length: 26, nullable: true, select: false })
+  phone!: string | null;
+  @Column({ type: 'varchar', length: 250, nullable: true, select: false })
+  bio!: string | null;
   @CrudField({ label: '启用', form: { component: 'switch' } })
   @IsBoolean()
   @Column({ type: 'boolean', default: true })
