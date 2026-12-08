@@ -12,6 +12,7 @@ import { crudErrors } from '../../../core/crud/crud.errors.js';
 import { IntegrationAppService } from './integration-app.service.js';
 import { WecomAdapter } from './wecom-adapter.js';
 import { UserSocial } from '../entity/integration.entity.js';
+import { SocialLoginApp } from '../entity/social-login.entity.js';
 
 @Injectable()
 export class IntegrationLoginService {
@@ -27,7 +28,16 @@ export class IntegrationLoginService {
     private readonly events: AuthEvents,
     private readonly directory: SystemDirectory,
   ) {}
+  private async assertLegacyLogin() {
+    const configured = await this.repos
+      .for(SocialLoginApp)
+      .query('a')
+      .andWhere('a.platform = :platform', { platform: 'wecom' })
+      .getCount();
+    if (configured) throw crudErrors.badRequest('请使用当前企业微信登录入口');
+  }
   async start(desktop: boolean, returnPath?: string) {
+    await this.assertLegacyLogin();
     const app = await this.apps.configured();
     if (!app) throw crudErrors.badRequest('企业微信登录尚未启用');
     const state = randomBytes(32).toString('base64url');
@@ -73,6 +83,7 @@ export class IntegrationLoginService {
     ip: string,
     userAgent: string,
   ) {
+    await this.assertLegacyLogin();
     const tenantId = this.context.current().tenantId;
     const stateKey = this.redis.tenantKey(tenantId, 'wecom', 'state', state);
     if (!browser) throw crudErrors.badRequest('企业微信登录请求已失效');
@@ -115,26 +126,30 @@ export class IntegrationLoginService {
       )
       .getOne();
     if (!social) throw crudErrors.badRequest('请先由管理员同步企业成员');
-    const epoch = await this.sessions.userEpoch(tenantId, social.userId);
-    const profile = await this.users.findProfile(tenantId, social.userId);
-    if (!profile?.enabled) throw crudErrors.badRequest('企业微信登录失败');
-    const orgs = await this.users.listOrgs(tenantId, social.userId);
-    const identity = await this.directory.notificationIdentity(social.userId);
+    return this.createSession(social.userId, ip, userAgent);
+  }
+  async createSession(userId: string, ip: string, userAgent: string) {
+    const tenantId = this.context.current().tenantId;
+    const epoch = await this.sessions.userEpoch(tenantId, userId);
+    const profile = await this.users.findProfile(tenantId, userId);
+    if (!profile?.enabled) throw crudErrors.badRequest('平台账号登录失败');
+    const orgs = await this.users.listOrgs(tenantId, userId);
+    const identity = await this.directory.notificationIdentity(userId);
     const currentOrg =
       orgs.find((org) => org.id === identity?.orgId) ?? orgs[0];
     if (!currentOrg) throw crudErrors.badRequest('账号尚未分配可用组织角色');
     const created = await this.sessions.create({
       tenantId,
-      userId: social.userId,
+      userId,
       orgId: currentOrg.id,
       ip,
       userAgent,
       expectedEpoch: epoch,
     });
-    if (!created) throw crudErrors.badRequest('企业微信登录失败，请重试');
+    if (!created) throw crudErrors.badRequest('平台账号登录失败，请重试');
     await this.events.loginSucceeded({
       tenantId,
-      userId: social.userId,
+      userId,
       username: profile.username,
       sessionId: created.session.sessionId,
       ip,
@@ -145,7 +160,7 @@ export class IntegrationLoginService {
       body: {
         accessToken: await this.tokens.sign({
           tenantId,
-          userId: social.userId,
+          userId,
           sessionId: created.session.sessionId,
           sessionVersion: created.session.version,
           orgId: currentOrg.id,

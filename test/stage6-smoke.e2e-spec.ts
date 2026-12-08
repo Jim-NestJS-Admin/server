@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import { randomUUID, createHash } from 'node:crypto';
 import { OAuthRuntimeService } from '../src/modules/oauth/service/oauth-runtime.service.js';
+import { SocialLoginAdapter } from '../src/modules/integration/service/social-login-adapter.js';
 import { McpService } from '../src/modules/mcp/service/mcp.service.js';
 import {
   McpOperation,
@@ -54,7 +55,8 @@ import { AiTask } from '../src/modules/ai/entity/ai.entity.js';
 import { AiFoundation1794722400000 } from '../src/database/migrations/1794722400000-AiFoundation.js';
 await vi.hoisted(async () => {
   process.env.AI_MASTER_KEY = 'ab'.repeat(32);
-  const { generateKeyPairSync } = await import('node:crypto');
+  const { generateKeyPairSync, randomBytes } = await import('node:crypto');
+  process.env.INTEGRATION_MASTER_KEY = randomBytes(32).toString('hex');
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   process.env.OAUTH_ENABLED = 'true';
   process.env.MCP_ENABLED = 'true';
@@ -123,6 +125,178 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     oauthAccess = '',
     oauthRefresh = '';
   const audience = 'http://127.0.0.1:3012/mcp';
+  it('第三方登录按租户配置，三家平台可本人绑定、登录与解绑', async () => {
+    const config = app.get(ConfigService);
+    const oldOrigins = config.get('AUTH_ADMIN_ORIGINS');
+    const origin = 'https://admin.example';
+    config.set('AUTH_ADMIN_ORIGINS', `http://localhost:8848,${origin}`);
+    const adapter = app.get(SocialLoginAdapter);
+    const verify = vi.spyOn(adapter, 'verify').mockResolvedValue(undefined);
+    const identity = vi
+      .spyOn(adapter, 'identity')
+      .mockResolvedValue('platform-fixture-employee');
+    const browser = await import('supertest').then((m) => m.default);
+    try {
+      for (const platform of ['wecom', 'dingtalk', 'feishu'] as const) {
+        const saved = await post('social/config/save', tokens[0], {
+          platform,
+          enabled: true,
+          companyId: 'example-company',
+          clientId: 'test-app',
+          origin,
+          secret: randomUUID(),
+        }).expect(200);
+        expect(saved.body.data.ok).toBe(true);
+        const options = await http()
+          .get('/admin/social/login/options')
+          .set('X-Tenant-Code', codes[0])
+          .expect(200);
+        expect(options.body.data.platforms).toContain(platform);
+        const other = await http()
+          .get('/admin/social/login/options')
+          .set('X-Tenant-Code', codes[1])
+          .expect(200);
+        expect(other.body.data.platforms).not.toContain(platform);
+
+        const handshake = async (flow: 'binding' | 'login') => {
+          const authenticated = flow === 'binding';
+          const request = browser(app.getHttpServer())
+            .post(`/admin/social/${flow}/start`)
+            .set('Origin', origin)
+            .set('X-Tenant-Code', codes[0])
+            .set('Idempotency-Key', randomUUID());
+          if (authenticated)
+            request.set('Authorization', `Bearer ${tokens[0]}`);
+          const start = await request.send({ platform }).expect(200);
+          const state = new URL(start.body.data.url).searchParams.get('state')!;
+          const cookies = start.headers['set-cookie'] as unknown as string[];
+          return {
+            cookie: cookies[0].split(';')[0],
+            body: { platform, state, code: randomUUID() },
+          };
+        };
+        const attach = await handshake('binding');
+        const bind = () =>
+          post('social/binding/exchange', tokens[0], attach.body)
+            .set('Origin', origin)
+            .set('Cookie', attach.cookie);
+        await bind().expect(200);
+        await bind().expect(400);
+
+        const signIn = async () => {
+          const attempt = await handshake('login');
+          return http()
+            .post('/admin/social/login/exchange')
+            .set('Origin', origin)
+            .set('X-Tenant-Code', codes[0])
+            .set('Cookie', attempt.cookie)
+            .send(attempt.body);
+        };
+        expect((await signIn()).body.data.accessToken).toBeTruthy();
+        await post('social/binding/unlink', tokens[0], { platform })
+          .set('Origin', origin)
+          .expect(200);
+        expect((await signIn()).status).toBe(400);
+      }
+      expect(verify).toHaveBeenCalledTimes(3);
+      const configured = await http()
+        .get('/admin/social/config')
+        .set('Authorization', `Bearer ${tokens[0]}`)
+        .expect(200);
+      expect(configured.body.data.list).toHaveLength(3);
+      expect(JSON.stringify(configured.body.data)).not.toContain('secret');
+    } finally {
+      verify.mockRestore();
+      identity.mockRestore();
+      config.set('AUTH_ADMIN_ORIGINS', oldOrigins);
+    }
+  }, 40000);
+  it('OIDC 单点登录只授予身份，两套应用复用同一后台会话', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const verifier = 'sso-pkce-verifier-'.repeat(3);
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    const secret = randomUUID().replaceAll('-', '');
+    const subjects: string[] = [];
+    for (const name of ['独立测试应用 A', '独立测试应用 B']) {
+      const redirect = 'https://sso-test.example/callback';
+      const created = await post('oauth/client/save', tokens[0], {
+        name,
+        enabled: true,
+        authMethod: 'client_secret_basic',
+        redirectUris: [redirect],
+        scopes: [],
+        secret,
+      }).expect(200);
+      const client = await post('oauth/client/info', tokens[0], {
+        id: created.body.data.id,
+      }).expect(200);
+      const clientId: string = client.body.data.clientId;
+      const params = {
+        client_id: clientId,
+        redirect_uri: redirect,
+        response_type: 'code',
+        scope: 'openid',
+        state: randomUUID(),
+        nonce: randomUUID(),
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+      };
+      const rejected = await agent.get('/oauth/authorize').query({
+        ...params,
+        resource: audience,
+        scope: 'openid system:read',
+      });
+      expect(rejected.headers.location ?? rejected.body).toEqual(
+        expect.not.stringMatching(/\/admin\/oauth\/interaction/),
+      );
+      const begin = await agent
+        .get('/oauth/authorize')
+        .query(params)
+        .expect(303);
+      const uid = new URL(begin.headers.location).searchParams.get('redirect')!;
+      expect(uid).toBeTruthy();
+      const detail = await agent
+        .get('/admin/oauth/interaction')
+        .query({ uid })
+        .set('Authorization', `Bearer ${tokens[0]}`)
+        .expect(200);
+      expect(detail.body.data).toMatchObject({ sso: true, scopes: [] });
+      const consent = await agent
+        .post('/admin/oauth/interaction/complete')
+        .set('Authorization', `Bearer ${tokens[0]}`)
+        .set('Idempotency-Key', randomUUID())
+        .send({ uid, approve: true, scopes: [] })
+        .expect(200);
+      const resume = new URL(consent.body.data.redirectTo);
+      const callback = await agent
+        .get(resume.pathname + resume.search)
+        .expect(303);
+      const result = new URL(callback.headers.location);
+      expect(result.searchParams.get('state')).toBe(params.state);
+      const token = await agent
+        .post('/oauth/token')
+        .auth(clientId, secret)
+        .type('form')
+        .send({
+          grant_type: 'authorization_code',
+          code: result.searchParams.get('code'),
+          redirect_uri: redirect,
+          code_verifier: verifier,
+        })
+        .expect(200);
+      expect(token.body.scope).toBe('openid');
+      expect(token.body.id_token).toBeTruthy();
+      const identity = await agent
+        .get('/oauth/userinfo')
+        .set('Authorization', `Bearer ${token.body.access_token}`)
+        .expect(200);
+      subjects.push(identity.body.sub);
+    }
+    expect(subjects).toEqual([
+      `${tenants[0]}:${users[0]}:0`,
+      `${tenants[0]}:${users[0]}:0`,
+    ]);
+  }, 20000);
   async function authorizeOAuth(
     scopes = ['ai:read'],
     sessionToken = tokens[0],
