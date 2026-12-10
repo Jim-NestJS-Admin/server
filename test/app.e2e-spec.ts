@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,6 +27,13 @@ import { ErrorCode } from '../src/core/exceptions/error-code.js';
 import { HealthService } from '../src/core/health/health.service.js';
 import { exportOpenApi } from '../src/scripts/export-openapi.js';
 import { createTestModule } from './support/test-auth.js';
+import { RequestContext } from '../src/core/tenant/request-context.js';
+import { DEFAULT_TENANT_ID } from '../src/core/tenant/tenant.constants.js';
+import { TenantRepositoryFactory } from '../src/core/tenant/tenant-repository.js';
+import {
+  SystemLoginLog,
+  SystemOperationLog,
+} from '../src/modules/system-log/entity/system-log.entity.js';
 
 class CreateDemoDto {
   @IsString()
@@ -128,6 +136,48 @@ describe('server 骨架（T02）', () => {
       /"\$ref":"#\/components\/schemas\/([^"/]+)"/g,
     );
     for (const match of refs) expect(schemas).toHaveProperty(match[1]);
+  });
+
+  it('登录和操作日志按布尔结果筛选，清空结果筛选后返回全部记录', async () => {
+    const keyword = `result-filter-${randomUUID()}`;
+    const repository = app.get(TenantRepositoryFactory);
+    await app
+      .get(RequestContext)
+      .run({ tenantId: DEFAULT_TENANT_ID }, async () => {
+        for (const success of [true, false]) {
+          await repository.for(SystemLoginLog).insert({
+            event: 'login',
+            username: keyword,
+            success,
+          });
+          await repository.for(SystemOperationLog).insert({
+            action: keyword,
+            resource: 'test',
+            method: 'POST',
+            success,
+            status: success ? 200 : 400,
+            durationMs: 0,
+          });
+        }
+      });
+
+    for (const resource of ['login-log', 'operation-log']) {
+      const page = () =>
+        request(app.getHttpServer()).post(`/admin/system/${resource}/page`);
+      for (const success of [true, false]) {
+        const result = await page()
+          .send({ keyword, eq: { success } })
+          .expect(200);
+        expect(result.body.data.total).toBe(1);
+        expect(result.body.data.list[0].success).toBe(success);
+      }
+      const all = await page().send({ keyword, eq: {} }).expect(200);
+      expect(all.body.data.total).toBe(2);
+      const invalid = await page()
+        .send({ keyword, eq: { success: 'false' } })
+        .expect(400);
+      expect(invalid.body.data.errors[0].field).toBe('eq.success');
+    }
   });
 
   describe('统一响应', () => {
