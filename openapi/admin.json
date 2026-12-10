@@ -5952,6 +5952,9 @@
             },
             "type": "array"
           },
+          "sso": {
+            "type": "boolean"
+          },
           "tenantName": {
             "type": "string"
           },
@@ -5964,6 +5967,7 @@
           "clientName",
           "tenantName",
           "orgId",
+          "sso",
           "scopes"
         ],
         "type": "object"
@@ -8578,6 +8582,249 @@
           "id",
           "version",
           "archived"
+        ],
+        "type": "object"
+      },
+      "SocialAppView": {
+        "properties": {
+          "bindCallback": {
+            "type": "string"
+          },
+          "callback": {
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "companyId": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "wecom",
+              "dingtalk",
+              "feishu"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "platform",
+          "companyId",
+          "clientId",
+          "origin",
+          "callback",
+          "bindCallback",
+          "enabled",
+          "version"
+        ],
+        "type": "object"
+      },
+      "SocialAppsResult": {
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/SocialAppView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "list"
+        ],
+        "type": "object"
+      },
+      "SocialBindingView": {
+        "properties": {
+          "directoryManaged": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "linked": {
+            "type": "boolean"
+          },
+          "platform": {
+            "enum": [
+              "wecom",
+              "dingtalk",
+              "feishu"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "enabled",
+          "linked",
+          "directoryManaged"
+        ],
+        "type": "object"
+      },
+      "SocialBindingsResult": {
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/SocialBindingView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "list"
+        ],
+        "type": "object"
+      },
+      "SocialConfigBody": {
+        "properties": {
+          "clientId": {
+            "type": "string"
+          },
+          "companyId": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "wecom",
+              "dingtalk",
+              "feishu"
+            ],
+            "type": "string"
+          },
+          "secret": {
+            "type": "string",
+            "writeOnly": true
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "platform",
+          "companyId",
+          "clientId",
+          "origin",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "SocialExchangeBody": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "wecom",
+              "dingtalk",
+              "feishu"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "state",
+          "code"
+        ],
+        "type": "object"
+      },
+      "SocialOptionsResult": {
+        "properties": {
+          "legacyWecom": {
+            "type": "boolean"
+          },
+          "platforms": {
+            "items": {
+              "enum": [
+                "wecom",
+                "dingtalk",
+                "feishu"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "platforms",
+          "legacyWecom"
+        ],
+        "type": "object"
+      },
+      "SocialPlatformBody": {
+        "properties": {
+          "platform": {
+            "enum": [
+              "wecom",
+              "dingtalk",
+              "feishu"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform"
+        ],
+        "type": "object"
+      },
+      "SocialSavedResult": {
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "type": "object"
+      },
+      "SocialStartBody": {
+        "properties": {
+          "embedded": {
+            "type": "boolean"
+          },
+          "platform": {
+            "enum": [
+              "wecom",
+              "dingtalk",
+              "feishu"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform"
+        ],
+        "type": "object"
+      },
+      "SocialStartResult": {
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
         ],
         "type": "object"
       },
@@ -26456,6 +26703,452 @@
         "summary": "切换当前组织",
         "tags": [
           "auth 登录认证"
+        ]
+      }
+    },
+    "/admin/social/binding": {
+      "get": {
+        "operationId": "socialBindingList",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SocialBindingsResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "查看本人第三方账号绑定",
+        "tags": [
+          "SocialBinding"
+        ]
+      }
+    },
+    "/admin/social/binding/exchange": {
+      "post": {
+        "operationId": "socialBindingExchange",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SocialExchangeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SocialSavedResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "确认本人第三方账号绑定",
+        "tags": [
+          "SocialBinding"
+        ]
+      }
+    },
+    "/admin/social/binding/start": {
+      "post": {
+        "operationId": "socialBindingStart",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SocialStartBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SocialStartResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "发起本人第三方账号绑定",
+        "tags": [
+          "SocialBinding"
+        ]
+      }
+    },
+    "/admin/social/binding/unlink": {
+      "post": {
+        "operationId": "socialBindingUnlink",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SocialPlatformBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SocialSavedResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "解除本人第三方账号绑定",
+        "tags": [
+          "SocialBinding"
+        ]
+      }
+    },
+    "/admin/social/config": {
+      "get": {
+        "operationId": "socialConfigList",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SocialAppsResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "查看该租户的第三方登录配置",
+        "tags": [
+          "SocialConfig"
+        ],
+        "x-permission": {
+          "code": "integration:app:page",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/social/config/save": {
+      "post": {
+        "operationId": "socialConfigSave",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SocialConfigBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SocialSavedResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "验证并保存第三方登录配置",
+        "tags": [
+          "SocialConfig"
+        ],
+        "x-permission": {
+          "code": "integration:app:update",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/social/login/exchange": {
+      "post": {
+        "operationId": "socialLoginExchange",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SocialExchangeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/TokenResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "完成平台登录",
+        "tags": [
+          "SocialLogin"
+        ]
+      }
+    },
+    "/admin/social/login/options": {
+      "get": {
+        "operationId": "socialLoginOptions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SocialOptionsResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "列出当前租户已启用的登录方式",
+        "tags": [
+          "SocialLogin"
+        ]
+      }
+    },
+    "/admin/social/login/start": {
+      "post": {
+        "operationId": "socialLoginStart",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SocialStartBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SocialStartResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "发起平台登录",
+        "tags": [
+          "SocialLogin"
         ]
       }
     },

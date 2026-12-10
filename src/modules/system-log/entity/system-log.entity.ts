@@ -127,6 +127,7 @@ export class SystemOperationLog extends BaseEntity {
   @Column({ type: 'varchar', length: 12 })
   method: string;
   @CrudField({ label: '成功', edit: 'none', form: false })
+  @IsBoolean()
   @Column({ type: 'boolean' })
   success: boolean;
   @CrudField({ label: '状态码', edit: 'none', form: false })
@@ -149,12 +150,14 @@ export class SystemOperationLog extends BaseEntity {
 @Index(['tenantId', 'createdAt'])
 export class SystemLoginLog extends BaseEntity {
   @CrudField({ label: '事件', edit: 'none', form: false })
+  @IsString()
   @Column({ type: 'varchar', length: 32 })
   event: string;
   @CrudField({ label: '账号', edit: 'none', form: false })
   @Column({ type: 'varchar', length: 64, nullable: true })
   username: string | null;
   @CrudField({ label: '结果', edit: 'none', form: false })
+  @IsBoolean()
   @Column({ type: 'boolean' })
   success: boolean;
   @CrudField({ label: '原因', edit: 'none', form: false })
