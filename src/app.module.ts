@@ -1,5 +1,7 @@
 import { TestModule as OrderTestModule } from './modules/order/test.module.js';
 import { Module } from '@nestjs/common';
+import { RealtimeModule } from './modules/realtime/realtime.module.js';
+import { TaskModule } from './modules/task/task.module.js';
 import { McpModule } from './modules/mcp/mcp.module.js';
 import { AiModule } from './modules/ai/ai.module.js';
 import { OAuthModule } from './modules/oauth/oauth.module.js';
@@ -49,6 +51,8 @@ import {
     AiModule,
     OAuthModule,
     McpModule,
+    RealtimeModule,
+    TaskModule,
     OrderTestModule,
     CodeRuleModule.forRoot({
       usages: [

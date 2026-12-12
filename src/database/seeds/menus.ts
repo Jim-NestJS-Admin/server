@@ -39,6 +39,22 @@ const crud = (title: string, key: string, extra: string[] = []): PageSeed => ({
  */
 export const DEFAULT_MENUS: DirectorySeed[] = [
   {
+    title: '任务中心',
+    path: '/tasks',
+    icon: 'ri/time-line',
+    pages: [
+      crud('定时任务', 'task/plan'),
+      crud('执行记录', 'task/run'),
+      {
+        title: '队列监控',
+        path: '/task/queue',
+        component: 'task/queue',
+        permission: 'task:queue:info',
+        buttonPrefixes: [],
+      },
+    ],
+  },
+  {
     title: 'MCP',
     path: '/automation',
     icon: 'ri/robot-line',
@@ -144,6 +160,13 @@ export const DEFAULT_MENUS: DirectorySeed[] = [
     scope: 'platform',
     pages: [
       crud('租户管理', 'platform/tenant'),
+      {
+        title: '实时通信',
+        path: '/platform/realtime',
+        component: 'platform/realtime',
+        permission: 'platform:realtime:info',
+        buttonPrefixes: ['platform:realtime'],
+      },
       crud('套餐管理', 'platform/package'),
     ],
   },
@@ -220,6 +243,7 @@ const ACTION_TITLES: Record<string, string> = {
   purge: '彻底删除',
   export: '导出',
   save: '保存',
+  run: '立即执行',
   write: '写入文件',
   read: '下载',
   upload: '上传',

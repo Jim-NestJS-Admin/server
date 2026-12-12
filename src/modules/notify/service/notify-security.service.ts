@@ -6,6 +6,20 @@ import { NotifyMessage } from '../entity/notify.entity.js';
 @Injectable()
 export class NotifySecurityService {
   constructor(private readonly repos: TenantRepositoryFactory) {}
+  async taskFailed(id: string, recipientId: string, manager: EntityManager) {
+    await this.repos.for(NotifyMessage).insert(
+      {
+        eventKey: 'task-failed:' + id,
+        recipientId,
+        event: 'task.failed',
+        title: '定时任务执行失败，请查看执行记录',
+        instanceId: id,
+        taskId: null,
+        readAt: null,
+      },
+      manager,
+    );
+  }
   async exemptExecuted(
     operationId: string,
     recipientId: string,

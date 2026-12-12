@@ -1,3 +1,4 @@
+import { RealtimeService } from '../../realtime/service/realtime.service.js';
 import {
   Injectable,
   Logger,
@@ -55,6 +56,7 @@ export class NotifyWorkerService
     private readonly directory: SystemDirectory,
     private readonly permissions: PermissionService,
     private readonly business: NotificationBusinessRegistry,
+    @Optional() private readonly realtime?: RealtimeService,
     @Optional() private readonly channel?: NotificationChannel,
   ) {}
 
@@ -97,6 +99,7 @@ export class NotifyWorkerService
   }
 
   private async consume() {
+    const recipients = new Set<string>();
     await this.db.transaction(async (manager) => {
       for (const event of await this.outbox.pending(manager)) {
         if (!event.recipientId) {
@@ -133,6 +136,7 @@ export class NotifyWorkerService
             .andWhere('m.eventKey = :key', { key: event.eventKey })
             .getOne();
           if (!existing) {
+            recipients.add(event.recipientId);
             const messageId = await this.repos.for(NotifyMessage).insert(
               {
                 eventKey: event.eventKey,
@@ -167,6 +171,12 @@ export class NotifyWorkerService
         await this.outbox.acknowledge(event.id, manager);
       }
     });
+    for (const user of recipients)
+      await this.realtime?.publish(
+        this.context.current().tenantId,
+        user,
+        'counts',
+      );
   }
 
   private async deliver() {

@@ -1,3 +1,5 @@
+import { TaskCenter1814906215528 } from '../database/migrations/1814906215528-TaskCenter.js';
+import { SocialLogin1814906215527 } from '../database/migrations/1814906215527-SocialLogin.js';
 import { CreateOrderTest1814906215522 } from '../database/migrations/1814906215522-CreateOrderTest.js';
 import { FormVersionArchive1814906215523 } from '../database/migrations/1814906215523-FormVersionArchive.js';
 import { SystemUserFullName1814906215526 } from '../database/migrations/1814906215526-SystemUserFullName.js';
@@ -142,6 +144,8 @@ async function bootstrapLocal(): Promise<void> {
           WorkflowApplication1814906215524,
           SystemSelfProfile1814906215525,
           SystemUserFullName1814906215526,
+          SocialLogin1814906215527,
+          TaskCenter1814906215528,
         ],
     namingStrategy: new SnakeNamingStrategy(),
     synchronize: false,
