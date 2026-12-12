@@ -43,7 +43,7 @@ import {
 import { DictionaryTags1794614400000 } from '../src/database/migrations/1794614400000-DictionaryTags.js';
 import { CommonCodeRuleStatus1794618000000 } from '../src/database/migrations/1794618000000-CommonCodeRuleStatus.js';
 import { NotifyWorkerService } from '../src/modules/notify/service/notify-worker.service.js';
-import { rawRedis } from './support/test-redis.js';
+import { clearTestRedis, rawRedis } from './support/test-redis.js';
 import { assertTestDatabase } from './support/test-database.js';
 import {
   AiProvider,
@@ -394,6 +394,8 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     return response.body.data.accessToken as string;
   }
   beforeAll(async () => {
+    // 隔离上一轮 OAuth 请求的限流计数，保留本轮的真实限流校验。
+    await clearTestRedis(redis);
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(AiProvider)
       .useValue(provider)
@@ -424,6 +426,8 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     context = app.get(RequestContext);
     repos = app.get(TenantRepositoryFactory);
     assertTestDatabase(db.options.database, process.env.DB_NAME);
+    // 其他套件会重建租户表，业务表却仍保留旧租户数据。为本轮冒烟租户分配新号段。
+    await db.query(`ALTER TABLE sys_tenant AUTO_INCREMENT = ${Date.now()}`);
     const runner = db.createQueryRunner();
     try {
       await new DictionaryTags1794614400000().up(runner);
@@ -582,6 +586,100 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     await post('system/org/page', limitedToken, {}).expect(403);
     await post('system/org/info', tokens[1], { id: orgs[0] }).expect(404);
     await post('platform/tenant/page', tokens[0], {}).expect(403);
+  });
+
+  it('审批选人按默认组织和有效组织角色筛选，包含子组织时仍隔离租户', async () => {
+    const passwordHash = await app
+      .get(SystemTenantService)
+      .passwordHash(password);
+    const { childOrgId, memberId, roleMemberId } = await context.run(
+      { tenantId: tenants[0] },
+      () =>
+        db.transaction(async (manager) => {
+          const childOrgId = await repos
+            .for(SystemOrg)
+            .insert(
+              { name: '选人测试小组', parentId: orgs[0], enabled: true },
+              manager,
+            );
+          const memberId = await repos.for(SystemUser).insert(
+            {
+              username: 'directory-member',
+              nickname: '默认组织测试成员',
+              passwordHash,
+              enabled: true,
+              defaultOrgId: childOrgId,
+            },
+            manager,
+          );
+          await repos.for(SystemUser).insert(
+            {
+              username: 'directory-disabled',
+              nickname: '默认组织测试成员（已停用）',
+              passwordHash,
+              enabled: false,
+              defaultOrgId: childOrgId,
+            },
+            manager,
+          );
+          const roleMemberId = await repos.for(SystemUser).insert(
+            {
+              username: 'directory-role-member',
+              nickname: '组织角色测试成员',
+              passwordHash,
+              enabled: true,
+              defaultOrgId: null,
+            },
+            manager,
+          );
+          const grant = await repos
+            .for(SystemUserRole)
+            .query('r', manager)
+            .andWhere('r.userId = :id', { id: peerId })
+            .getOneOrFail();
+          await repos.for(SystemUserRole).insert(
+            {
+              userId: roleMemberId,
+              roleId: grant.roleId,
+              scopeOrgId: childOrgId,
+            },
+            manager,
+          );
+          return { childOrgId, memberId, roleMemberId };
+        }),
+    );
+    const search = async (
+      orgId: string,
+      includeChildren = false,
+      token = tokens[0],
+    ) => {
+      const response = await post('workflow/directory/page', token, {
+        kind: 'users',
+        keyword: '测试成员',
+        orgId,
+        includeChildren,
+      }).expect(200);
+      return response.body.data;
+    };
+    const member = { id: memberId, label: '默认组织测试成员' };
+    const roleMember = { id: roleMemberId, label: '组织角色测试成员' };
+    const peer = { id: peerId, label: '同组织测试成员' };
+    expect(await search(childOrgId)).toEqual({
+      list: [member, roleMember],
+      total: 2,
+    });
+    expect(await search(orgs[0])).toEqual({
+      list: expect.arrayContaining([peer]),
+      total: 2,
+    });
+    expect(await search(orgs[0], true)).toEqual({
+      list: expect.arrayContaining([peer, member, roleMember]),
+      total: 4,
+    });
+    expect(await search(childOrgId, true, tokens[1])).toEqual({
+      list: [],
+      total: 0,
+    });
   });
 
   it('当前账号可更新及清空自己的头像，校验 URL 和记录版本', async () => {
