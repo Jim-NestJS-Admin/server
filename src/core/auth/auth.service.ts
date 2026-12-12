@@ -20,7 +20,12 @@ import {
   CaptchaProvider,
   type CaptchaChallenge,
 } from './captcha/captcha.provider.js';
-import type { LoginDto, ProfileResult, TokenResult } from './dto/auth.dto.js';
+import {
+  LOGIN_DAYS,
+  type LoginDto,
+  type ProfileResult,
+  type TokenResult,
+} from './dto/auth.dto.js';
 import { clientIp, unauthorized } from './http.js';
 import { LoginAttempts } from './login-attempts.service.js';
 import { normalizeUsername, PasswordHasher } from './password.js';
@@ -31,6 +36,7 @@ import { TokenService } from './token.service.js';
 export interface IssuedTokens {
   body: TokenResult;
   refreshToken: string;
+  cookieMaxAge?: number;
 }
 
 const captchaError = () =>
@@ -61,8 +67,13 @@ export class AuthService {
   }
 
   /** 登录页要不要填租户编码（契约 tenant.md 第 4 节） */
-  tenantHint(req: Request): Promise<TenantHint> {
-    return new TenantResolver(this.tenants).hint(req);
+  async tenantHint(
+    req: Request,
+  ): Promise<TenantHint & { rememberDays: number[] }> {
+    return {
+      ...(await new TenantResolver(this.tenants).hint(req)),
+      rememberDays: this.rememberDays,
+    };
   }
 
   constructor(
@@ -93,6 +104,15 @@ export class AuthService {
 
   async login(dto: LoginDto, req: Request): Promise<IssuedTokens> {
     const tenantId = this.tenantId;
+    if (
+      dto.rememberDays != null &&
+      !this.rememberDays.includes(dto.rememberDays)
+    )
+      throw new BusinessException(
+        ErrorCode.BadRequest,
+        '保持登录天数超过系统限制',
+        400,
+      );
     const username = normalizeUsername(dto.username);
     const ip = clientIp(req);
     const ev: LoginEvent = {
@@ -177,6 +197,7 @@ export class AuthService {
       ip,
       userAgent: ev.userAgent,
       expectedEpoch: epoch,
+      rememberDays: dto.rememberDays ?? 0,
     });
     if (!created)
       throw new BusinessException(
@@ -194,7 +215,11 @@ export class AuthService {
         sessionId: session.sessionId,
       }),
     );
-    return { body: await this.issue(tenantId, session), refreshToken };
+    return {
+      body: await this.issue(tenantId, session),
+      refreshToken,
+      cookieMaxAge: created.cookieMaxAge,
+    };
   }
 
   /** 用刷新令牌换新的访问令牌和刷新令牌。失败一律 401，旧令牌被重复使用时整个会话已吊销 */
@@ -228,6 +253,7 @@ export class AuthService {
     return {
       body: await this.issue(tenantId, r.session),
       refreshToken: r.refreshToken,
+      cookieMaxAge: r.cookieMaxAge,
     };
   }
 
@@ -264,6 +290,7 @@ export class AuthService {
     return {
       body: await this.issue(tenantId, r.session),
       refreshToken: r.refreshToken,
+      cookieMaxAge: r.cookieMaxAge,
     };
   }
 
@@ -297,8 +324,10 @@ export class AuthService {
     };
   }
 
-  get refreshTtlSeconds(): number {
-    return this.config.auth.refreshTtlSeconds;
+  private get rememberDays() {
+    return LOGIN_DAYS.filter(
+      (days) => days * 86400 <= this.config.auth.refreshTtlSeconds,
+    );
   }
 
   private async issue(tenantId: string, s: SessionInfo): Promise<TokenResult> {

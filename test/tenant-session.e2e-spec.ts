@@ -264,6 +264,7 @@ describe('T32 真实多租户认证和权限失效', () => {
         .set('Host', codes[index] + '.example.test')
         .expect(200);
       expect(hint.body.data).toEqual({
+        rememberDays: [1, 7],
         mode: 'domain',
         tenant: { code: codes[index], name: codes[index] },
       });

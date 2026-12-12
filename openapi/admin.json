@@ -4622,6 +4622,15 @@
             "format": "password",
             "type": "string"
           },
+          "rememberDays": {
+            "description": "保持登录天数，省略时使用会话 Cookie",
+            "enum": [
+              1,
+              7,
+              30
+            ],
+            "type": "number"
+          },
           "username": {
             "description": "不区分大小写，首尾空格忽略",
             "example": "admin",
@@ -15974,11 +15983,19 @@
             ],
             "type": "string"
           },
+          "rememberDays": {
+            "description": "允许保持登录的天数",
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
           "tenant": {
             "$ref": "#/components/schemas/TenantHintTenant"
           }
         },
         "required": [
+          "rememberDays",
           "mode"
         ],
         "type": "object"

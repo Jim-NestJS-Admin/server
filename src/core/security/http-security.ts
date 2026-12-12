@@ -2,7 +2,22 @@ import type { NextFunction, Request, Response } from 'express';
 import type { CorsOptions } from '@nestjs/common/interfaces/external/cors-options.interface.js';
 import type { EndpointKind } from '../tenant/request-context.js';
 import { ENDPOINT_PREFIX } from '../endpoint/endpoint.decorators.js';
+import { ErrorCode } from '../exceptions/error-code.js';
 import { trimOriginTrailingSlashes } from './origin.js';
+
+/** 生产入口在解析请求体前拦截明文后台请求。req.secure 由 Express 按 trust proxy 解析。 */
+export function requireAdminHttps(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) {
+  if (req.secure || endpointOfPath(req.path) !== 'admin') return next();
+  res.status(403).json({
+    code: ErrorCode.Forbidden,
+    message: '后台访问必须使用 HTTPS',
+    data: null,
+  });
+}
 
 /**
  * 安全响应头（架构「安全基线」第 10 条）。Nginx 也会加一遍，这里保证直连后端时同样生效。

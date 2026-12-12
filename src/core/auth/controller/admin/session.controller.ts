@@ -60,7 +60,7 @@ export class SessionController {
     const sessionId = req.jnaSession?.sessionId;
     if (!sessionId) throw unauthorized();
     const out = await this.auth.switchOrg(sessionId, dto.orgId);
-    setRefreshCookie(res, out.refreshToken, this.auth.refreshTtlSeconds);
+    setRefreshCookie(res, out.refreshToken, out.cookieMaxAge);
     return out.body;
   }
 }

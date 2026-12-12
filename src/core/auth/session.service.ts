@@ -19,7 +19,12 @@ export interface OnlineSession {
 }
 
 export type RotateResult =
-  | { status: 'ok'; session: SessionInfo; refreshToken: string }
+  | {
+      status: 'ok';
+      session: SessionInfo;
+      refreshToken: string;
+      cookieMaxAge?: number;
+    }
   | { status: 'invalid' }
   /** 已经用过的刷新令牌又来了：这个会话已被整体吊销 */
   | { status: 'reuse'; userId: string; sessionId: string };
@@ -70,7 +75,7 @@ local cur = tonumber(redis.call('GET', KEYS[1]) or '0')
 if cur ~= tonumber(ARGV[1]) then return {'stale'} end
 if ARGV[2] == '1' then cur = redis.call('INCR', KEYS[1]) end
 redis.call('HSET', KEYS[2], 'uid', ARGV[6], 'org', ARGV[7], 'sv', '1', 'rt', ARGV[8],
-  'abs', ARGV[9], 'ip', ARGV[10], 'ua', ARGV[11], 'created', ARGV[12], 'gen', tostring(cur))
+  'abs', ARGV[9], 'ip', ARGV[10], 'ua', ARGV[11], 'created', ARGV[12], 'gen', tostring(cur), 'persistent', ARGV[14])
 redis.call('EXPIRE', KEYS[2], tonumber(ARGV[3]))
 redis.call('HSET', KEYS[3], 'sid', ARGV[13], 'used', '0')
 redis.call('EXPIRE', KEYS[3], tonumber(ARGV[4]))
@@ -143,13 +148,23 @@ export class SessionService {
     ip: string;
     userAgent: string;
     expectedEpoch: number;
-  }): Promise<{ session: SessionInfo; refreshToken: string } | null> {
+    /** 账号登录传 0 表示仅本次浏览器会话。第三方登录沿用原有效期。 */
+    rememberDays?: number;
+  }): Promise<{
+    session: SessionInfo;
+    refreshToken: string;
+    cookieMaxAge?: number;
+  } | null> {
     const { tenantId, userId } = input;
     const single = this.config.auth.singleSession;
     const sessionId = randomUUID();
     const refreshToken = randomBytes(32).toString('base64url');
     const hash = digest(refreshToken);
-    const ttl = this.config.auth.refreshTtlSeconds;
+    const limit = this.config.auth.refreshTtlSeconds;
+    const ttl = input.rememberDays
+      ? Math.min(limit, input.rememberDays * 86400)
+      : limit;
+    const persistent = input.rememberDays !== 0;
     const abs = this.now() + ttl;
     const res = (await this.redis.call((r) =>
       r.eval(
@@ -163,7 +178,8 @@ export class SessionService {
         single ? '1' : '0',
         this.sessionTtl(abs),
         ttl,
-        ttl,
+        // 同一用户可能有不同期限的会话，短会话不能提前清掉长会话的索引。
+        limit,
         userId,
         input.orgId ?? NO_ORG,
         hash,
@@ -172,11 +188,13 @@ export class SessionService {
         input.userAgent.slice(0, 300),
         this.now(),
         sessionId,
+        persistent ? '1' : '0',
       ),
     )) as string[];
     if (res[0] !== 'ok') return null;
     if (single) await this.cleanup(tenantId, userId, Number(res[1]));
     return {
+      cookieMaxAge: persistent ? ttl : undefined,
       session: { sessionId, userId, orgId: input.orgId, version: 1 },
       refreshToken,
     };
@@ -240,7 +258,9 @@ export class SessionService {
     opts: { bumpVersion: boolean; orgId?: string },
   ): Promise<RotateResult> {
     const sk = this.sessKey(tenantId, sessionId);
-    const [uid, abs] = await this.redis.call((r) => r.hmget(sk, 'uid', 'abs'));
+    const [uid, abs, persistent] = await this.redis.call((r) =>
+      r.hmget(sk, 'uid', 'abs', 'persistent'),
+    );
     if (!uid) return { status: 'invalid' };
     const refreshToken = randomBytes(32).toString('base64url');
     const newHash = digest(refreshToken);
@@ -270,6 +290,8 @@ export class SessionService {
       await this.redis.call((r) => r.expire(sk, this.sessionTtl(Number(abs))));
     return {
       status: 'ok',
+      // 旧会话没有 persistent 字段，沿用持久 Cookie，但不续长绝对期限。
+      cookieMaxAge: persistent === '0' ? undefined : ttl,
       refreshToken,
       session: {
         sessionId,

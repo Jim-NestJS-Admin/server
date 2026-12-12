@@ -18,7 +18,17 @@ export class CaptchaQueryDto {
   account!: string;
 }
 
+export const LOGIN_DAYS = [1, 7, 30] as const;
+
 export class LoginDto {
+  @ApiPropertyOptional({
+    enum: LOGIN_DAYS,
+    description: '保持登录天数，省略时使用会话 Cookie',
+  })
+  @IsOptional()
+  @IsIn(LOGIN_DAYS)
+  rememberDays?: (typeof LOGIN_DAYS)[number];
+
   @ApiProperty({ example: 'admin', description: '不区分大小写，首尾空格忽略' })
   @IsString()
   @IsNotEmpty()
@@ -103,6 +113,8 @@ export class TenantHintTenant {
 }
 
 export class TenantHintResult {
+  @ApiProperty({ type: [Number], description: '允许保持登录的天数' })
+  rememberDays!: number[];
   @ApiProperty({
     enum: ['domain', 'code'],
     description:

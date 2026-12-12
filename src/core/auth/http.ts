@@ -19,7 +19,7 @@ const cookieOptions = (maxAgeSeconds?: number): CookieOptions => ({
 export function setRefreshCookie(
   res: Response,
   token: string,
-  maxAgeSeconds: number,
+  maxAgeSeconds?: number,
 ): void {
   res.cookie(REFRESH_COOKIE, token, cookieOptions(maxAgeSeconds));
 }

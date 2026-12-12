@@ -4,6 +4,7 @@ import {
   corsDelegate,
   endpointOfPath,
   parseOrigins,
+  requireAdminHttps,
   securityHeaders,
 } from './http-security.js';
 
@@ -18,6 +19,39 @@ const fakeRes = () => {
   };
 };
 
+describe('生产后台 HTTPS', () => {
+  it('拒绝明文登录，不凭客户端传入的转发头放行', () => {
+    const req = {
+      secure: false,
+      path: '/ADMIN/auth/login',
+      headers: { 'x-forwarded-proto': 'https' },
+    } as unknown as Request;
+    let status = 0;
+    const res = {
+      status(n: number) {
+        status = n;
+        return this;
+      },
+      json() {},
+    } as unknown as Response;
+    requireAdminHttps(req, res, () => {
+      throw new Error('不应放行');
+    });
+    expect(status).toBe(403);
+  });
+  it('放行安全连接和内部健康检查', () => {
+    for (const req of [
+      { secure: true, path: '/admin/auth/login' },
+      { secure: false, path: '/health' },
+    ]) {
+      let called = false;
+      requireAdminHttps(req as Request, {} as Response, () => {
+        called = true;
+      });
+      expect(called).toBe(true);
+    }
+  });
+});
 describe('安全响应头', () => {
   it('普通接口：禁止嵌入、禁止猜类型、CSP 全关', () => {
     const { headers, res } = fakeRes();

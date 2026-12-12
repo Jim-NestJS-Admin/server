@@ -353,6 +353,26 @@ export function validateEnv(
       '环境变量校验失败，服务不能启动：\n生产环境必须设置 AUTH_ADMIN_ORIGINS（后台前端地址）',
     );
   }
+  if (env.NODE_ENV === NodeEnv.Production && !env.OPENAPI_EXPORT) {
+    const origins = env
+      .AUTH_ADMIN_ORIGINS!.split(',')
+      .map((v) => v.trim().replace(/\/+$/, ''))
+      .filter(Boolean);
+    if (
+      !origins.length ||
+      origins.some((origin) => {
+        try {
+          const url = new URL(origin);
+          return url.protocol !== 'https:' || url.origin !== origin;
+        } catch {
+          return true;
+        }
+      })
+    )
+      throw new Error(
+        '生产环境 AUTH_ADMIN_ORIGINS 必须使用明确的 HTTPS 来源地址',
+      );
+  }
   if (env.SWAGGER_ENABLED === undefined) {
     env.SWAGGER_ENABLED = env.NODE_ENV !== NodeEnv.Production;
   }

@@ -41,6 +41,28 @@ describe('validateEnv', () => {
     );
   });
 
+  it('生产后台只能配置明确的 HTTPS 来源，开发环境仍支持本机回环', () => {
+    for (const value of [
+      'http://admin.example.com',
+      'https://a.test,http://b.test',
+      'https://a.test/path',
+      ',',
+    ]) {
+      expect(() =>
+        validateEnv({ NODE_ENV: 'production', AUTH_ADMIN_ORIGINS: value }),
+      ).toThrow(/AUTH_ADMIN_ORIGINS/);
+    }
+    expect(
+      validateEnv({
+        NODE_ENV: 'production',
+        AUTH_ADMIN_ORIGINS: 'https://a.test/, https://b.test:8443',
+      }).NODE_ENV,
+    ).toBe(NodeEnv.Production);
+    expect(
+      validateEnv({ AUTH_ADMIN_ORIGINS: 'http://127.0.0.1:8851' }).NODE_ENV,
+    ).toBe(NodeEnv.Development);
+  });
+
   it('端口不是数字时启动失败', () => {
     expect(() => validateEnv({ PORT: 'abc' })).toThrow(
       /环境变量校验失败[\s\S]*PORT/,

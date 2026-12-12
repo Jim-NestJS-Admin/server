@@ -8,6 +8,7 @@ import { createValidationPipe } from './core/validation.js';
 import { AppConfigService } from './core/config/app-config.service.js';
 import {
   corsDelegate,
+  requireAdminHttps,
   securityHeaders,
 } from './core/security/http-security.js';
 
@@ -29,6 +30,7 @@ export function configureApp(app: INestApplication): INestApplication {
   instance.disable('x-powered-by');
   // 安全响应头 + 按端跨域白名单（T25，安全基线第 6、10 条）
   app.use(securityHeaders({ hsts: security.hsts, docsPrefix: 'docs' }));
+  if (app.get(AppConfigService).isProduction) app.use(requireAdminHttps);
   app.enableCors(corsDelegate(security.cors));
   app.use(requestIdMiddleware);
   // 协议库读取原始表单流，必须在Express/Nest请求体解析器之前挂载。

@@ -110,11 +110,16 @@ describe('后台登录认证（T05）', () => {
     const { captchaId } = await captcha(account);
     return `${captchaId}|${await answerOf('1', captchaId)}`;
   };
-  const login = (username: string, password: string, cap?: string) => {
+  const login = (
+    username: string,
+    password: string,
+    cap?: string,
+    rememberDays?: number,
+  ) => {
     const [captchaId, captchaCode] = cap ? cap.split('|') : [];
     return http()
       .post('/admin/auth/login')
-      .send({ username, password, captchaId, captchaCode });
+      .send({ username, password, captchaId, captchaCode, rememberDays });
   };
   /** 出题、解题、登录，返回访问令牌和刷新 Cookie */
   const signIn = async (username = 'admin') => {
@@ -241,6 +246,7 @@ describe('后台登录认证（T05）', () => {
       expect(
         (await http().get('/admin/auth/tenant-hint').expect(200)).body.data,
       ).toEqual({
+        rememberDays: [1, 7],
         mode: 'code',
       });
       const withTenant = async (
@@ -673,6 +679,109 @@ describe('后台登录认证（T05）', () => {
         .set('Authorization', `Bearer ${token}`)
         .set('Origin', origin)
         .send({ orgId });
+
+    it.each([undefined, 1, 7])(
+      '保持登录 %s 天，刷新和切换组织保留原 Cookie 策略',
+      async (days) => {
+        const first = await login(
+          'admin',
+          PASSWORD,
+          await altchaFor('admin'),
+          days,
+        ).expect(200);
+        const second = await refresh(cookieOf(first)!).expect(200);
+        const third = await switchOrg(
+          second.body.data.accessToken,
+          '10',
+        ).expect(200);
+        for (const res of [first, second, third]) {
+          const cookie = (
+            res.headers['set-cookie'] as unknown as string[]
+          ).join(';');
+          expect(cookie).toMatch(/HttpOnly/);
+          expect(cookie).toMatch(/Secure/);
+          if (!days) expect(cookie).not.toMatch(/Max-Age|Expires/i);
+          else {
+            const age = Number(cookie.match(/Max-Age=(\d+)/)?.[1]);
+            expect(age).toBeGreaterThan(days * 86400 - 30);
+            expect(age).toBeLessThanOrEqual(days * 86400);
+          }
+        }
+      },
+    );
+
+    it('服务端限制为一天时，隐藏七天选项且拒绝越限', async () => {
+      const config = app.get(AppConfigService);
+      const limited = { ...config.auth, refreshTtlSeconds: 86400 };
+      const spy = vi.spyOn(config, 'auth', 'get').mockReturnValue(limited);
+      try {
+        const hint = await http().get('/admin/auth/tenant-hint').expect(200);
+        expect(hint.body.data.rememberDays).toEqual([1]);
+        await login('admin', PASSWORD, await altchaFor('admin'), 7).expect(400);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it.each([7, 29, 30, 90])(
+      '上限 %s 天时，三十天选项的展示和实际授权一致',
+      async (limit) => {
+        const config = app.get(AppConfigService);
+        const limited = { ...config.auth, refreshTtlSeconds: limit * 86400 };
+        const spy = vi.spyOn(config, 'auth', 'get').mockReturnValue(limited);
+        try {
+          const hint = await http().get('/admin/auth/tenant-hint').expect(200);
+          const allowed = limit >= 30;
+          expect(hint.body.data.rememberDays).toEqual(
+            allowed ? [1, 7, 30] : [1, 7],
+          );
+          const first = await login(
+            'admin',
+            PASSWORD,
+            await altchaFor('admin'),
+            30,
+          ).expect(allowed ? 200 : 400);
+          if (!allowed) return;
+          const second = await refresh(cookieOf(first)!).expect(200);
+          const third = await switchOrg(
+            second.body.data.accessToken,
+            '10',
+          ).expect(200);
+          for (const res of [first, second, third]) {
+            const cookie = (
+              res.headers['set-cookie'] as unknown as string[]
+            ).join(';');
+            const age = Number(cookie.match(/Max-Age=(\d+)/)?.[1]);
+            expect(age).toBeGreaterThan(30 * 86400 - 30);
+            expect(age).toBeLessThanOrEqual(30 * 86400);
+          }
+        } finally {
+          spy.mockRestore();
+        }
+      },
+    );
+
+    it('一天的持久登录经过一小时再刷新，只下发剩余期限', async () => {
+      const first = await login(
+        'admin',
+        PASSWORD,
+        await altchaFor('admin'),
+        1,
+      ).expect(200);
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Date.now() + 3600000);
+      const second = await refresh(cookieOf(first)!).expect(200);
+      const set = (second.headers['set-cookie'] as unknown as string[]).join(
+        ';',
+      );
+      const age = Number(set.match(/Max-Age=(\d+)/)?.[1]);
+      expect(age).toBeLessThanOrEqual(82800);
+      expect(age).toBeGreaterThan(82770);
+    });
+
+    it('拒绝客户端自行指定保持登录期限', async () => {
+      await login('admin', PASSWORD, await altchaFor('admin'), 99).expect(400);
+    });
 
     it('换成新组织的令牌，旧访问令牌立即失效，刷新令牌一起换', async () => {
       const { token, cookie } = await signIn();
