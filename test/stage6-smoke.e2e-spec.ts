@@ -424,6 +424,8 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     context = app.get(RequestContext);
     repos = app.get(TenantRepositoryFactory);
     assertTestDatabase(db.options.database, process.env.DB_NAME);
+    // 其他套件会重建租户表，业务表却仍保留旧租户数据。为本轮冒烟租户分配新号段。
+    await db.query(`ALTER TABLE sys_tenant AUTO_INCREMENT = ${Date.now()}`);
     const runner = db.createQueryRunner();
     try {
       await new DictionaryTags1794614400000().up(runner);
