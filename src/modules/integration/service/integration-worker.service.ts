@@ -9,7 +9,6 @@ import { RequestContext } from '../../../core/tenant/request-context.js';
 import { TenantSource } from '../../../core/tenant/tenant-source.js';
 import { AppConfigService } from '../../../core/config/app-config.service.js';
 import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.js';
-import { RedisService } from '../../../core/redis/redis.service.js';
 import { SessionService } from '../../../core/auth/session.service.js';
 import { PermissionService } from '../../../core/permission/permission.service.js';
 import { SystemIntegrationService } from '../../system/service/system-integration.service.js';
@@ -44,7 +43,6 @@ export class IntegrationWorkerService
     private readonly apps: IntegrationAppService,
     private readonly crypto: IntegrationCrypto,
     private readonly syncer: IntegrationSyncService,
-    private readonly redis: RedisService,
     private readonly sessions: SessionService,
     private readonly permissions: PermissionService,
     private readonly system: SystemIntegrationService,
@@ -211,30 +209,6 @@ export class IntegrationWorkerService
               .update([card.id], { updated: true });
           } catch {
             /* 卡片只反映已提交结果；渠道失败不能再次办理审批。 */
-          }
-        }
-        const now = new Date();
-        const hour = Number(
-          new Intl.DateTimeFormat('en-GB', {
-            timeZone: 'Asia/Shanghai',
-            hour: '2-digit',
-            hourCycle: 'h23',
-          }).format(now),
-        );
-        if (hour !== 2) return;
-        const day = new Intl.DateTimeFormat('en-CA', {
-          timeZone: 'Asia/Shanghai',
-        }).format(now);
-        const key = this.redis.tenantKey(tenantId, 'wecom', 'nightly', day);
-        if (
-          await this.redis.call((r) => r.set(key, 'claimed', 'EX', 3600, 'NX'))
-        ) {
-          try {
-            await this.syncer.sync();
-            await this.redis.call((r) => r.set(key, 'done', 'EX', 86400));
-          } catch {
-            await this.redis.call((r) => r.del(key));
-            throw new Error('企业微信夜间同步失败');
           }
         }
       });

@@ -59,19 +59,23 @@ export class IntegrationSyncService {
       return { id: app.id };
     });
   }
-  async sync() {
+  async sync(signal?: AbortSignal) {
     return withIntegrationLease(
       this.redis,
       this.context.current().tenantId,
       'directory',
-      (assertOwned) => this.syncLocked(assertOwned),
+      (assertOwned) => this.syncLocked(assertOwned, signal),
     );
   }
-  private async syncLocked(assertOwned: () => Promise<void>) {
+  private async syncLocked(
+    assertOwned: () => Promise<void>,
+    signal?: AbortSignal,
+  ) {
     const app = await this.apps.configured();
     if (!app) throw crudErrors.badRequest('企业微信尚未启用');
     const secret = this.apps.credentials(app).secret;
     // 完整抓取成功后才开写事务，避免网络失败留下半套组织。
+    signal?.throwIfAborted();
     const departments = await this.adapter.departments(app, secret);
     if (
       !departments.length ||
@@ -91,7 +95,8 @@ export class IntegrationSyncService {
       )
         throw crudErrors.badRequest('企业微信部门数据无效');
     const members = new Map<string, PlatformMember>();
-    for (const d of departments)
+    for (const d of departments) {
+      signal?.throwIfAborted();
       for (const m of await this.adapter.members(app, secret, d.id)) {
         if (
           typeof m.userid !== 'string' ||
@@ -108,6 +113,7 @@ export class IntegrationSyncService {
         if (members.size > 50000)
           throw crudErrors.badRequest('企业微信成员数超限');
       }
+    }
     const deleted: string[] = [];
     for (const bound of await this.repos
       .for(UserSocial)
@@ -123,6 +129,7 @@ export class IntegrationSyncService {
     const tenantId = this.context.current().tenantId;
     const prefix = `wecom:${app.corpId}:`;
     const result = await this.db.transaction(async (manager) => {
+      signal?.throwIfAborted();
       await assertOwned();
       const locked = await this.repos
         .for(IntegrationApp)
@@ -228,6 +235,8 @@ export class IntegrationSyncService {
         },
         manager,
       );
+      signal?.throwIfAborted();
+      await assertOwned();
       return { id: app.id };
     });
     for (const id of disabled) {

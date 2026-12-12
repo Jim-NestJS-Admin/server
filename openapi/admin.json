@@ -1911,6 +1911,7 @@
               "switch",
               "date",
               "datetime",
+              "schedule",
               "tree-select"
             ],
             "type": "string"
@@ -4567,6 +4568,43 @@
           "createdAt",
           "updatedAt",
           "version"
+        ],
+        "type": "object"
+      },
+      "JobOption": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "minSeconds": {
+            "type": "number"
+          },
+          "parallel": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "minSeconds",
+          "parallel"
+        ],
+        "type": "object"
+      },
+      "JobOptions": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JobOption"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -7342,6 +7380,156 @@
         ],
         "type": "object"
       },
+      "PlanDetail": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "missed": {
+            "enum": [
+              "skip",
+              "once"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "notify": {
+            "type": "boolean"
+          },
+          "overlap": {
+            "enum": [
+              "skip",
+              "parallel"
+            ],
+            "type": "string"
+          },
+          "retries": {
+            "type": "number"
+          },
+          "retryDelay": {
+            "type": "number"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/ScheduleRule"
+          },
+          "timeout": {
+            "type": "number"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "name",
+          "kind",
+          "rule",
+          "enabled",
+          "missed",
+          "overlap",
+          "retries",
+          "retryDelay",
+          "timeout",
+          "notify"
+        ],
+        "type": "object"
+      },
+      "PlanInput": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "missed": {
+            "enum": [
+              "skip",
+              "once"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "notify": {
+            "type": "boolean"
+          },
+          "overlap": {
+            "enum": [
+              "skip",
+              "parallel"
+            ],
+            "type": "string"
+          },
+          "retries": {
+            "type": "number"
+          },
+          "retryDelay": {
+            "type": "number"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/ScheduleRule"
+          },
+          "timeout": {
+            "type": "number"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "rule",
+          "enabled",
+          "missed",
+          "overlap",
+          "retries",
+          "retryDelay",
+          "timeout",
+          "notify"
+        ],
+        "type": "object"
+      },
+      "PlanRef": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "PlanResult": {
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
       "PlatformPackageAddBody": {
         "properties": {
           "data": {
@@ -8300,6 +8488,17 @@
         ],
         "type": "object"
       },
+      "PushAccepted": {
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accepted"
+        ],
+        "type": "object"
+      },
       "QueryConditionDto": {
         "properties": {
           "field": {
@@ -8361,6 +8560,87 @@
         "required": [
           "op",
           "items"
+        ],
+        "type": "object"
+      },
+      "QueueStats": {
+        "properties": {
+          "failed": {
+            "type": "number"
+          },
+          "queued": {
+            "type": "number"
+          },
+          "running": {
+            "type": "number"
+          },
+          "skipped": {
+            "type": "number"
+          },
+          "succeeded": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "queued",
+          "running",
+          "failed",
+          "succeeded",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "RealtimeConfig": {
+        "properties": {
+          "approvals": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "heartbeat": {
+            "type": "number"
+          },
+          "messages": {
+            "type": "boolean"
+          },
+          "reconnect": {
+            "type": "boolean"
+          },
+          "tasks": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "enabled",
+          "messages",
+          "approvals",
+          "tasks",
+          "reconnect",
+          "heartbeat",
+          "version"
+        ],
+        "type": "object"
+      },
+      "RealtimeStatus": {
+        "properties": {
+          "connections": {
+            "type": "number"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "subscribed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "running",
+          "subscribed",
+          "connections"
         ],
         "type": "object"
       },
@@ -8563,6 +8843,110 @@
         },
         "required": [
           "spec"
+        ],
+        "type": "object"
+      },
+      "SchedulePreview": {
+        "properties": {
+          "dates": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "dates"
+        ],
+        "type": "object"
+      },
+      "ScheduleRule": {
+        "properties": {
+          "afterFinish": {
+            "type": "boolean"
+          },
+          "clamp": {
+            "type": "boolean"
+          },
+          "cron": {
+            "type": "string"
+          },
+          "dates": {
+            "description": "0 表示月末",
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "end": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "mode": {
+            "enum": [
+              "once",
+              "interval",
+              "daily",
+              "weekly",
+              "monthly",
+              "cron"
+            ],
+            "type": "string"
+          },
+          "ordinal": {
+            "type": "number"
+          },
+          "start": {
+            "description": "指定时区的本地起点",
+            "type": "string"
+          },
+          "step": {
+            "type": "number"
+          },
+          "times": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unit": {
+            "enum": [
+              "second",
+              "minute",
+              "hour",
+              "day"
+            ],
+            "type": "string"
+          },
+          "weekdays": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "zone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "zone",
+          "start",
+          "step",
+          "unit",
+          "afterFinish",
+          "times",
+          "weekdays",
+          "dates",
+          "ordinal",
+          "clamp",
+          "cron"
         ],
         "type": "object"
       },
@@ -8825,6 +9209,33 @@
         },
         "required": [
           "url"
+        ],
+        "type": "object"
+      },
+      "SocketTicket": {
+        "properties": {
+          "approvals": {
+            "type": "boolean"
+          },
+          "connectionId": {
+            "type": "string"
+          },
+          "messages": {
+            "type": "boolean"
+          },
+          "reconnect": {
+            "type": "boolean"
+          },
+          "ticket": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "connectionId",
+          "ticket",
+          "reconnect",
+          "messages",
+          "approvals"
         ],
         "type": "object"
       },
@@ -15018,6 +15429,464 @@
         ],
         "type": "object"
       },
+      "TaskPlanPageBody": {
+        "properties": {
+          "eq": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TaskPlanPageEq"
+              }
+            ],
+            "description": "按等于筛选"
+          },
+          "keyword": {
+            "description": "搜索框，模糊匹配：name、summary",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "page": {
+            "default": 1,
+            "minimum": 1,
+            "type": "number"
+          },
+          "size": {
+            "default": 20,
+            "maximum": 500,
+            "minimum": 1,
+            "type": "number"
+          },
+          "sort": {
+            "items": {
+              "$ref": "#/components/schemas/TaskPlanPageSort"
+            },
+            "maxItems": 5,
+            "type": "array"
+          },
+          "where": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/QueryGroupDto"
+              }
+            ],
+            "description": "高级查询：最多 3 层、20 个条件（契约 query.md）"
+          }
+        },
+        "type": "object"
+      },
+      "TaskPlanPageEq": {
+        "properties": {
+          "enabled": {
+            "description": "启用",
+            "enum": [
+              true,
+              false
+            ],
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "任务类型",
+            "enum": [
+              "wecom",
+              "health"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "TaskPlanPageResult": {
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/TaskPlanRow"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "size": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "list",
+          "total",
+          "page",
+          "size"
+        ],
+        "type": "object"
+      },
+      "TaskPlanPageSort": {
+        "properties": {
+          "field": {
+            "description": "排序字段",
+            "enum": [
+              "id",
+              "createdAt",
+              "updatedAt"
+            ],
+            "type": "string"
+          },
+          "order": {
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "order"
+        ],
+        "type": "object"
+      },
+      "TaskPlanRow": {
+        "properties": {
+          "_display": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "编号字段的显示名：createdBy / updatedBy 是用户名称，orgId 是组织名称；查不到的不返回",
+            "type": "object"
+          },
+          "_fieldState": {
+            "additionalProperties": {
+              "enum": [
+                "readonly",
+                "masked",
+                "hidden"
+              ],
+              "type": "string"
+            },
+            "description": "这一行上不是「可编辑」的字段：readonly 只读、masked 值已打码、hidden 不返回（契约 field-perm.md 3.1）",
+            "type": "object"
+          },
+          "createdAt": {
+            "description": "创建时间",
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdBy": {
+            "description": "创建人",
+            "nullable": true,
+            "type": "string"
+          },
+          "enabled": {
+            "description": "启用",
+            "enum": [
+              true,
+              false
+            ],
+            "type": "boolean"
+          },
+          "id": {
+            "description": "编号",
+            "example": "1",
+            "type": "string"
+          },
+          "kind": {
+            "description": "任务类型",
+            "enum": [
+              "wecom",
+              "health"
+            ],
+            "type": "string"
+          },
+          "lastState": {
+            "description": "上次状态",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "skipped"
+            ],
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "description": "任务名称",
+            "type": "string"
+          },
+          "nextAt": {
+            "description": "下次执行",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "orgId": {
+            "description": "所属组织（新增时取当前组织，数据权限按它过滤）",
+            "nullable": true,
+            "type": "string"
+          },
+          "summary": {
+            "description": "执行周期",
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "修改时间",
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedBy": {
+            "description": "修改人",
+            "nullable": true,
+            "type": "string"
+          },
+          "version": {
+            "description": "版本号，修改时原样带回",
+            "type": "number"
+          },
+          "zone": {
+            "description": "时区",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "orgId",
+          "createdBy",
+          "updatedBy",
+          "createdAt",
+          "updatedAt",
+          "version"
+        ],
+        "type": "object"
+      },
+      "TaskRunPageBody": {
+        "properties": {
+          "eq": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TaskRunPageEq"
+              }
+            ],
+            "description": "按等于筛选"
+          },
+          "keyword": {
+            "description": "搜索框，模糊匹配：name、detail",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "page": {
+            "default": 1,
+            "minimum": 1,
+            "type": "number"
+          },
+          "size": {
+            "default": 20,
+            "maximum": 500,
+            "minimum": 1,
+            "type": "number"
+          },
+          "sort": {
+            "items": {
+              "$ref": "#/components/schemas/TaskRunPageSort"
+            },
+            "maxItems": 5,
+            "type": "array"
+          },
+          "where": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/QueryGroupDto"
+              }
+            ],
+            "description": "高级查询：最多 3 层、20 个条件（契约 query.md）"
+          }
+        },
+        "type": "object"
+      },
+      "TaskRunPageEq": {
+        "properties": {
+          "planId": {
+            "description": "任务编号",
+            "type": "string"
+          },
+          "status": {
+            "description": "状态",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "skipped"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "TaskRunPageResult": {
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/TaskRunRow"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "size": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "list",
+          "total",
+          "page",
+          "size"
+        ],
+        "type": "object"
+      },
+      "TaskRunPageSort": {
+        "properties": {
+          "field": {
+            "description": "排序字段",
+            "enum": [
+              "id",
+              "createdAt",
+              "updatedAt"
+            ],
+            "type": "string"
+          },
+          "order": {
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "order"
+        ],
+        "type": "object"
+      },
+      "TaskRunRow": {
+        "properties": {
+          "_display": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "编号字段的显示名：createdBy / updatedBy 是用户名称，orgId 是组织名称；查不到的不返回",
+            "type": "object"
+          },
+          "_fieldState": {
+            "additionalProperties": {
+              "enum": [
+                "readonly",
+                "masked",
+                "hidden"
+              ],
+              "type": "string"
+            },
+            "description": "这一行上不是「可编辑」的字段：readonly 只读、masked 值已打码、hidden 不返回（契约 field-perm.md 3.1）",
+            "type": "object"
+          },
+          "attempts": {
+            "description": "执行次数",
+            "type": "number"
+          },
+          "createdAt": {
+            "description": "创建时间",
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdBy": {
+            "description": "创建人",
+            "nullable": true,
+            "type": "string"
+          },
+          "detail": {
+            "description": "结果说明",
+            "type": "string"
+          },
+          "finishedAt": {
+            "description": "完成时间",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "description": "编号",
+            "example": "1",
+            "type": "string"
+          },
+          "name": {
+            "description": "任务名称",
+            "type": "string"
+          },
+          "orgId": {
+            "description": "所属组织（新增时取当前组织，数据权限按它过滤）",
+            "nullable": true,
+            "type": "string"
+          },
+          "planId": {
+            "description": "任务编号",
+            "type": "string"
+          },
+          "scheduledAt": {
+            "description": "计划时间",
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "description": "状态",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "skipped"
+            ],
+            "type": "string"
+          },
+          "trigger": {
+            "description": "触发方式",
+            "enum": [
+              "manual",
+              "scheduled",
+              "catchup"
+            ],
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "修改时间",
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedBy": {
+            "description": "修改人",
+            "nullable": true,
+            "type": "string"
+          },
+          "version": {
+            "description": "版本号，修改时原样带回",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "orgId",
+          "createdBy",
+          "updatedBy",
+          "createdAt",
+          "updatedAt",
+          "version"
+        ],
+        "type": "object"
+      },
       "TenantCreationResult": {
         "properties": {
           "id": {
@@ -15139,6 +16008,23 @@
           "users",
           "storageBytes",
           "quotas"
+        ],
+        "type": "object"
+      },
+      "TestPush": {
+        "properties": {
+          "connectionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connectionId",
+          "requestId"
         ],
         "type": "object"
       },
@@ -25666,6 +26552,210 @@
         }
       }
     },
+    "/admin/platform/realtime/info": {
+      "get": {
+        "operationId": "platformRealtimeInfo",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/RealtimeConfig"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "读取实时通信设置",
+        "tags": [
+          "PlatformRealtime"
+        ],
+        "x-permission": {
+          "code": "platform:realtime:info",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/platform/realtime/save": {
+      "post": {
+        "operationId": "platformRealtimeSave",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RealtimeConfig"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/RealtimeConfig"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "调整实时通信设置",
+        "tags": [
+          "PlatformRealtime"
+        ],
+        "x-permission": {
+          "code": "platform:realtime:save",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/platform/realtime/status": {
+      "get": {
+        "operationId": "platformRealtimeStatus",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/RealtimeStatus"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "查看当前实例实时通信状态",
+        "tags": [
+          "PlatformRealtime"
+        ],
+        "x-permission": {
+          "code": "platform:realtime:info",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/platform/realtime/test": {
+      "post": {
+        "operationId": "platformRealtimeTest",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestPush"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PushAccepted"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "向本人的当前连接发送测试信号",
+        "tags": [
+          "PlatformRealtime"
+        ],
+        "x-permission": {
+          "code": "platform:realtime:info",
+          "risk": "normal"
+        }
+      }
+    },
     "/admin/platform/tenant/add": {
       "post": {
         "operationId": "platformTenantAdd",
@@ -26239,6 +27329,48 @@
           "code": "platform:tenant:info",
           "risk": "normal"
         }
+      }
+    },
+    "/admin/realtime/ticket": {
+      "post": {
+        "operationId": "realtimeTicket",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SocketTicket"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "申请一次性实时通信票据",
+        "tags": [
+          "Ticket"
+        ]
       }
     },
     "/admin/session/menu": {
@@ -35677,6 +36809,602 @@
         ]
       }
     },
+    "/admin/task/plan/detail": {
+      "post": {
+        "operationId": "taskPlanDetail",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanRef"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PlanDetail"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "读取计划配置",
+        "tags": [
+          "task/plan 定时任务"
+        ],
+        "x-permission": {
+          "code": "task:plan:page",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/task/plan/options": {
+      "get": {
+        "operationId": "taskPlanOptions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/JobOptions"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "可选任务",
+        "tags": [
+          "task/plan 定时任务"
+        ],
+        "x-permission": {
+          "code": "task:plan:page",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/task/plan/page": {
+      "post": {
+        "operationId": "taskPlanPage",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskPlanPageBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/TaskPlanPageResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          }
+        },
+        "summary": "定时任务分页列表",
+        "tags": [
+          "task/plan 定时任务"
+        ],
+        "x-permission": {
+          "code": "task:plan:page",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/task/plan/preview": {
+      "post": {
+        "operationId": "taskPlanPreview",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleRule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SchedulePreview"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "预览未来五次执行时间",
+        "tags": [
+          "task/plan 定时任务"
+        ],
+        "x-permission": {
+          "code": "task:plan:page",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/task/plan/run": {
+      "post": {
+        "operationId": "taskPlanRun",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanRef"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PlanResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "立即执行一次",
+        "tags": [
+          "task/plan 定时任务"
+        ],
+        "x-permission": {
+          "code": "task:plan:run",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/task/plan/save": {
+      "post": {
+        "operationId": "taskPlanSave",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PlanResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "保存定时任务",
+        "tags": [
+          "task/plan 定时任务"
+        ],
+        "x-permission": {
+          "code": "task:plan:save",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/task/plan/schema": {
+      "get": {
+        "operationId": "taskPlanSchema",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CrudSchema"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "定时任务页面描述",
+        "tags": [
+          "task/plan 定时任务"
+        ],
+        "x-permission": {
+          "code": "task:plan:page",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/task/plan/toggle": {
+      "post": {
+        "operationId": "taskPlanToggle",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanRef"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PlanResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "暂停或恢复定时任务",
+        "tags": [
+          "task/plan 定时任务"
+        ],
+        "x-permission": {
+          "code": "task:plan:save",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/task/run/page": {
+      "post": {
+        "operationId": "taskRunPage",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskRunPageBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/TaskRunPageResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          }
+        },
+        "summary": "执行记录分页列表",
+        "tags": [
+          "task/run 执行记录"
+        ],
+        "x-permission": {
+          "code": "task:run:page",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/task/run/schema": {
+      "get": {
+        "operationId": "taskRunSchema",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CrudSchema"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "执行记录页面描述",
+        "tags": [
+          "task/run 执行记录"
+        ],
+        "x-permission": {
+          "code": "task:run:page",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/task/run/stats": {
+      "get": {
+        "operationId": "taskRunStats",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/QueueStats"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "当前租户的队列状态",
+        "tags": [
+          "task/run 执行记录"
+        ],
+        "x-permission": {
+          "code": "task:queue:info",
+          "risk": "normal"
+        }
+      }
+    },
     "/admin/workflow/definition/add": {
       "post": {
         "operationId": "workflowDefinitionAdd",
@@ -38433,6 +40161,21 @@
       ]
     },
     {
+      "code": "task:read",
+      "permissions": [
+        "task:plan:page",
+        "task:queue:info",
+        "task:run:page"
+      ]
+    },
+    {
+      "code": "task:risk",
+      "permissions": [
+        "task:plan:run",
+        "task:plan:save"
+      ]
+    },
+    {
       "code": "workflow:write",
       "permissions": [
         "workflow:definition:add",
@@ -38489,6 +40232,8 @@
     "system:write",
     "system:risk",
     "system:read",
+    "task:read",
+    "task:risk",
     "workflow:write",
     "workflow:read",
     "workflow:risk"

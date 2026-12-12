@@ -15,7 +15,17 @@ import { WorkflowOutbox } from '../src/modules/workflow/entity/workflow-runtime.
 import { OAuthMetadataFetcher } from '../src/modules/oauth/service/oauth-metadata-fetcher.js';
 import { ConfigService } from '@nestjs/config';
 import { AuthUserStore } from '../src/core/auth/auth-user.store.js';
+import { TokenService } from '../src/core/auth/token.service.js';
 import { SessionService } from '../src/core/auth/session.service.js';
+import { TaskCatalog } from '../src/modules/task/service/task.service.js';
+import { TaskRun, TaskPlan } from '../src/modules/task/entity/task.entity.js';
+import { DispatchService } from '../src/modules/task/service/dispatch.service.js';
+import { RealtimeService } from '../src/modules/realtime/service/realtime.service.js';
+import { RealtimeConfig } from '../src/modules/realtime/dto/realtime.dto.js';
+import { nightly } from '../src/modules/task/service/schedule.js';
+import { WebSocket } from 'ws';
+import { once } from 'node:events';
+import type { Server } from 'node:http';
 import { SignJWT, generateKeyPair, exportJWK } from 'jose';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
@@ -588,6 +598,259 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     await post('platform/tenant/page', tokens[0], {}).expect(403);
   });
 
+  it('任务中心校验权限、跨租户、版本、互斥以及重复派发', async () => {
+    const token = tokens[0];
+    const body = {
+      kind: 'health',
+      name: '验收健康检查',
+      rule: { ...nightly(), mode: 'interval', step: 10, unit: 'second' },
+      enabled: true,
+      notify: true,
+      timeout: 10,
+      retries: 1,
+      retryDelay: 10,
+      overlap: 'skip',
+      missed: 'once',
+    };
+    await post('task/plan/save', limitedToken, body).expect(403);
+    await post('task/plan/save', token, {
+      ...body,
+      kind: 'unregistered',
+    }).expect(404);
+    const preview = await post('task/plan/preview', token, body.rule).expect(
+      200,
+    );
+    expect(preview.body.data.dates).toHaveLength(5);
+    const result = await post('task/plan/save', token, body).expect(200);
+    const ref = { id: result.body.data.id, version: 1 };
+    await post('task/plan/detail', tokens[1], ref).expect(404);
+    await post('task/plan/toggle', token, { ...ref, version: 2 }).expect(409);
+    const run = await post('task/plan/run', token, ref).expect(200);
+    await post('task/plan/run', token, ref).expect(400);
+    const dispatch = app.get(DispatchService);
+    await Promise.all(
+      [1, 2].map(() => dispatch.execute(tenants[0], run.body.data.id)),
+    );
+    const log = await post('task/run/page', token, {
+      page: 1,
+      size: 20,
+      eq: { planId: ref.id },
+    }).expect(200);
+    expect(log.body.data.list).toMatchObject([
+      { status: 'succeeded', attempts: 1 },
+    ]);
+    const list = await post('task/plan/page', token, {
+      page: 1,
+      size: 20,
+    }).expect(200);
+    expect(list.body.data.list[0]).not.toHaveProperty('options');
+    await post('task/plan/detail', token, ref).expect(200);
+    await post('task/plan/toggle', token, {
+      ...ref,
+      version: list.body.data.list[0].version,
+    }).expect(200);
+    expect(
+      await context.run({ tenantId: tenants[0] }, () =>
+        dispatch.due(new Date(Date.now() + 50000)),
+      ),
+    ).toHaveLength(0);
+  });
+  it('到期只领取一次，失败重试不重复计次，耗尽后通知本人，旧配置不能覆盖新设置', async () => {
+    const token = tokens[0],
+      tenantId = tenants[0];
+    const config = {
+      kind: 'health',
+      name: '重试用例',
+      rule: {
+        ...nightly(),
+        mode: 'interval',
+        step: 10,
+        unit: 'second',
+        afterFinish: true,
+        limit: 1,
+      },
+      enabled: true,
+      notify: true,
+      timeout: 10,
+      retries: 1,
+      retryDelay: 5,
+      overlap: 'skip',
+      missed: 'once',
+    };
+    await post('task/plan/save', token, { ...config, rule: [] }).expect(400);
+    const saved = await post('task/plan/save', token, config).expect(200);
+    const ref = { id: String(saved.body.data.id), version: 1 };
+    const dispatch = app.get(DispatchService);
+    const execute = vi
+      .spyOn(app.get(TaskCatalog), 'execute')
+      .mockRejectedValue(new Error('模拟失败'));
+    try {
+      await context.run({ tenantId }, async () => {
+        const now = new Date(Date.now() + 11000);
+        await Promise.all([dispatch.due(now), dispatch.due(now)]);
+        const runs = repos.for(TaskRun);
+        const list = () =>
+          runs.query('r').andWhere('r.planId = :id', { id: ref.id }).getMany();
+        const rows = await list();
+        expect(rows).toHaveLength(1);
+        const id = rows[0].id;
+        await dispatch.execute(tenantId, id);
+        await dispatch.execute(tenantId, id);
+        expect(await list()).toMatchObject([{ status: 'queued', attempts: 1 }]);
+        await runs.update([id], { readyAt: new Date(Date.now() - 1000) });
+        await dispatch.execute(tenantId, id);
+        expect(await list()).toMatchObject([{ status: 'failed', attempts: 2 }]);
+        expect(
+          await repos
+            .for(TaskPlan)
+            .query('p')
+            .andWhere('p.id = :id', { id: ref.id })
+            .getOne(),
+        ).toMatchObject({ enabled: false, fired: 1, nextAt: null });
+        const messages = repos.for(NotifyMessage);
+        const notice = await messages
+          .query('n')
+          .andWhere('n.eventKey = :key', { key: 'task-failed:' + id })
+          .getOneOrFail();
+        expect(notice).toMatchObject({
+          recipientId: users[0],
+          event: 'task.failed',
+        });
+        // 本套件其他用例会验证审批前收件箱为空，仅清除本用例生成的失败通知。
+        await messages.remove([notice.id]);
+      });
+      await post('task/plan/save', token, {
+        ...config,
+        ...ref,
+        enabled: false,
+      }).expect(200);
+      await post('task/plan/save', token, { ...config, ...ref }).expect(409);
+    } finally {
+      execute.mockRestore();
+    }
+  });
+  it('实时通信默认关闭，重复启停释放监听，单次票据隔离租户，关闭后 HTTP 可用', async () => {
+    const server = app.getHttpServer() as Server;
+    const service = app.get(RealtimeService);
+    const initial = server.listenerCount('upgrade');
+    const platform = <T>(fn: () => Promise<T>) =>
+      context.run({ tenantId: '0' }, fn);
+    const set = async (enabled: boolean) =>
+      platform(async () =>
+        service.save(
+          Object.assign(new RealtimeConfig(), {
+            version: (await service.info()).version,
+            enabled,
+          }),
+        ),
+      );
+    const issue = async () =>
+      String(
+        (await post('realtime/ticket', tokens[0], {}).expect(200)).body.data
+          .ticket,
+      );
+    expect(await issue()).toBe('');
+    const actor = { tenantId: '0', userId: users[0], orgId: null };
+    const testPush = (connectionId: string, requestId: string) =>
+      context.run(actor, () => service.testPush({ connectionId, requestId }));
+    expect(await testPush(randomUUID(), randomUUID())).toEqual({
+      accepted: false,
+    });
+    function platformStatus() {
+      return context.run(actor, async () => service.status());
+    }
+    expect(await platformStatus()).toEqual({
+      running: false,
+      subscribed: false,
+      connections: 0,
+    });
+    await post('platform/realtime/test', tokens[0], {
+      connectionId: randomUUID(),
+      requestId: randomUUID(),
+    }).expect(403);
+    await post(
+      'platform/realtime/save',
+      tokens[0],
+      new RealtimeConfig(),
+    ).expect(403);
+    await app.listen(0, '127.0.0.1');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw Error('测试地址无效');
+    const connect = () =>
+      new WebSocket('ws://127.0.0.1:' + address.port + '/admin/realtime/ws', {
+        origin: 'http://localhost:8848',
+      });
+    try {
+      await set(true);
+      expect(server.listenerCount('upgrade')).toBe(initial + 1);
+      const ticket = await issue();
+      const ws = connect();
+      await once(ws, 'open');
+      ws.send(ticket);
+      expect(String((await once(ws, 'message'))[0])).toBe('ready');
+      const reused = connect();
+      await once(reused, 'open');
+      reused.send(ticket);
+      await once(reused, 'close');
+      const received = once(ws, 'message');
+      await service.publish(tenants[1], users[0], 'tasks');
+      await service.publish(tenants[0], users[0], 'counts');
+      expect(String((await received)[0])).toBe('counts');
+      const sessions = app.get(SessionService);
+      const session = await sessions.create({
+        ...actor,
+        ip: '127.0.0.1',
+        userAgent: 'ws-test',
+        expectedEpoch: await sessions.userEpoch('0', actor.userId),
+      });
+      if (!session) throw Error('测试会话建立失败');
+      const token = await app.get(TokenService).sign({
+        ...actor,
+        sessionId: session.session.sessionId,
+        sessionVersion: session.session.version,
+      });
+      const openTab = async () => {
+        const t = await context.run(actor, () => service.issue(token));
+        const socket = connect();
+        await once(socket, 'open');
+        socket.send(t.ticket);
+        expect(String((await once(socket, 'message'))[0])).toBe('ready');
+        return { socket, connectionId: t.connectionId };
+      };
+      const first = await openTab(),
+        second = await openTab();
+      expect(await platformStatus()).toEqual({
+        running: true,
+        subscribed: true,
+        connections: 3,
+      });
+      const target = once(first.socket, 'message'),
+        other = once(second.socket, 'message');
+      const requestId = randomUUID();
+      expect(await testPush(first.connectionId, requestId)).toEqual({
+        accepted: true,
+      });
+      expect(String((await target)[0])).toBe('test:' + requestId);
+      await service.publish('0', actor.userId, 'counts');
+      expect(String((await other)[0])).toBe('counts');
+      const closed = once(ws, 'close');
+      await set(false);
+      await closed;
+      expect(await platformStatus()).toEqual({
+        running: false,
+        subscribed: false,
+        connections: 0,
+      });
+      expect(await testPush(first.connectionId, requestId)).toEqual({
+        accepted: false,
+      });
+      await set(true);
+    } finally {
+      await set(false);
+    }
+    expect(server.listenerCount('upgrade')).toBe(initial);
+    await http().get('/health').expect(200);
+  }, 15000);
   it('审批选人按默认组织和有效组织角色筛选，包含子组织时仍隔离租户', async () => {
     const passwordHash = await app
       .get(SystemTenantService)

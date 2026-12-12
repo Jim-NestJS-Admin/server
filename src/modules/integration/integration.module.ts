@@ -75,6 +75,6 @@ import {
     SocialLoginAdapter,
     { provide: NotificationChannel, useClass: IntegrationNotificationChannel },
   ],
-  exports: [NotificationChannel],
+  exports: [NotificationChannel, IntegrationSyncService, IntegrationAppService],
 })
 export class IntegrationModule {}

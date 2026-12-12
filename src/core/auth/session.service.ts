@@ -188,6 +188,7 @@ export class SessionService {
     sessionId: string,
     userId: string,
     version: number,
+    renewIdle = true,
   ): Promise<SessionInfo | null> {
     const sk = this.sessKey(tenantId, sessionId);
     // 同一个 MULTI 里读会话和用户的失效版本，拿到的是同一时刻的值
@@ -203,7 +204,7 @@ export class SessionService {
     const epoch = (res[1][1] as string | null) ?? '0';
     if (!uid || uid !== userId || Number(sv) !== version || gen !== epoch)
       return null;
-    if (this.config.auth.idleSeconds > 0)
+    if (renewIdle && this.config.auth.idleSeconds > 0)
       await this.redis.call((r) => r.expire(sk, this.sessionTtl(Number(abs))));
     return { sessionId, userId, orgId: orgOut(org), version };
   }

@@ -140,6 +140,7 @@ export class CrudSchemaFormItem {
       'switch',
       'date',
       'datetime',
+      'schedule',
       'tree-select',
     ],
   })

@@ -10,6 +10,7 @@ export type FormComponent =
   | 'switch'
   | 'date'
   | 'datetime'
+  | 'schedule'
   | 'tree-select';
 
 export interface DictItem {
