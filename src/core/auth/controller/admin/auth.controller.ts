@@ -78,7 +78,7 @@ export class AuthController {
   ): Promise<TokenResult> {
     try {
       const out = await this.auth.login(dto, req);
-      setRefreshCookie(res, out.refreshToken, this.auth.refreshTtlSeconds);
+      setRefreshCookie(res, out.refreshToken, out.cookieMaxAge);
       return out.body;
     } catch (e) {
       if (e instanceof LoginLockedException)
@@ -105,7 +105,7 @@ export class AuthController {
     assertAdminOrigin(req, this.config.auth.adminOrigins);
     try {
       const out = await this.auth.refresh(readRefreshCookie(req), req);
-      setRefreshCookie(res, out.refreshToken, this.auth.refreshTtlSeconds);
+      setRefreshCookie(res, out.refreshToken, out.cookieMaxAge);
       return out.body;
     } catch (e) {
       clearRefreshCookie(res);
