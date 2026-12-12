@@ -2897,11 +2897,36 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     await post('system/parameter/info', tokens[0], { id: next.id }).expect(200);
   }, 20000);
   it('MCP策略关闭和追加确认实时生效，不能由工具移除风险', async () => {
+    const settings = async () =>
+      (
+        await http()
+          .get('/admin/mcp/config')
+          .set('Authorization', `Bearer ${tokens[0]}`)
+          .expect(200)
+      ).body.data;
+    const catalog = await settings();
+    expect(catalog.writePermissions).toEqual(
+      expect.arrayContaining([
+        'system:parameter:add',
+        'system:parameter:delete',
+      ]),
+    );
+    expect(catalog.writePermissions).not.toContain('system:parameter:info');
+    expect(catalog.writePermissions).not.toContain('mcp:config:update');
+    expect(catalog.defaultConfirmPermissions).toContain(
+      'system:parameter:delete',
+    );
+    expect(catalog.defaultConfirmPermissions).not.toContain(
+      'system:parameter:add',
+    );
     await post('mcp/config/save', tokens[0], {
       enabled: true,
       blocked: [],
       confirmPermissions: ['system:parameter:add'],
     }).expect(200);
+    expect((await settings()).confirmPermissions).toEqual([
+      'system:parameter:add',
+    ]);
     const pending = (await mcpCall('system.parameter', 'add', {
       data: { key: `mcp.${randomUUID()}`, value: '需确认' },
     })) as { operationId: string; status: string };

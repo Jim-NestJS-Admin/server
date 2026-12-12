@@ -28,6 +28,16 @@ export class McpConfigResult extends McpConfigBody {
   @ApiProperty() deployed!: boolean;
   @ApiProperty({ type: [String] }) resources!: string[];
   @ApiProperty({ type: [String] }) permissions!: string[];
+  @ApiProperty({
+    type: [String],
+    description: '已注册且进入 MCP 写操作确认流程的权限',
+  })
+  writePermissions!: string[];
+  @ApiProperty({
+    type: [String],
+    description: '默认需要确认的写操作权限，不含按请求数量判定的批量操作',
+  })
+  defaultConfirmPermissions!: string[];
 }
 export class McpOperationQuery {
   @ApiProperty() @Matches(/^[1-9]\d{0,19}$/) id!: string;
@@ -73,16 +83,19 @@ export class McpDelegationBody {
   permission?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() enabled?: boolean;
 }
+export class McpApproverResult {
+  @ApiProperty() clientId!: string;
+  @ApiProperty() approverId!: string;
+}
+export class McpExemptionResult {
+  @ApiProperty() clientId!: string;
+  @ApiProperty() serviceUserId!: string;
+  @ApiProperty({ type: String, nullable: true }) orgId!: string | null;
+  @ApiProperty() permission!: string;
+  @ApiProperty() enabled!: boolean;
+}
 export class McpDelegationResult {
-  @ApiProperty({ type: [Object] }) approvers!: {
-    clientId: string;
-    approverId: string;
-  }[];
-  @ApiProperty({ type: [Object] }) exemptions!: {
-    clientId: string;
-    serviceUserId: string;
-    orgId: string | null;
-    permission: string;
-    enabled: boolean;
-  }[];
+  @ApiProperty({ type: [McpApproverResult] }) approvers!: McpApproverResult[];
+  @ApiProperty({ type: [McpExemptionResult] })
+  exemptions!: McpExemptionResult[];
 }

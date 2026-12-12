@@ -47,6 +47,20 @@ const hash = (value: unknown) =>
 const forbidden = () =>
   new BusinessException(ErrorCode.Forbidden, '没有权限或授权已失效', 403);
 
+function needsConfirmation(
+  action: RegisteredAction,
+  input: Record<string, unknown> = {},
+  extra: readonly string[] = [],
+) {
+  return (
+    action.risk ||
+    action.action === 'batch' ||
+    extra.includes(action.permission) ||
+    (Array.isArray(input.ids) && input.ids.length > 1) ||
+    (Array.isArray(input.items) && input.items.length > 1)
+  );
+}
+
 @Injectable()
 export class McpService {
   constructor(
@@ -332,12 +346,11 @@ export class McpService {
           .query('o')
           .andWhere('o.id=:id', { id })
           .getOneOrFail();
-        const high =
-          action.risk ||
-          setting.confirmPermissions.includes(action.permission) ||
-          (Array.isArray(input.ids) && input.ids.length > 1) ||
-          (Array.isArray(input.items) && input.items.length > 1) ||
-          name === 'batch';
+        const high = needsConfirmation(
+          action,
+          input,
+          setting.confirmPermissions,
+        );
         if (high && !(await this.exemption(identity, action.permission)))
           return this.receipt(row);
         return this.execute(row.id, null, high);
@@ -556,13 +569,11 @@ export class McpService {
                 if (
                   !confirmer &&
                   !exempt &&
-                  (action.risk ||
-                    policy?.confirmPermissions.includes(action.permission) ||
-                    (Array.isArray(payload.input.ids) &&
-                      payload.input.ids.length > 1) ||
-                    (Array.isArray(payload.input.items) &&
-                      payload.input.items.length > 1) ||
-                    action.action === 'batch')
+                  needsConfirmation(
+                    action,
+                    payload.input,
+                    policy?.confirmPermissions,
+                  )
                 )
                   throw forbidden();
                 const latest = await this.registry.targets(
@@ -652,15 +663,30 @@ export class McpService {
   }
   async configuration() {
     const setting = await this.setting();
+    const actions = this.registry.all();
+    const writes = actions.filter(
+      (action) => !action.read && action.action !== 'schema',
+    );
+    const writePermissions = [
+      ...new Set(writes.map((action) => action.permission)),
+    ].sort();
+    // 同一权限可能用于多个动作，只要有一个动作允许追加确认就保留该选项。
+    const optional = new Set(
+      writes
+        .filter((action) => !needsConfirmation(action))
+        .map((action) => action.permission),
+    );
     return {
       enabled: setting?.enabled ?? false,
       blocked: setting?.blocked ?? [],
       confirmPermissions: setting?.confirmPermissions ?? [],
       deployed: this.config.mcpEnabled,
-      resources: [
-        ...new Set(this.registry.all().map((action) => action.resource)),
-      ],
+      resources: [...new Set(actions.map((action) => action.resource))],
       permissions: this.permissionRegistry.all().map((item) => item.code),
+      writePermissions,
+      defaultConfirmPermissions: writePermissions.filter(
+        (code) => !optional.has(code),
+      ),
     };
   }
   private async admin() {
