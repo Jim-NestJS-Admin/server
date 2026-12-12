@@ -6,7 +6,13 @@ import { AdminController } from '../../core/endpoint/endpoint.decorators.js';
 import { readBearer } from '../../core/auth/http.js';
 import { Perms, LoginOnly } from '../../core/permission/perms.decorator.js';
 import { ApiResult } from '../../core/swagger/api-result.js';
-import { RealtimeConfig, SocketTicket } from './dto/realtime.dto.js';
+import {
+  RealtimeConfig,
+  SocketTicket,
+  RealtimeStatus,
+  TestPush,
+  PushAccepted,
+} from './dto/realtime.dto.js';
 import { RealtimeSetting } from './entity/realtime.entity.js';
 import { RealtimeService } from './service/realtime.service.js';
 
@@ -23,6 +29,30 @@ class PlatformRealtimeController {
   info() {
     return this.service.info();
   }
+  @Get('status')
+  @Perms('platform:realtime:info')
+  @ApiOperation({
+    operationId: 'platformRealtimeStatus',
+    summary: '查看当前实例实时通信状态',
+  })
+  @ApiResult(RealtimeStatus)
+  status() {
+    return this.service.status();
+  }
+
+  @Post('test')
+  @HttpCode(200)
+  @Perms('platform:realtime:info')
+  @ApiOperation({
+    operationId: 'platformRealtimeTest',
+    summary: '向本人的当前连接发送测试信号',
+  })
+  @ApiBody({ type: TestPush })
+  @ApiResult(PushAccepted)
+  test(@Body() body: TestPush) {
+    return this.service.testPush(body);
+  }
+
   @Post('save')
   @HttpCode(200)
   @Perms('platform:realtime:save', { risk: 'high' })

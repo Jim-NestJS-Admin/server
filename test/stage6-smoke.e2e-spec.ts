@@ -15,6 +15,7 @@ import { WorkflowOutbox } from '../src/modules/workflow/entity/workflow-runtime.
 import { OAuthMetadataFetcher } from '../src/modules/oauth/service/oauth-metadata-fetcher.js';
 import { ConfigService } from '@nestjs/config';
 import { AuthUserStore } from '../src/core/auth/auth-user.store.js';
+import { TokenService } from '../src/core/auth/token.service.js';
 import { SessionService } from '../src/core/auth/session.service.js';
 import { TaskCatalog } from '../src/modules/task/service/task.service.js';
 import { TaskRun, TaskPlan } from '../src/modules/task/entity/task.entity.js';
@@ -749,6 +750,24 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
           .ticket,
       );
     expect(await issue()).toBe('');
+    const actor = { tenantId: '0', userId: users[0], orgId: null };
+    const testPush = (connectionId: string, requestId: string) =>
+      context.run(actor, () => service.testPush({ connectionId, requestId }));
+    expect(await testPush(randomUUID(), randomUUID())).toEqual({
+      accepted: false,
+    });
+    function platformStatus() {
+      return context.run(actor, async () => service.status());
+    }
+    expect(await platformStatus()).toEqual({
+      running: false,
+      subscribed: false,
+      connections: 0,
+    });
+    await post('platform/realtime/test', tokens[0], {
+      connectionId: randomUUID(),
+      requestId: randomUUID(),
+    }).expect(403);
     await post(
       'platform/realtime/save',
       tokens[0],
@@ -777,9 +796,54 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       await service.publish(tenants[1], users[0], 'tasks');
       await service.publish(tenants[0], users[0], 'counts');
       expect(String((await received)[0])).toBe('counts');
+      const sessions = app.get(SessionService);
+      const session = await sessions.create({
+        ...actor,
+        ip: '127.0.0.1',
+        userAgent: 'ws-test',
+        expectedEpoch: await sessions.userEpoch('0', actor.userId),
+      });
+      if (!session) throw Error('测试会话建立失败');
+      const token = await app.get(TokenService).sign({
+        ...actor,
+        sessionId: session.session.sessionId,
+        sessionVersion: session.session.version,
+      });
+      const openTab = async () => {
+        const t = await context.run(actor, () => service.issue(token));
+        const socket = connect();
+        await once(socket, 'open');
+        socket.send(t.ticket);
+        expect(String((await once(socket, 'message'))[0])).toBe('ready');
+        return { socket, connectionId: t.connectionId };
+      };
+      const first = await openTab(),
+        second = await openTab();
+      expect(await platformStatus()).toEqual({
+        running: true,
+        subscribed: true,
+        connections: 3,
+      });
+      const target = once(first.socket, 'message'),
+        other = once(second.socket, 'message');
+      const requestId = randomUUID();
+      expect(await testPush(first.connectionId, requestId)).toEqual({
+        accepted: true,
+      });
+      expect(String((await target)[0])).toBe('test:' + requestId);
+      await service.publish('0', actor.userId, 'counts');
+      expect(String((await other)[0])).toBe('counts');
       const closed = once(ws, 'close');
       await set(false);
       await closed;
+      expect(await platformStatus()).toEqual({
+        running: false,
+        subscribed: false,
+        connections: 0,
+      });
+      expect(await testPush(first.connectionId, requestId)).toEqual({
+        accepted: false,
+      });
       await set(true);
     } finally {
       await set(false);

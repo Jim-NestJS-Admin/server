@@ -8488,6 +8488,17 @@
         ],
         "type": "object"
       },
+      "PushAccepted": {
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accepted"
+        ],
+        "type": "object"
+      },
       "QueryConditionDto": {
         "properties": {
           "field": {
@@ -8611,6 +8622,25 @@
           "reconnect",
           "heartbeat",
           "version"
+        ],
+        "type": "object"
+      },
+      "RealtimeStatus": {
+        "properties": {
+          "connections": {
+            "type": "number"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "subscribed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "running",
+          "subscribed",
+          "connections"
         ],
         "type": "object"
       },
@@ -9187,6 +9217,9 @@
           "approvals": {
             "type": "boolean"
           },
+          "connectionId": {
+            "type": "string"
+          },
           "messages": {
             "type": "boolean"
           },
@@ -9198,6 +9231,7 @@
           }
         },
         "required": [
+          "connectionId",
           "ticket",
           "reconnect",
           "messages",
@@ -15974,6 +16008,23 @@
           "users",
           "storageBytes",
           "quotas"
+        ],
+        "type": "object"
+      },
+      "TestPush": {
+        "properties": {
+          "connectionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "requestId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connectionId",
+          "requestId"
         ],
         "type": "object"
       },
@@ -26600,6 +26651,108 @@
         "x-permission": {
           "code": "platform:realtime:save",
           "risk": "high"
+        }
+      }
+    },
+    "/admin/platform/realtime/status": {
+      "get": {
+        "operationId": "platformRealtimeStatus",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/RealtimeStatus"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "查看当前实例实时通信状态",
+        "tags": [
+          "PlatformRealtime"
+        ],
+        "x-permission": {
+          "code": "platform:realtime:info",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/platform/realtime/test": {
+      "post": {
+        "operationId": "platformRealtimeTest",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestPush"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PushAccepted"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "向本人的当前连接发送测试信号",
+        "tags": [
+          "PlatformRealtime"
+        ],
+        "x-permission": {
+          "code": "platform:realtime:info",
+          "risk": "normal"
         }
       }
     },

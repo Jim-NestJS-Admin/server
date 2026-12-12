@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 import type { Server, IncomingMessage } from 'node:http';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import type { WebSocket, WebSocketServer } from 'ws';
 import type { WsAdapter } from '@nestjs/platform-ws';
@@ -21,7 +21,8 @@ import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.
 import { IdempotencyLedger } from '../../../core/security/idempotency.ledger.js';
 import { crudErrors } from '../../../core/crud/crud.errors.js';
 import { RealtimeSetting } from '../entity/realtime.entity.js';
-import { RealtimeConfig } from '../dto/realtime.dto.js';
+import { PLATFORM_TENANT_ID } from '../../../core/tenant/tenant.constants.js';
+import { RealtimeConfig, type TestPush } from '../dto/realtime.dto.js';
 
 type Topic = 'counts' | 'tasks';
 interface Transport {
@@ -35,7 +36,10 @@ export class RealtimeService {
   private readonly logger = new Logger('Realtime');
   private config = new RealtimeConfig();
   private transport?: Transport;
-  private clients = new Map<WebSocket, AccessClaims>();
+  private clients = new Map<
+    WebSocket,
+    AccessClaims & { connectionId: string }
+  >();
   private pending = Promise.resolve();
   private stopped = false;
   constructor(
@@ -68,6 +72,35 @@ export class RealtimeService {
   info() {
     this.platform.assertPlatform();
     return this.current();
+  }
+  status() {
+    this.platform.assertPlatform();
+    return {
+      running: !!this.transport,
+      subscribed: this.transport?.sub.status === 'ready',
+      connections: this.clients.size,
+    };
+  }
+  async testPush({ connectionId, requestId }: TestPush) {
+    this.platform.assertPlatform();
+    const { tenantId, userId, orgId } = this.context.current();
+    if (!userId) throw unauthorized();
+    if (!this.transport) return { accepted: false };
+    // 只发布诊断信号，接收节点还要核对身份、组织、连接和会话。HTTP 响应不代表浏览器已收到。
+    const listeners = await this.redis.call((r) =>
+      r.publish(
+        this.channel,
+        JSON.stringify({
+          topic: 'test',
+          tenantId,
+          userId,
+          orgId,
+          connectionId,
+          requestId,
+        }),
+      ),
+    );
+    return { accepted: listeners > 0 };
   }
   async save(body: RealtimeConfig) {
     this.platform.assertPlatform();
@@ -166,7 +199,16 @@ export class RealtimeService {
       const alive = new WeakSet<WebSocket>();
       server.on('connection', (socket) => {
         alive.add(socket);
-        socket.on('pong', () => alive.add(socket));
+        socket.on('pong', () => {
+          const wasWaiting = !alive.has(socket);
+          alive.add(socket);
+          if (
+            wasWaiting &&
+            this.clients.get(socket)?.tenantId === PLATFORM_TENANT_ID &&
+            socket.readyState === 1
+          )
+            socket.send('heartbeat');
+        });
       });
       const timer = setInterval(() => {
         for (const [socket, claims] of this.clients) {
@@ -190,7 +232,13 @@ export class RealtimeService {
   }
   async issue(token: string) {
     const { messages, approvals, reconnect } = this.config;
-    const reply = { messages, approvals, reconnect, ticket: '' };
+    const reply = {
+      messages,
+      approvals,
+      reconnect,
+      ticket: '',
+      connectionId: '',
+    };
     if (!this.transport) return reply;
     const claims = await this.tokens.verify(token);
     const ctx = this.context.current();
@@ -201,16 +249,17 @@ export class RealtimeService {
       claims.orgId !== ctx.orgId
     )
       throw unauthorized();
+    const connectionId = randomUUID();
     const nonce = randomBytes(24).toString('hex');
     await this.redis.call((r) =>
       r.set(
         this.redis.tenantKey(claims.tenantId, 'ws', nonce),
-        JSON.stringify(claims),
+        JSON.stringify({ ...claims, connectionId }),
         'EX',
         15,
       ),
     );
-    return { ...reply, ticket: claims.tenantId + '.' + nonce };
+    return { ...reply, connectionId, ticket: claims.tenantId + '.' + nonce };
   }
   private async valid(c: AccessClaims) {
     try {
@@ -257,7 +306,7 @@ export class RealtimeService {
       r.getdel(this.redis.tenantKey(tenant, 'ws', nonce)),
     );
     if (!data) return false;
-    const c = JSON.parse(data) as AccessClaims;
+    const c = JSON.parse(data) as AccessClaims & { connectionId: string };
     if (
       c.tenantId !== tenant ||
       !(await this.valid(c)) ||
@@ -280,12 +329,17 @@ export class RealtimeService {
   }
   private async deliver(raw: string) {
     try {
-      const { tenantId, userId, topic } = JSON.parse(raw) as {
-        tenantId: string;
-        userId: string;
-        topic: Topic;
-      };
-      if (
+      const event = JSON.parse(raw) as { tenantId: string; userId: string } & (
+        { topic: Topic } | ({ topic: 'test'; orgId: string | null } & TestPush)
+      );
+      const { tenantId, userId, topic } = event;
+      if (topic === 'test') {
+        if (
+          tenantId !== PLATFORM_TENANT_ID ||
+          !/^[0-9a-f-]{36}$/.test(event.requestId)
+        )
+          return;
+      } else if (
         topic === 'tasks'
           ? !this.config.tasks
           : topic !== 'counts' ||
@@ -294,11 +348,17 @@ export class RealtimeService {
         return;
       for (const [socket, c] of this.clients) {
         if (c.tenantId !== tenantId || c.userId !== userId) continue;
+        if (
+          topic === 'test' &&
+          (c.connectionId !== event.connectionId || c.orgId !== event.orgId)
+        )
+          continue;
         if (!(await this.valid(c)) || socket.bufferedAmount > 8192) {
           socket.terminate();
           continue;
         }
-        if (socket.readyState === 1) socket.send(topic);
+        if (socket.readyState === 1)
+          socket.send(topic === 'test' ? 'test:' + event.requestId : topic);
       }
     } catch {
       this.logger.warn('实时通知解析失败');
