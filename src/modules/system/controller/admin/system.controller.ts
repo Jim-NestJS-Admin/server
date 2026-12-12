@@ -1,6 +1,25 @@
-import { Body, Get, HttpCode, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Get,
+  Header,
+  HttpCode,
+  Post,
+  StreamableFile,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { RawResponse } from '../../../../core/decorators/raw-response.decorator.js';
+import { crudErrors } from '../../../../core/crud/crud.errors.js';
 import { PlatformOnlyGuard } from '../../../tenant/platform-only.guard.js';
-import { ApiBody, ApiOperation, ApiProperty } from '@nestjs/swagger';
+import {
+  ApiBody,
+  ApiConsumes,
+  ApiOperation,
+  ApiProperty,
+  ApiResponse,
+} from '@nestjs/swagger';
 import { BaseController } from '../../../../core/crud/base.controller.js';
 import { CrudController } from '../../../../core/crud/crud-controller.decorator.js';
 import { AdminController } from '../../../../core/endpoint/endpoint.decorators.js';
@@ -29,6 +48,10 @@ import {
 } from '../../service/system-management.service.js';
 import {
   CreateSystemUser,
+  ChangeSystemAvatar,
+  MAX_AVATAR_BYTES,
+  UpdateSystemProfile,
+  UploadSystemAvatar,
   ChangeSystemPassword,
   ResetSystemPassword,
   SystemMutationResult,
@@ -108,6 +131,97 @@ export class SystemUserController extends BaseController<SystemUser> {
   @ApiErrors(400, 403, 404, 409)
   resetPassword(@Body() body: ResetSystemPassword) {
     return this.users.setPassword(body.id, body.version, body.password);
+  }
+
+  @Post('change-avatar')
+  @HttpCode(200)
+  @LoginOnly()
+  @ApiOperation({
+    operationId: 'systemUserChangeAvatar',
+    summary: '通过 HTTPS 图片地址更新本人头像',
+  })
+  @ApiBody({ type: ChangeSystemAvatar })
+  @ApiResult(SystemSelfAccount)
+  @ApiErrors(400, 401, 404, 409)
+  changeAvatar(@Body() body: ChangeSystemAvatar) {
+    return this.users.changeAvatar(body.version, body.avatar);
+  }
+
+  @Get('avatar')
+  @LoginOnly()
+  @RawResponse()
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    operationId: 'systemUserAvatar',
+    summary: '读取本人上传的头像',
+  })
+  @ApiResponse({
+    status: 200,
+    content: {
+      'application/octet-stream': {
+        schema: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @ApiErrors(401, 404)
+  async avatar() {
+    const { data, mime } = await this.users.selfAvatar();
+    return new StreamableFile(data, { type: mime, length: data.length });
+  }
+
+  @Post('upload-avatar')
+  @HttpCode(200)
+  @LoginOnly()
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: {
+        files: 1,
+        fields: 1,
+        parts: 3,
+        fieldSize: 20,
+        fileSize: MAX_AVATAR_BYTES,
+      },
+    }),
+  )
+  @ApiOperation({
+    operationId: 'systemUserUploadAvatar',
+    summary: '上传本人头像',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['version', 'file'],
+      properties: {
+        version: { type: 'integer', minimum: 1 },
+        file: { type: 'string', format: 'binary' },
+      },
+      additionalProperties: false,
+    },
+  })
+  @ApiResult(SystemSelfAccount)
+  @ApiResponse({ status: 413, description: '头像文件超过大小限制' })
+  @ApiErrors(400, 401, 404, 409)
+  uploadAvatar(
+    @Body() { version }: UploadSystemAvatar,
+    @UploadedFile() file?: Express.Multer.File,
+  ) {
+    if (!file?.buffer) throw crudErrors.badRequest('请选择头像图片');
+    return this.users.uploadAvatar(version, file.buffer);
+  }
+
+  @Post('update-profile')
+  @HttpCode(200)
+  @LoginOnly()
+  @ApiOperation({
+    operationId: 'systemUserUpdateProfile',
+    summary: '更新本人个人资料',
+  })
+  @ApiBody({ type: UpdateSystemProfile })
+  @ApiResult(SystemSelfAccount)
+  @ApiErrors(400, 401, 404, 409)
+  updateProfile(@Body() body: UpdateSystemProfile) {
+    return this.users.updateProfile(body);
   }
 
   @Post('change-password')

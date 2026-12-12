@@ -26,6 +26,17 @@ import {
 } from './controller/admin/integration.controller.js';
 import { IntegrationNotificationChannel } from './service/integration-channel.js';
 import { NotificationChannel } from '../notify/service/notify-ports.js';
+import {
+  SocialLoginApp,
+  SocialLoginLink,
+} from './entity/social-login.entity.js';
+import { SocialLoginService } from './service/social-login.service.js';
+import { SocialLoginAdapter } from './service/social-login-adapter.js';
+import {
+  SocialBindingController,
+  SocialConfigController,
+  SocialLoginController,
+} from './controller/admin/social-login.controller.js';
 
 @Module({
   imports: [
@@ -38,6 +49,8 @@ import { NotificationChannel } from '../notify/service/notify-ports.js';
       IntegrationInbox,
       IntegrationSyncLog,
       IntegrationCard,
+      SocialLoginApp,
+      SocialLoginLink,
     ]),
   ],
   controllers: [
@@ -45,6 +58,9 @@ import { NotificationChannel } from '../notify/service/notify-ports.js';
     IntegrationCallbackController,
     IntegrationAppController,
     IntegrationLoginController,
+    SocialBindingController,
+    SocialConfigController,
+    SocialLoginController,
   ],
   providers: [
     IntegrationSyncLogService,
@@ -55,6 +71,8 @@ import { NotificationChannel } from '../notify/service/notify-ports.js';
     IntegrationAppService,
     IntegrationCrypto,
     WecomAdapter,
+    SocialLoginService,
+    SocialLoginAdapter,
     { provide: NotificationChannel, useClass: IntegrationNotificationChannel },
   ],
   exports: [NotificationChannel],

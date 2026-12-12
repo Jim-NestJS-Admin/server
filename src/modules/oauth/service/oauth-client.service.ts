@@ -22,6 +22,12 @@ import { BusinessException } from '../../../core/exceptions/business.exception.j
 import { ErrorCode } from '../../../core/exceptions/error-code.js';
 export const clientTenant = (id: string) =>
   /^([1-9]\d{0,19})\.[A-Za-z0-9_-]{10,100}$/.exec(id)?.[1];
+export const isSsoClient = (client: OAuthClient) =>
+  !client.dynamic &&
+  !client.serviceUserId &&
+  client.authMethod !== 'none' &&
+  client.redirectUris.length > 0 &&
+  client.scopes.length === 0;
 @Injectable()
 export class OAuthClientService extends BaseService<OAuthClient> {
   constructor(

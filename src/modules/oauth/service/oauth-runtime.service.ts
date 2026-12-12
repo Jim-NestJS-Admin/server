@@ -25,7 +25,7 @@ import { SessionService } from '../../../core/auth/session.service.js';
 import { IdempotencyLedger } from '../../../core/security/idempotency.ledger.js';
 import { crudErrors } from '../../../core/crud/crud.errors.js';
 import { OAuthGrant, OAuthEvent } from '../entity/oauth.entity.js';
-import { OAuthClientService } from './oauth-client.service.js';
+import { isSsoClient, OAuthClientService } from './oauth-client.service.js';
 import { OAuthScopesService } from './oauth-scopes.service.js';
 import { OAuthAdapterService } from './oauth-adapter.service.js';
 import { SystemOAuthService } from '../../system/service/system-oauth.service.js';
@@ -123,12 +123,17 @@ export class OAuthRuntimeService {
         registrationManagement: { enabled: false },
         resourceIndicators: {
           enabled: true,
-          defaultResource: () => `${c.issuer.replace(/\/oauth$/, '')}/mcp`,
+          defaultResource: async (_ctx, client) => {
+            const row = await this.clients.find(client.clientId);
+            if (row && isSsoClient(row)) return undefined;
+            return `${c.issuer.replace(/\/oauth$/, '')}/mcp`;
+          },
           useGrantedResource: () => true,
           getResourceServerInfo: async (_ctx, resource, client) => {
             const row = await this.clients.find(client.clientId);
             if (
               !row?.enabled ||
+              isSsoClient(row) ||
               ![
                 `${c.issuer.replace(/\/oauth$/, '')}/mcp`,
                 `${c.issuer.replace(/\/oauth$/, '')}/open`,
@@ -177,7 +182,7 @@ export class OAuthRuntimeService {
             if (
               !grant ||
               grant.ownerId !== principal.userId ||
-              grant.orgId !== principal.orgId
+              (principal.orgId !== null && grant.orgId !== principal.orgId)
             )
               return undefined;
             await this.active(grant);
@@ -220,9 +225,15 @@ export class OAuthRuntimeService {
     return provider;
   }
   private subject(id: string): Principal | null {
-    const match = /^([1-9]\d{0,19}):([1-9]\d{0,19}):([1-9]\d{0,19})$/.exec(id);
+    const match = /^([1-9]\d{0,19}):([1-9]\d{0,19}):(0|[1-9]\d{0,19})$/.exec(
+      id,
+    );
     return match
-      ? { tenantId: match[1]!, userId: match[2]!, orgId: match[3]! }
+      ? {
+          tenantId: match[1]!,
+          userId: match[2]!,
+          orgId: match[3] === '0' ? null : match[3]!,
+        }
       : null;
   }
   private async active(grant: OAuthGrant) {
@@ -360,6 +371,7 @@ export class OAuthRuntimeService {
       clientName: client.name,
       tenantName: tenant?.name ?? '',
       orgId: principal.orgId,
+      sso: isSsoClient(client),
       scopes: requested.filter(
         (scope) => client.scopes.includes(scope) && available.includes(scope),
       ),
@@ -397,7 +409,7 @@ export class OAuthRuntimeService {
           };
         }
         const principal = this.context.current(),
-          accountId = `${principal.tenantId}:${principal.userId}:${principal.orgId}`,
+          accountId = `${principal.tenantId}:${principal.userId}:${detail.sso ? '0' : principal.orgId}`,
           grant = new provider.Grant({ accountId, clientId });
         grant.addOIDCScope(body.scopes);
         grant.rejectOIDCScope(
@@ -414,17 +426,21 @@ export class OAuthRuntimeService {
         const rawResource = interaction.params.resource;
         if (Array.isArray(rawResource) && rawResource.length > 1)
           throw crudErrors.badRequest('每次授权只允许一个使用对象');
-        const audience = String(
-          Array.isArray(rawResource)
-            ? rawResource[0]
-            : (rawResource ??
-                `${this.config.oauth.issuer.replace(/\/oauth$/, '')}/mcp`),
-        );
-        grant.addResourceScope(audience, body.scopes.join(' '));
-        grant.rejectResourceScope(
-          audience,
-          detail.scopes.filter((scope) => !body.scopes.includes(scope)),
-        );
+        const audience = detail.sso
+          ? this.config.oauth.issuer
+          : String(
+              Array.isArray(rawResource)
+                ? rawResource[0]
+                : (rawResource ??
+                    `${this.config.oauth.issuer.replace(/\/oauth$/, '')}/mcp`),
+            );
+        if (!detail.sso) {
+          grant.addResourceScope(audience, body.scopes.join(' '));
+          grant.rejectResourceScope(
+            audience,
+            detail.scopes.filter((scope) => !body.scopes.includes(scope)),
+          );
+        }
         const grantId = await grant.save();
         await this.redis.call((r) =>
           r.set(this.adapter.key('live', grantId), '1', 'EX', 86400 * 7),

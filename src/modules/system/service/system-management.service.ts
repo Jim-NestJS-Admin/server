@@ -25,8 +25,17 @@ import {
   SystemMenu,
   SystemUserSupervisor,
 } from '../entity/system.entity.js';
-import type { CreateSystemUser } from '../dto/system.dto.js';
+import {
+  MAX_AVATAR_BYTES,
+  SELF_AVATAR_PATH,
+  type CreateSystemUser,
+  type SystemSelfAccount,
+  type UpdateSystemProfile,
+} from '../dto/system.dto.js';
+import { inspectFile } from '../../file/file.policy.js';
 import { validOrganizations } from './organization-policy.js';
+
+const SELF_PROFILE_COLUMNS = ['u.fullName', 'u.email', 'u.phone', 'u.bio'];
 
 /** 公共管理资源的写入仍走BaseService，提交后才失效权限缓存。 */
 export abstract class SystemCrudService<
@@ -72,23 +81,97 @@ export class SystemUserService extends BaseService<SystemUser> {
   @Optional()
   @Inject(TenantQuotaService)
   private readonly quota?: TenantQuotaService;
-  async selfAccount(): Promise<{
-    id: string;
-    username: string;
-    nickname: string;
-    version: number;
-  }> {
+  async selfAccount(): Promise<SystemSelfAccount> {
+    return this.accountView(
+      await this.getSelf(undefined, SELF_PROFILE_COLUMNS),
+    );
+  }
+
+  async selfAvatar() {
+    const row = await this.getSelf(undefined, ['u.avatarData']);
+    if (!row.avatarData || !row.avatarMime) throw crudErrors.notFound();
+    return { data: row.avatarData, mime: row.avatarMime };
+  }
+
+  async uploadAvatar(version: number, avatarData: Buffer) {
+    const { mime: avatarMime } = await inspectFile(avatarData, {
+      maxBytes: MAX_AVATAR_BYTES,
+      mimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+    });
+    return this.updateSelf(version, { avatar: null, avatarData, avatarMime });
+  }
+
+  changeAvatar(version: number, avatar: string | null) {
+    return this.updateSelf(version, {
+      avatar,
+      avatarData: null,
+      avatarMime: null,
+    });
+  }
+
+  updateProfile({ version, fullName, ...profile }: UpdateSystemProfile) {
+    return this.updateSelf(version, {
+      ...profile,
+      ...(fullName === undefined ? {} : { fullName }),
+    });
+  }
+
+  private async getSelf(manager?: CrudTx['manager'], extra: string[] = []) {
     const id = this.context.current().userId;
-    const row = await this.repos
+    const query = this.repos
       .for(SystemUser)
-      .query('u')
-      .where('u.id = :id', { id })
-      .getOne();
-    if (!row?.enabled) throw crudErrors.notFound();
+      .query('u', manager)
+      .addSelect(['u.accountType', ...extra])
+      .where('u.id = :id', { id });
+    if (manager) query.setLock('pessimistic_write');
+    const row = await query.getOne();
+    if (!row?.enabled || row.accountType === 'service')
+      throw crudErrors.notFound();
+    return row;
+  }
+
+  private updateSelf(
+    version: number,
+    values: Partial<
+      Pick<
+        SystemUser,
+        | 'nickname'
+        | 'fullName'
+        | 'email'
+        | 'phone'
+        | 'bio'
+        | 'avatar'
+        | 'avatarData'
+        | 'avatarMime'
+      >
+    >,
+  ) {
+    return this.transaction(async (tx) => {
+      const row = await this.getSelf(tx.manager, SELF_PROFILE_COLUMNS);
+      if (row.version !== version) throw crudErrors.versionConflict();
+      const unchanged = Object.entries(values).every(([key, value]) =>
+        key === 'avatarData'
+          ? value === null && !row.avatarMime
+          : Reflect.get(row, key) === value,
+      );
+      if (unchanged) return this.accountView(row);
+      await this.repos.for(SystemUser).update([row.id], values, tx.manager);
+      Object.assign(row, values);
+      row.version += 1;
+      return this.accountView(row);
+    });
+  }
+
+  private accountView(row: SystemUser): SystemSelfAccount {
     return {
       id: row.id,
       username: row.username,
       nickname: row.nickname,
+      fullName: row.fullName ?? null,
+      email: row.email ?? null,
+      phone: row.phone ?? null,
+      bio: row.bio ?? null,
+      avatar: row.avatarMime ? SELF_AVATAR_PATH : row.avatar,
       version: row.version,
     };
   }

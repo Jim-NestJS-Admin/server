@@ -112,6 +112,7 @@ export class OAuthInteractionResult {
   @ApiProperty() clientName!: string;
   @ApiProperty() tenantName!: string;
   @ApiProperty() orgId!: string;
+  @ApiProperty() sso!: boolean;
   @ApiProperty({ type: [String] }) scopes!: string[];
 }
 export class OAuthConsentResult {

@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import type { CorsOptions } from '@nestjs/common/interfaces/external/cors-options.interface.js';
 import type { EndpointKind } from '../tenant/request-context.js';
 import { ENDPOINT_PREFIX } from '../endpoint/endpoint.decorators.js';
+import { trimOriginTrailingSlashes } from './origin.js';
 
 /**
  * 安全响应头（架构「安全基线」第 10 条）。Nginx 也会加一遍，这里保证直连后端时同样生效。
@@ -48,7 +49,7 @@ export type CorsOrigins = Partial<Record<EndpointKind, string[]>>;
 export const parseOrigins = (raw: string | undefined): string[] =>
   (raw ?? '')
     .split(',')
-    .map((s) => s.trim().replace(/\/+$/, ''))
+    .map((s) => trimOriginTrailingSlashes(s.trim()))
     .filter(Boolean);
 
 /** 根据请求路径判断属于哪个端；路由不区分大小写，这里也转小写 */
@@ -70,7 +71,7 @@ export function corsDelegate(origins: CorsOrigins) {
   ): void => {
     const kind = endpointOfPath(req.path ?? req.url ?? '');
     const list = kind && kind !== 'open' ? (origins[kind] ?? []) : [];
-    const origin = req.headers.origin?.replace(/\/+$/, '');
+    const origin = trimOriginTrailingSlashes(req.headers.origin ?? '');
     const allowed = !!origin && list.includes(origin);
     cb(null, {
       origin: allowed ? origin : false,

@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import { randomUUID, createHash } from 'node:crypto';
 import { OAuthRuntimeService } from '../src/modules/oauth/service/oauth-runtime.service.js';
+import { SocialLoginAdapter } from '../src/modules/integration/service/social-login-adapter.js';
 import { McpService } from '../src/modules/mcp/service/mcp.service.js';
 import {
   McpOperation,
@@ -54,7 +55,8 @@ import { AiTask } from '../src/modules/ai/entity/ai.entity.js';
 import { AiFoundation1794722400000 } from '../src/database/migrations/1794722400000-AiFoundation.js';
 await vi.hoisted(async () => {
   process.env.AI_MASTER_KEY = 'ab'.repeat(32);
-  const { generateKeyPairSync } = await import('node:crypto');
+  const { generateKeyPairSync, randomBytes } = await import('node:crypto');
+  process.env.INTEGRATION_MASTER_KEY = randomBytes(32).toString('hex');
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   process.env.OAUTH_ENABLED = 'true';
   process.env.MCP_ENABLED = 'true';
@@ -123,6 +125,178 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     oauthAccess = '',
     oauthRefresh = '';
   const audience = 'http://127.0.0.1:3012/mcp';
+  it('第三方登录按租户配置，三家平台可本人绑定、登录与解绑', async () => {
+    const config = app.get(ConfigService);
+    const oldOrigins = config.get('AUTH_ADMIN_ORIGINS');
+    const origin = 'https://admin.example';
+    config.set('AUTH_ADMIN_ORIGINS', `http://localhost:8848,${origin}`);
+    const adapter = app.get(SocialLoginAdapter);
+    const verify = vi.spyOn(adapter, 'verify').mockResolvedValue(undefined);
+    const identity = vi
+      .spyOn(adapter, 'identity')
+      .mockResolvedValue('platform-fixture-employee');
+    const browser = await import('supertest').then((m) => m.default);
+    try {
+      for (const platform of ['wecom', 'dingtalk', 'feishu'] as const) {
+        const saved = await post('social/config/save', tokens[0], {
+          platform,
+          enabled: true,
+          companyId: 'example-company',
+          clientId: 'test-app',
+          origin,
+          secret: randomUUID(),
+        }).expect(200);
+        expect(saved.body.data.ok).toBe(true);
+        const options = await http()
+          .get('/admin/social/login/options')
+          .set('X-Tenant-Code', codes[0])
+          .expect(200);
+        expect(options.body.data.platforms).toContain(platform);
+        const other = await http()
+          .get('/admin/social/login/options')
+          .set('X-Tenant-Code', codes[1])
+          .expect(200);
+        expect(other.body.data.platforms).not.toContain(platform);
+
+        const handshake = async (flow: 'binding' | 'login') => {
+          const authenticated = flow === 'binding';
+          const request = browser(app.getHttpServer())
+            .post(`/admin/social/${flow}/start`)
+            .set('Origin', origin)
+            .set('X-Tenant-Code', codes[0])
+            .set('Idempotency-Key', randomUUID());
+          if (authenticated)
+            request.set('Authorization', `Bearer ${tokens[0]}`);
+          const start = await request.send({ platform }).expect(200);
+          const state = new URL(start.body.data.url).searchParams.get('state')!;
+          const cookies = start.headers['set-cookie'] as unknown as string[];
+          return {
+            cookie: cookies[0].split(';')[0],
+            body: { platform, state, code: randomUUID() },
+          };
+        };
+        const attach = await handshake('binding');
+        const bind = () =>
+          post('social/binding/exchange', tokens[0], attach.body)
+            .set('Origin', origin)
+            .set('Cookie', attach.cookie);
+        await bind().expect(200);
+        await bind().expect(400);
+
+        const signIn = async () => {
+          const attempt = await handshake('login');
+          return http()
+            .post('/admin/social/login/exchange')
+            .set('Origin', origin)
+            .set('X-Tenant-Code', codes[0])
+            .set('Cookie', attempt.cookie)
+            .send(attempt.body);
+        };
+        expect((await signIn()).body.data.accessToken).toBeTruthy();
+        await post('social/binding/unlink', tokens[0], { platform })
+          .set('Origin', origin)
+          .expect(200);
+        expect((await signIn()).status).toBe(400);
+      }
+      expect(verify).toHaveBeenCalledTimes(3);
+      const configured = await http()
+        .get('/admin/social/config')
+        .set('Authorization', `Bearer ${tokens[0]}`)
+        .expect(200);
+      expect(configured.body.data.list).toHaveLength(3);
+      expect(JSON.stringify(configured.body.data)).not.toContain('secret');
+    } finally {
+      verify.mockRestore();
+      identity.mockRestore();
+      config.set('AUTH_ADMIN_ORIGINS', oldOrigins);
+    }
+  }, 40000);
+  it('OIDC 单点登录只授予身份，两套应用复用同一后台会话', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const verifier = 'sso-pkce-verifier-'.repeat(3);
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    const secret = randomUUID().replaceAll('-', '');
+    const subjects: string[] = [];
+    for (const name of ['独立测试应用 A', '独立测试应用 B']) {
+      const redirect = 'https://sso-test.example/callback';
+      const created = await post('oauth/client/save', tokens[0], {
+        name,
+        enabled: true,
+        authMethod: 'client_secret_basic',
+        redirectUris: [redirect],
+        scopes: [],
+        secret,
+      }).expect(200);
+      const client = await post('oauth/client/info', tokens[0], {
+        id: created.body.data.id,
+      }).expect(200);
+      const clientId: string = client.body.data.clientId;
+      const params = {
+        client_id: clientId,
+        redirect_uri: redirect,
+        response_type: 'code',
+        scope: 'openid',
+        state: randomUUID(),
+        nonce: randomUUID(),
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+      };
+      const rejected = await agent.get('/oauth/authorize').query({
+        ...params,
+        resource: audience,
+        scope: 'openid system:read',
+      });
+      expect(rejected.headers.location ?? rejected.body).toEqual(
+        expect.not.stringMatching(/\/admin\/oauth\/interaction/),
+      );
+      const begin = await agent
+        .get('/oauth/authorize')
+        .query(params)
+        .expect(303);
+      const uid = new URL(begin.headers.location).searchParams.get('redirect')!;
+      expect(uid).toBeTruthy();
+      const detail = await agent
+        .get('/admin/oauth/interaction')
+        .query({ uid })
+        .set('Authorization', `Bearer ${tokens[0]}`)
+        .expect(200);
+      expect(detail.body.data).toMatchObject({ sso: true, scopes: [] });
+      const consent = await agent
+        .post('/admin/oauth/interaction/complete')
+        .set('Authorization', `Bearer ${tokens[0]}`)
+        .set('Idempotency-Key', randomUUID())
+        .send({ uid, approve: true, scopes: [] })
+        .expect(200);
+      const resume = new URL(consent.body.data.redirectTo);
+      const callback = await agent
+        .get(resume.pathname + resume.search)
+        .expect(303);
+      const result = new URL(callback.headers.location);
+      expect(result.searchParams.get('state')).toBe(params.state);
+      const token = await agent
+        .post('/oauth/token')
+        .auth(clientId, secret)
+        .type('form')
+        .send({
+          grant_type: 'authorization_code',
+          code: result.searchParams.get('code'),
+          redirect_uri: redirect,
+          code_verifier: verifier,
+        })
+        .expect(200);
+      expect(token.body.scope).toBe('openid');
+      expect(token.body.id_token).toBeTruthy();
+      const identity = await agent
+        .get('/oauth/userinfo')
+        .set('Authorization', `Bearer ${token.body.access_token}`)
+        .expect(200);
+      subjects.push(identity.body.sub);
+    }
+    expect(subjects).toEqual([
+      `${tenants[0]}:${users[0]}:0`,
+      `${tenants[0]}:${users[0]}:0`,
+    ]);
+  }, 20000);
   async function authorizeOAuth(
     scopes = ['ai:read'],
     sessionToken = tokens[0],
@@ -195,7 +369,11 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       throw new Error('OAuth换令牌失败：' + JSON.stringify(result.body));
     return { result, code, verifier };
   }
-  async function login(index: number, username = 'admin') {
+  async function login(
+    index: number,
+    username = 'admin',
+    candidate = password,
+  ) {
     const challenge = await http()
       .get('/admin/auth/captcha')
       .set('X-Tenant-Code', codes[index])
@@ -210,7 +388,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     const response = await http()
       .post('/admin/auth/login')
       .set('X-Tenant-Code', codes[index])
-      .send({ username, password, captchaId, captchaCode: answer })
+      .send({ username, password: candidate, captchaId, captchaCode: answer })
       .expect(200);
     expect(response.body.code).toBe(1000);
     return response.body.data.accessToken as string;
@@ -498,6 +676,156 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       list: [],
       total: 0,
     });
+  });
+
+  it('当前账号可更新及清空自己的头像，校验 URL 和记录版本', async () => {
+    const token = limitedToken;
+    const me = () =>
+      http()
+        .get('/admin/system/user/me')
+        .set('Authorization', `Bearer ${token}`);
+    const before = (await me().expect(200)).body.data;
+    const avatar = 'https://example.invalid/avatar.png';
+    await post('system/user/change-avatar', token, {
+      version: before.version,
+      avatar: 'http://example.invalid/avatar.png',
+    }).expect(400);
+    await post('system/user/change-avatar', token, {
+      version: before.version,
+      avatar,
+      id: '1',
+    }).expect(400);
+    const result = (
+      await post('system/user/change-avatar', token, {
+        version: before.version,
+        avatar,
+      }).expect(200)
+    ).body.data;
+    expect(result).toMatchObject({
+      id: before.id,
+      version: before.version + 1,
+      avatar,
+    });
+    expect((await me().expect(200)).body.data).toEqual(result);
+    const profile = await http()
+      .get('/admin/session/profile')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(profile.body.data.user.avatar).toBe(avatar);
+    await post('system/user/change-avatar', token, {
+      version: before.version,
+      avatar: null,
+    }).expect(409);
+    await post('system/user/change-avatar', token, {
+      version: result.version,
+      avatar: null,
+    }).expect(200);
+    expect((await me().expect(200)).body.data.avatar).toBeNull();
+  });
+
+  it('普通账号可以上传、读取和移除本人头像并更新个人资料', async () => {
+    const token = limitedToken;
+    const me = () =>
+      http()
+        .get('/admin/system/user/me')
+        .set('Authorization', `Bearer ${token}`);
+    const avatar = (access: string) =>
+      http()
+        .get('/admin/system/user/avatar')
+        .set('Authorization', `Bearer ${access}`);
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4VsAAAAASUVORK5CYII=',
+      'base64',
+    );
+    const upload = (version: number, data: Buffer) =>
+      http()
+        .post('/admin/system/user/upload-avatar')
+        .set('Authorization', `Bearer ${token}`)
+        .field('version', String(version))
+        .attach('file', data, {
+          filename: 'avatar.png',
+          contentType: 'image/png',
+        });
+    const before = (await me().expect(200)).body.data;
+    await http().get('/admin/system/user/avatar').expect(401);
+    await upload(before.version, Buffer.from('<svg/>')).expect(400);
+    await upload(before.version, Buffer.alloc(256 * 1024 + 1)).expect(413);
+    const updated = (await upload(before.version, png).expect(200)).body.data;
+    expect(updated.avatar).toBe('/admin/system/user/avatar');
+    const downloaded = await avatar(token)
+      .buffer(true)
+      .expect('Content-Type', 'image/png')
+      .expect(200);
+    expect(downloaded.body).toEqual(png);
+    await avatar(tokens[1]).expect(404);
+    await upload(before.version, png).expect(409);
+
+    const fields = {
+      nickname: '验收中的个人资料',
+      fullName: 'Élodie Anne-Marie Smith',
+      email: 'profile@example.test',
+      phone: '+86 13800138000',
+      bio: '隔离测试账号',
+    };
+    await post('system/user/update-profile', token, {
+      ...fields,
+      version: updated.version,
+      id: '1',
+    }).expect(400);
+    await post('system/user/update-profile', token, {
+      ...fields,
+      version: updated.version,
+      email: 'invalid',
+    }).expect(400);
+    const saved = (
+      await post('system/user/update-profile', token, {
+        ...fields,
+        version: updated.version,
+        nickname: `  ${fields.nickname}  `,
+      }).expect(200)
+    ).body.data;
+    expect(saved).toMatchObject({
+      ...fields,
+      id: before.id,
+      version: updated.version + 1,
+    });
+    expect((await me().expect(200)).body.data).toEqual(saved);
+    const other = await http()
+      .get('/admin/system/user/me')
+      .set('Authorization', `Bearer ${tokens[1]}`)
+      .expect(200);
+    expect(other.body.data.email).toBeNull();
+    const session = await http()
+      .get('/admin/session/profile')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(session.body.data.user).toMatchObject({
+      nickname: fields.nickname,
+      avatar: '/admin/system/user/avatar',
+    });
+    expect(session.body.data.user).not.toHaveProperty('email');
+    expect(session.body.data.user).not.toHaveProperty('fullName');
+    const chinese = await post('system/user/update-profile', token, {
+      ...fields,
+      version: saved.version,
+      fullName: '欧阳小明',
+    }).expect(200);
+    expect(chinese.body.data.fullName).toBe('欧阳小明');
+    expect((await me().expect(200)).body.data.fullName).toBe('欧阳小明');
+    const cleared = await post('system/user/change-avatar', token, {
+      version: chinese.body.data.version,
+      avatar: null,
+    }).expect(200);
+    await avatar(token).expect(404);
+    expect(cleared.body.data.fullName).toBe('欧阳小明');
+    await post('system/user/update-profile', token, {
+      version: cleared.body.data.version,
+      nickname: before.nickname,
+      fullName: null,
+      email: null,
+      phone: null,
+      bio: null,
+    }).expect(200);
   });
 
   it('新增列表按统一页面描述开放查询，密文字段不能进入搜索和筛选', async () => {
@@ -1491,12 +1819,27 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     const grant = mine.body.data.list.find(
       (item: { active: boolean }) => item.active,
     ) as { id: string };
-    expect(grant).toBeDefined();
+    expect(grant).toMatchObject({
+      clientId: oauthClientId,
+      orgId: orgs[0],
+      audience,
+      active: true,
+      scopes: expect.arrayContaining(['ai:read']),
+    });
     await post('oauth/grant/revoke-mine', tokens[1], { id: grant.id }).expect(
       404,
     );
     await post('oauth/grant/revoke-mine', tokens[0], { id: grant.id }).expect(
       200,
+    );
+    const after = await http()
+      .get('/admin/oauth/grant/mine')
+      .set('Authorization', `Bearer ${tokens[0]}`)
+      .expect(200);
+    expect(after.body.data.list).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: grant.id, active: false }),
+      ]),
     );
     await expect(
       app
@@ -1815,6 +2158,53 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       : result.body;
     expect(message.result?.isError).not.toBe(true);
     expect(JSON.parse(message.result.content[0].text)).toHaveProperty('list');
+    const protocolRequest = async (method: string, params: object = {}) => {
+      const reply = await http()
+        .post('/mcp')
+        .set('Authorization', `Bearer ${mcpToken}`)
+        .set('Accept', 'application/json, text/event-stream')
+        .send({ jsonrpc: '2.0', id: randomUUID(), method, params })
+        .expect(200);
+      const event = reply.text
+        .split('\n')
+        .findLast((line) => line.startsWith('data: '));
+      return event ? JSON.parse(event.slice(6)) : reply.body;
+    };
+    const discovered = await protocolRequest('tools/call', {
+      name: 'list_resources',
+      arguments: {},
+    });
+    expect(JSON.parse(discovered.result.content[0].text).resources).toContain(
+      'system.parameter',
+    );
+    const concreteResources = await protocolRequest('resources/list');
+    expect(concreteResources.result.resources).toEqual([]);
+    const templates = await protocolRequest('resources/templates/list');
+    expect(templates.result.resourceTemplates).toContainEqual(
+      expect.objectContaining({ uriTemplate: 'jim-admin://schema/{resource}' }),
+    );
+    const defaultQuery = await protocolRequest('tools/call', {
+      name: 'query',
+      arguments: { resource: 'system.parameter' },
+    });
+    expect(defaultQuery.result.isError).not.toBe(true);
+    expect(JSON.parse(defaultQuery.result.content[0].text)).toHaveProperty(
+      'list',
+    );
+    const uri = 'jim-admin://schema/system.parameter';
+    const schema = await protocolRequest('resources/read', { uri });
+    expect(schema.result.contents[0]).toMatchObject({
+      uri,
+      mimeType: 'application/json',
+    });
+    expect(JSON.parse(schema.result.contents[0].text)).toMatchObject({
+      resource: 'system.parameter',
+    });
+    const hidden = await protocolRequest('resources/read', {
+      uri: 'jim-admin://schema/mcp.operation',
+    });
+    expect(hidden.error).toBeDefined();
+    expect(hidden.result).toBeUndefined();
     await expect(
       mcpCall('system.parameter', 'add', { data: { key: '', value: 1 } }),
     ).rejects.toThrow();
@@ -2533,5 +2923,47 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       roleIds: ['999999999999999999'],
     }).expect(400);
     expect(await counts()).toEqual(before);
+  });
+
+  it('本人改密拒绝错误原密码，改密成功后旧会话失效并能用新密码登录', async () => {
+    const endpoint = 'system/user/change-password';
+    const username = 'password-regression';
+    const passwordHash = await app
+      .get(SystemTenantService)
+      .passwordHash(password);
+    const id = await context.run({ tenantId: tenants[0] }, () =>
+      repos.for(SystemUser).insert({
+        username,
+        nickname: '改密测试成员',
+        passwordHash,
+        enabled: true,
+        locale: 'zh-CN',
+      }),
+    );
+    const me = (token: string) =>
+      http()
+        .get('/admin/system/user/me')
+        .set('Authorization', `Bearer ${token}`);
+    const session = await login(0, username);
+    const { version } = (await me(session).expect(200)).body.data;
+    const nextPassword = `Regression9!${randomUUID()}`;
+    await post(endpoint, session, {
+      version,
+      oldPassword: 'wrong-test-password',
+      password: nextPassword,
+    }).expect(400);
+    expect((await me(session).expect(200)).body.data.version).toBe(version);
+    await post(endpoint, session, {
+      version,
+      oldPassword: password,
+      password: nextPassword,
+    }).expect(200);
+    await me(session).expect(401);
+    const nextSession = await login(0, username, nextPassword);
+    expect((await me(nextSession).expect(200)).body.data).toMatchObject({
+      id,
+      username,
+      version: version + 1,
+    });
   });
 });
