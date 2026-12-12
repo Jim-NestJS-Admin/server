@@ -39,6 +39,18 @@ const crud = (title: string, key: string, extra: string[] = []): PageSeed => ({
  */
 export const DEFAULT_MENUS: DirectorySeed[] = [
   {
+    title: '内容管理',
+    path: '/cms',
+    icon: 'ri/global-line',
+    pages: [
+      crud('语言管理', 'cms/locale'),
+      {
+        ...crud('站点管理', 'cms/site'),
+        buttonPermissions: ['cms:locale:page'],
+      },
+    ],
+  },
+  {
     title: '任务中心',
     path: '/tasks',
     icon: 'ri/time-line',

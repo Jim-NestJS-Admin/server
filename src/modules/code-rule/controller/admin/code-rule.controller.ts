@@ -15,8 +15,8 @@ import {
   CodeUsageResult,
   CodeHistoryResult,
   CodeRuleValidateBody,
-  CodeTimeZoneResult,
 } from '../../dto/code-rule.dto.js';
+import { CodeTimeZoneResult } from '../../../../core/time/time-zone.dto.js';
 import { timeZoneCatalog } from '../../../../core/time/time-zones.js';
 import {
   validateConfig,
