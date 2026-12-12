@@ -4656,6 +4656,21 @@
         ],
         "type": "object"
       },
+      "McpApproverResult": {
+        "properties": {
+          "approverId": {
+            "type": "string"
+          },
+          "clientId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clientId",
+          "approverId"
+        ],
+        "type": "object"
+      },
       "McpConfigBody": {
         "properties": {
           "blocked": {
@@ -4695,6 +4710,13 @@
             },
             "type": "array"
           },
+          "defaultConfirmPermissions": {
+            "description": "默认需要确认的写操作权限，不含按请求数量判定的批量操作",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "deployed": {
             "type": "boolean"
           },
@@ -4712,6 +4734,13 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "writePermissions": {
+            "description": "已注册且进入 MCP 写操作确认流程的权限",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -4720,7 +4749,9 @@
           "confirmPermissions",
           "deployed",
           "resources",
-          "permissions"
+          "permissions",
+          "writePermissions",
+          "defaultConfirmPermissions"
         ],
         "type": "object"
       },
@@ -4764,13 +4795,13 @@
         "properties": {
           "approvers": {
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/McpApproverResult"
             },
             "type": "array"
           },
           "exemptions": {
             "items": {
-              "type": "object"
+              "$ref": "#/components/schemas/McpExemptionResult"
             },
             "type": "array"
           }
@@ -4999,6 +5030,34 @@
           "createdAt",
           "updatedAt",
           "version"
+        ],
+        "type": "object"
+      },
+      "McpExemptionResult": {
+        "properties": {
+          "clientId": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "orgId": {
+            "nullable": true,
+            "type": "string"
+          },
+          "permission": {
+            "type": "string"
+          },
+          "serviceUserId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clientId",
+          "serviceUserId",
+          "orgId",
+          "permission",
+          "enabled"
         ],
         "type": "object"
       },
