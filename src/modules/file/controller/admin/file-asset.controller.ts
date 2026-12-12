@@ -14,5 +14,6 @@ import { FileAssetService } from '../../service/file-asset.service.js';
   api: ['page', 'info'],
   service: FileAssetService,
   dataScope: true,
+  pageQuery: { keyWords: ['name'], fieldEq: ['mime'] },
 })
 export class FileAssetController extends BaseController<FileAssetEntity> {}

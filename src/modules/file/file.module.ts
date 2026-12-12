@@ -1,6 +1,10 @@
 import { Module, type DynamicModule } from '@nestjs/common';
 import { MulterModule } from '@nestjs/platform-express';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { FileStorage } from './entity/file-storage.entity.js';
+import { FileStorageService } from './service/file-storage.service.js';
+import { IntegrationCrypto } from '../integration/service/integration-crypto.js';
+import { FileStorageController } from './controller/admin/file-storage.controller.js';
 import { FileAssetController } from './controller/admin/file-asset.controller.js';
 import { FileController } from './controller/admin/file.controller.js';
 import { FileAssetEntity } from './entity/file-asset.entity.js';
@@ -23,6 +27,7 @@ import { SessionFileAccess } from './session-file-access.js';
 
 export interface FileModuleOptions {
   store: BlobStore;
+  configurableStorage?: boolean;
   policy: FilePolicy;
   /** 只能由 T05/T06 后台认证/权限实现提供，默认拒绝访问。 */
   access?: FileAccess | 'session';
@@ -35,11 +40,19 @@ export class FileModule {
   static register(options: FileModuleOptions): DynamicModule {
     const policy = validateFilePolicy(options.policy);
     const database = options.catalog === 'database';
+    const configurable = database && options.configurableStorage;
     return {
       module: FileModule,
       global: true,
       imports: [
-        ...(database ? [TypeOrmModule.forFeature([FileAssetEntity])] : []),
+        ...(database
+          ? [
+              TypeOrmModule.forFeature([
+                FileAssetEntity,
+                ...(configurable ? [FileStorage] : []),
+              ]),
+            ]
+          : []),
         MulterModule.register({
           limits: {
             files: 1,
@@ -50,9 +63,14 @@ export class FileModule {
           },
         }),
       ],
-      controllers: [FileController, ...(database ? [FileAssetController] : [])],
+      controllers: [
+        FileController,
+        ...(configurable ? [FileStorageController] : []),
+        ...(database ? [FileAssetController] : []),
+      ],
       providers: [
         ...(database ? [FileAssetService] : []),
+        ...(configurable ? [FileStorageService, IntegrationCrypto] : []),
         FileService,
         FileGuard,
         { provide: FILE_POLICY, useValue: policy },
