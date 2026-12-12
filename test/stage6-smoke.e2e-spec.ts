@@ -43,7 +43,7 @@ import {
 import { DictionaryTags1794614400000 } from '../src/database/migrations/1794614400000-DictionaryTags.js';
 import { CommonCodeRuleStatus1794618000000 } from '../src/database/migrations/1794618000000-CommonCodeRuleStatus.js';
 import { NotifyWorkerService } from '../src/modules/notify/service/notify-worker.service.js';
-import { rawRedis } from './support/test-redis.js';
+import { clearTestRedis, rawRedis } from './support/test-redis.js';
 import { assertTestDatabase } from './support/test-database.js';
 import {
   AiProvider,
@@ -394,6 +394,8 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     return response.body.data.accessToken as string;
   }
   beforeAll(async () => {
+    // 隔离上一轮 OAuth 请求的限流计数，保留本轮的真实限流校验。
+    await clearTestRedis(redis);
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(AiProvider)
       .useValue(provider)
