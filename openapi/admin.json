@@ -4626,7 +4626,8 @@
             "description": "保持登录天数，省略时使用会话 Cookie",
             "enum": [
               1,
-              7
+              7,
+              30
             ],
             "type": "number"
           },

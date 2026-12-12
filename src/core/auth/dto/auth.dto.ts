@@ -18,7 +18,7 @@ export class CaptchaQueryDto {
   account!: string;
 }
 
-export const LOGIN_DAYS = [1, 7] as const;
+export const LOGIN_DAYS = [1, 7, 30] as const;
 
 export class LoginDto {
   @ApiPropertyOptional({

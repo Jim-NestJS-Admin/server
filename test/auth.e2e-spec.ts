@@ -723,6 +723,44 @@ describe('后台登录认证（T05）', () => {
       }
     });
 
+    it.each([7, 29, 30, 90])(
+      '上限 %s 天时，三十天选项的展示和实际授权一致',
+      async (limit) => {
+        const config = app.get(AppConfigService);
+        const limited = { ...config.auth, refreshTtlSeconds: limit * 86400 };
+        const spy = vi.spyOn(config, 'auth', 'get').mockReturnValue(limited);
+        try {
+          const hint = await http().get('/admin/auth/tenant-hint').expect(200);
+          const allowed = limit >= 30;
+          expect(hint.body.data.rememberDays).toEqual(
+            allowed ? [1, 7, 30] : [1, 7],
+          );
+          const first = await login(
+            'admin',
+            PASSWORD,
+            await altchaFor('admin'),
+            30,
+          ).expect(allowed ? 200 : 400);
+          if (!allowed) return;
+          const second = await refresh(cookieOf(first)!).expect(200);
+          const third = await switchOrg(
+            second.body.data.accessToken,
+            '10',
+          ).expect(200);
+          for (const res of [first, second, third]) {
+            const cookie = (
+              res.headers['set-cookie'] as unknown as string[]
+            ).join(';');
+            const age = Number(cookie.match(/Max-Age=(\d+)/)?.[1]);
+            expect(age).toBeGreaterThan(30 * 86400 - 30);
+            expect(age).toBeLessThanOrEqual(30 * 86400);
+          }
+        } finally {
+          spy.mockRestore();
+        }
+      },
+    );
+
     it('一天的持久登录经过一小时再刷新，只下发剩余期限', async () => {
       const first = await login(
         'admin',
