@@ -48,6 +48,10 @@ export const DEFAULT_MENUS: DirectorySeed[] = [
         ...crud('站点管理', 'cms/site'),
         buttonPermissions: ['cms:locale:page'],
       },
+      {
+        ...crud('栏目管理', 'cms/channel'),
+        buttonPermissions: ['cms:site:page'],
+      },
     ],
   },
   {
