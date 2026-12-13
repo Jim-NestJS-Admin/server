@@ -1,3 +1,4 @@
+import { CmsModule } from './modules/cms/cms.module.js';
 import { TestModule as OrderTestModule } from './modules/order/test.module.js';
 import { Module } from '@nestjs/common';
 import { RealtimeModule } from './modules/realtime/realtime.module.js';
@@ -54,6 +55,7 @@ import {
     RealtimeModule,
     TaskModule,
     OrderTestModule,
+    CmsModule,
     CodeRuleModule.forRoot({
       usages: [
         {
