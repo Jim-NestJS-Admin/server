@@ -11,3 +11,7 @@ export class NotifyReadResult {
 export class NotifyUnreadResult {
   @ApiProperty() count!: number;
 }
+export class NotifyReadAllResult {
+  @ApiProperty({ description: '本次标为已读的消息数' })
+  count!: number;
+}

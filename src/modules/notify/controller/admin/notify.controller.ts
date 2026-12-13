@@ -6,6 +6,7 @@ import { ApiResult } from '../../../../core/swagger/api-result.js';
 import { NotifyMessage } from '../../entity/notify.entity.js';
 import { NotifyMessageService } from '../../service/notify.service.js';
 import {
+  NotifyReadAllResult,
   NotifyReadBody,
   NotifyReadResult,
   NotifyUnreadResult,
@@ -38,6 +39,18 @@ export class NotifyMessageController extends BaseController<NotifyMessage> {
   @ApiResult(NotifyReadResult)
   read(@Body() body: NotifyReadBody) {
     return this.messages.markRead(body.id);
+  }
+
+  @Post('read-all')
+  @HttpCode(200)
+  @Perms('notify:message:info')
+  @ApiOperation({
+    operationId: 'notifyMessageReadAll',
+    summary: '将本人当前可查看的未读消息全部标为已读',
+  })
+  @ApiResult(NotifyReadAllResult)
+  readAll() {
+    return this.messages.markAllRead();
   }
 
   @Get('unread')

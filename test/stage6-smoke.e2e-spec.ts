@@ -1474,10 +1474,28 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
           ).body.data.count,
         );
       const beforeRead = await unread();
-      await post('notify/message/read', assigneeToken, {
-        id: inbox[0].id,
-      }).expect(200);
-      expect(await unread()).toBe(beforeRead - 1);
+      expect(inbox[0].readAt).toBeNull();
+      if (assigneeToken === peerToken) {
+        const readKey = randomUUID();
+        const readAll = () =>
+          post('notify/message/read-all', assigneeToken, {}).set(
+            'Idempotency-Key',
+            readKey,
+          );
+        expect((await readAll().expect(200)).body.data.count).toBe(beforeRead);
+        expect((await readAll().expect(200)).body.data.count).toBe(beforeRead);
+        expect(
+          (await post('notify/message/read-all', assigneeToken, {}).expect(200))
+            .body.data.count,
+        ).toBe(0);
+        expect(await unread()).toBe(0);
+      } else {
+        // 同租户另一收件人的未读状态不应被上一轮批量更新。
+        await post('notify/message/read', assigneeToken, {
+          id: inbox[0].id,
+        }).expect(200);
+        expect(await unread()).toBe(beforeRead - 1);
+      }
       expect(
         (
           await post('workflow/task/page', assigneeToken, {
