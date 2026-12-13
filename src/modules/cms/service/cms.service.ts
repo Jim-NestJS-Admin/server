@@ -8,7 +8,8 @@ import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.
 import { canonicalTimeZone } from '../../../core/time/time-zones.js';
 import { normalizeTenantDomain } from '../../tenant/entity/tenant.entity.js';
 import { TenantQuotaService } from '../../tenant/service/tenant-quota.service.js';
-import { CmsLocale, CmsSite } from '../entity/cms.entity.js';
+import { ID_PATTERN } from '../../../core/crud/crud.dto.js';
+import { CmsChannel, CmsLocale, CmsSite } from '../entity/cms.entity.js';
 
 function language(value: string) {
   try {
@@ -28,6 +29,26 @@ export class CmsCatalog {
   ) {}
   lock(tx: CrudTx) {
     return this.quotas.siteLimit(tx.ctx.tenantId, tx.manager);
+  }
+  // 完整性约束覆盖当前租户的整个站点，包括被数据范围隐藏的节点。仅供写入校验。
+  channels(siteId: string, tx: CrudTx) {
+    return this.repos
+      .for(CmsChannel)
+      .query('c', tx.manager)
+      .andWhere('c.siteId = :siteId', { siteId });
+  }
+  async assertSitesEmpty(rows: CmsSite[], tx: CrudTx) {
+    const used = await this.repos
+      .for(CmsChannel)
+      .query('c', tx.manager)
+      .select('c.id')
+      .andWhere('c.siteId IN (:...siteIds)', {
+        siteIds: rows.map((row) => row.id),
+      })
+      .setLock('pessimistic_read')
+      .limit(1)
+      .getOne();
+    if (used) throw crudErrors.badRequest('站点仍有栏目，请先处理栏目');
   }
   // 使用当前读，避免事务等待租户锁后仍读到旧快照。
   locales(tx: CrudTx) {
@@ -117,8 +138,16 @@ export class CmsSiteService extends BaseService<CmsSite> {
   ) {
     return this.validate(data, tx, existing);
   }
-  protected override async beforeDelete(_rows: CmsSite[], tx: CrudTx) {
+  async assertVisible(siteId: string, tx: CrudTx) {
+    const site = await this.select(tx.manager, 'page')
+      .select('e.id')
+      .andWhere('e.id = :siteId', { siteId })
+      .getOne();
+    if (!site) throw crudErrors.badRequest('站点不存在或没有权限');
+  }
+  protected override async beforeDelete(rows: CmsSite[], tx: CrudTx) {
     await this.catalog.lock(tx);
+    await this.catalog.assertSitesEmpty(rows, tx);
   }
   private async validate(
     data: Partial<CmsSite>,
@@ -169,6 +198,127 @@ export class CmsSiteService extends BaseService<CmsSite> {
         )
       )
         throw crudErrors.badRequest('域名已被其他站点使用');
+    }
+  }
+}
+
+@Injectable()
+export class CmsChannelService extends BaseService<CmsChannel> {
+  constructor(
+    private readonly catalog: CmsCatalog,
+    private readonly sites: CmsSiteService,
+  ) {
+    super();
+  }
+
+  override async tree(siteId?: string) {
+    if (typeof siteId !== 'string' || !ID_PATTERN.test(siteId))
+      throw crudErrors.badRequest('请选择站点');
+    return this.readTree(
+      this.select(this.crud.dataSource.manager, 'page').andWhere(
+        'e.siteId = :siteId',
+        { siteId },
+      ),
+    );
+  }
+
+  // 在读取父链和检查叶节点之前串行化同租户的栏目写入，与站点删除共用目录锁。
+  protected override transaction<R>(fn: (tx: CrudTx) => Promise<R>) {
+    return super.transaction(async (tx) => {
+      await this.catalog.lock(tx);
+      return fn(tx);
+    });
+  }
+
+  protected override async checkTreePath(
+    tx: CrudTx,
+    id: string | null,
+    parent: CmsChannel,
+    values: Partial<CmsChannel>,
+    bad: (message: string) => Error,
+  ) {
+    const wrongSite = () => bad('请选择同一站点下的上级栏目');
+    if (!id && parent.siteId !== values.siteId) throw wrongSite();
+    // 一次只取两列，避免按层查库。移动时也要计入被移动分支的高度。
+    const rows = await this.catalog
+      .channels(parent.siteId, tx)
+      .select('c.id', 'id')
+      .addSelect('c.parentId', 'parentId')
+      .getRawMany<{ id: string; parentId: string | null }>();
+    const parents = new Map(rows.map((row) => [row.id, row.parentId]));
+    if (id && !parents.has(id)) throw wrongSite();
+    let depth = 1;
+    for (
+      let cursor: string | null = parent.id;
+      cursor;
+      cursor = parents.get(cursor) ?? null
+    ) {
+      if (cursor === id) throw bad('不能把栏目移到它自己的下级');
+      if (++depth > 100) throw bad('栏目层级不能超过 100 层');
+    }
+    if (!id) return;
+    const children = new Map<string, string[]>();
+    for (const row of rows) {
+      if (!row.parentId) continue;
+      const group = children.get(row.parentId);
+      if (group) group.push(row.id);
+      else children.set(row.parentId, [row.id]);
+    }
+    let level = children.get(id);
+    while (level?.length) {
+      if (++depth > 100) throw bad('移动后栏目层级超过 100 层');
+      level = level.flatMap((key) => children.get(key) ?? []);
+    }
+  }
+  protected override async beforeAdd(data: Partial<CmsChannel>, tx: CrudTx) {
+    await this.validate(data, tx);
+    if (
+      (await this.catalog.channels(data.siteId!, tx).getCount()) >=
+      BaseService.TREE_MAX_NODES
+    )
+      throw crudErrors.badRequest(
+        '该站点栏目数已达到 ' + BaseService.TREE_MAX_NODES + ' 个上限',
+      );
+  }
+  protected override beforeUpdate(
+    data: Partial<CmsChannel>,
+    existing: CmsChannel,
+    tx: CrudTx,
+  ) {
+    return this.validate(data, tx, existing);
+  }
+  private async validate(
+    data: Partial<CmsChannel>,
+    tx: CrudTx,
+    existing?: CmsChannel,
+  ) {
+    const siteId = existing?.siteId ?? data.siteId;
+    if (!siteId) throw crudErrors.badRequest('请选择站点');
+    await this.sites.assertVisible(siteId, tx);
+    if (data.name !== undefined) data.name = data.name.trim();
+    if (data.slug !== undefined) data.slug = data.slug.toLowerCase();
+    if (existing && existing.parentId === data.parentId) delete data.parentId;
+    if ((data.type ?? existing?.type) === 'external') {
+      const url = (
+        data.linkUrl === undefined ? existing?.linkUrl : data.linkUrl
+      )?.trim();
+      const parsed = url && URL.canParse(url) ? new URL(url) : null;
+      if (
+        !url ||
+        !/^https?:\/\/[^/\s]/i.test(url) ||
+        /[\s\\]/.test(url) ||
+        !parsed ||
+        parsed.username ||
+        parsed.password
+      )
+        throw crudErrors.badRequest(
+          '请输入不含账号密码的 HTTP 或 HTTPS 外链地址',
+        );
+      if (data.linkUrl !== undefined) data.linkUrl = url;
+    } else {
+      if (data.linkUrl)
+        throw crudErrors.badRequest('仅外链栏目可以填写外链地址');
+      if (existing?.linkUrl || data.linkUrl === '') data.linkUrl = null;
     }
   }
 }

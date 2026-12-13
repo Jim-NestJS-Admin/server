@@ -71,6 +71,7 @@ describe('T66 多站点与语言', () => {
     });
   });
   beforeEach(async () => {
+    await db.query('DELETE FROM cms_channel');
     await db.query('DELETE FROM cms_site');
     await db.query('DELETE FROM cms_locale');
   });
@@ -196,5 +197,127 @@ describe('T66 多站点与语言', () => {
     expect(responses.map((r) => r.status).sort((a, b) => a - b)).toEqual([
       200, 400,
     ]);
+  });
+
+  describe('T70 栏目管理', () => {
+    let siteId: string;
+    beforeEach(async () => {
+      await locale('en');
+      siteId = (await add('au').expect(200)).body.data.id;
+    });
+    const create = (slug: string, fields: object = {}, tenant = first) =>
+      post(
+        'channel/add',
+        {
+          data: { siteId, name: slug, slug, type: 'list', sort: 0, ...fields },
+        },
+        tenant,
+      );
+    const update = (row: { id: string; version: number }, data: object) =>
+      post('channel/update', { id: row.id, version: row.version, data });
+    const tree = async (tenant = first) =>
+      (await post('channel/tree', { siteId }, tenant).expect(200)).body.data
+        .list;
+    it('按站点排序、搜索和隔离，拒绝跨站挂载、越权和重复路径', async () => {
+      const sg = (await add('sg').expect(200)).body.data;
+      const news = (await create('NEWS', { sort: 5 }).expect(200)).body.data;
+      await create('about', { type: 'page' }).expect(200);
+      await create('news').expect(400);
+      const other = (await create('news', { siteId: sg.id }).expect(200)).body
+        .data;
+      await update(news, { parentId: other.id }).expect(400);
+      await create('bad', { siteId: sg.id, parentId: news.id }).expect(400);
+      await update(news, { siteId: sg.id }).expect(400);
+      expect(await tree()).toMatchObject([{ slug: 'about' }, { slug: 'news' }]);
+      expect(
+        (
+          await post('channel/page', {
+            eq: { siteId },
+            keyword: 'news',
+          }).expect(200)
+        ).body.data.total,
+      ).toBe(1);
+      await post('channel/tree', {}).expect(400);
+      await post('channel/tree', { siteId }, first, '2').expect(403);
+      expect(await tree(second)).toEqual([]);
+      await post('channel/info', { id: news.id }, second).expect(404);
+      await create('foreign', {}, second).expect(400);
+    });
+    it('不能形成环，非空站点和非叶节点不可单删，移动到根节点后可删和复用路径', async () => {
+      const a = (await create('a').expect(200)).body.data;
+      const b = (await create('b', { parentId: a.id }).expect(200)).body.data;
+      await update(a, { parentId: a.id }).expect(400);
+      await update(a, { parentId: b.id }).expect(400);
+      await post('channel/delete', { ids: [a.id] }).expect(400);
+      await post('site/delete', { ids: [siteId] }).expect(400);
+      await update(b, { parentId: null }).expect(200);
+      await update(b, { name: 'stale' }).expect(409);
+      await post('channel/delete', { ids: [a.id, b.id] }).expect(200);
+      const c = (await create('a').expect(200)).body.data;
+      await post('channel/delete', { ids: [c.id] }).expect(200);
+      await post('site/delete', { ids: [siteId] }).expect(200);
+    });
+    it('限制路径和外链地址，切换类型清空链接', async () => {
+      await create('../a').expect(400);
+      await create('bad', { type: 'external' }).expect(400);
+      for (const linkUrl of [
+        'javascript:alert(1)',
+        '//example.org',
+        'https://user@host',
+      ]) {
+        await create('bad', { type: 'external', linkUrl }).expect(400);
+      }
+      const a = (
+        await create('a', {
+          type: 'external',
+          linkUrl: 'https://example.org',
+        }).expect(200)
+      ).body.data;
+      await update(a, { linkUrl: null }).expect(400);
+      await update(a, { type: 'list' }).expect(200);
+      expect(await tree()).toMatchObject([{ linkUrl: null, type: 'list' }]);
+    });
+    it('保护深层子树、站点容量及其他站点的可用性', async () => {
+      const a = (await create('root').expect(200)).body.data;
+      await create('leaf', { parentId: a.id }).expect(200);
+      const start = Number(a.id) + 2;
+      const values = Array.from({ length: 4998 }, (_, i) => [
+        first,
+        siteId,
+        start + i,
+        i && i < 100 ? start + i - 1 : null,
+        'fixture',
+        'n' + i,
+        'list',
+        1,
+      ]);
+      for (let i = 0; i < values.length; i += 500) {
+        const chunk = values.slice(i, i + 500);
+        await db.query(
+          'INSERT INTO cms_channel (tenant_id,site_id,id,parent_id,name,slug,type,version) VALUES ' +
+            chunk.map(() => '(?,?,?,?,?,?,?,?)').join(','),
+          chunk.flat(),
+        );
+      }
+      const tooDeep = await update(a, { parentId: String(start + 98) }).expect(
+        400,
+      );
+      expect(tooDeep.body.message).toContain('100');
+      const over = await create('full').expect(400);
+      expect(over.body.message).toContain('5000');
+      const sg = (await add('sg').expect(200)).body.data;
+      await create('ok', { siteId: sg.id }).expect(200);
+    });
+    it('并发互移最多成功一次', async () => {
+      const a = (await create('a').expect(200)).body.data;
+      const b = (await create('b').expect(200)).body.data;
+      const results = await Promise.all([
+        update(a, { parentId: b.id }),
+        update(b, { parentId: a.id }),
+      ]);
+      expect(results.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+        200, 400,
+      ]);
+    });
   });
 });

@@ -1,12 +1,16 @@
-import { HttpCode, Post } from '@nestjs/common';
-import { ApiOperation } from '@nestjs/swagger';
+import { Body, HttpCode, Post } from '@nestjs/common';
+import { ApiBody, ApiOperation } from '@nestjs/swagger';
 import { BaseController, CrudController } from '../../../../core/crud/index.js';
 import { Perms } from '../../../../core/permission/perms.decorator.js';
 import { ApiResult } from '../../../../core/swagger/api-result.js';
 import { timeZoneCatalog } from '../../../../core/time/time-zones.js';
 import { CodeTimeZoneResult } from '../../../../core/time/time-zone.dto.js';
-import { CmsLocale, CmsSite } from '../../entity/cms.entity.js';
-import { CmsLocaleService, CmsSiteService } from '../../service/cms.service.js';
+import { CmsChannel, CmsLocale, CmsSite } from '../../entity/cms.entity.js';
+import {
+  CmsChannelService,
+  CmsLocaleService,
+  CmsSiteService,
+} from '../../service/cms.service.js';
 
 @CrudController({
   prefix: 'cms/locale',
@@ -37,5 +41,34 @@ export class CmsSiteController extends BaseController<CmsSite> {
   @ApiResult(CodeTimeZoneResult)
   timeZones() {
     return { list: timeZoneCatalog() };
+  }
+}
+
+@CrudController({
+  prefix: 'cms/channel',
+  label: '栏目管理',
+  entity: CmsChannel,
+  service: CmsChannelService,
+  api: ['page', 'info', 'add', 'update', 'delete', 'tree'],
+  defaultTableMode: 'virtual',
+  tree: { parentField: 'parentId', nameField: 'name', sortField: 'sort' },
+  pageQuery: {
+    keyWords: ['name', 'slug'],
+    fieldEq: ['siteId', 'type'],
+    defaultSort: [{ field: 'sort', order: 'asc' }],
+  },
+})
+export class CmsChannelController extends BaseController<CmsChannel> {
+  declare protected service: CmsChannelService;
+
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['siteId'],
+      properties: { siteId: { type: 'string' } },
+    },
+  })
+  override tree(@Body('siteId') siteId?: string) {
+    return this.service.tree(siteId);
   }
 }

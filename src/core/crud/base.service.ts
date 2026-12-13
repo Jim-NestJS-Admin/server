@@ -423,8 +423,11 @@ export class BaseService<T extends BaseEntity> {
    * 数据范围同样生效：看不见父节点的节点在前端当作根节点显示。
    */
   async tree(): Promise<{ list: CrudRow<T>[] }> {
+    return this.readTree(this.select(this.crud.dataSource.manager, 'page'));
+  }
+
+  protected async readTree(qb: ScopedSelectQueryBuilder<T>) {
     const tree = this.assertTree();
-    const qb = this.select(this.crud.dataSource.manager, 'page');
     if (tree.sortField)
       qb.addOrderBy(`${ALIAS}.\`${this.column(tree.sortField)}\``, 'ASC');
     qb.addOrderBy(`${ALIAS}.id`, 'ASC');
@@ -848,11 +851,26 @@ export class BaseService<T extends BaseEntity> {
         { field: `data.${tree.parentField}`, messages: [message] },
       ]);
     if (id !== null && parentId === id) throw bad('上级不能是自己');
-    if (!(await this.findOne(tx.manager, parentId, id ? 'update' : 'add')))
-      throw bad('上级节点不存在或没有权限');
+    const parent = await this.findOne(
+      tx.manager,
+      parentId,
+      id ? 'update' : 'add',
+    );
+    if (!parent) throw bad('上级节点不存在或没有权限');
+    await this.checkTreePath(tx, id, parent, values, bad);
+  }
+
+  /** 已验证上级可见和非自身。分站点等有界树可一次校验整条路径和子树。 */
+  protected async checkTreePath(
+    tx: CrudTx,
+    id: string | null,
+    parent: T,
+    _values: Partial<T>,
+    bad: (message: string) => Error,
+  ): Promise<void> {
     if (id === null) return;
-    const col = this.column(tree.parentField);
-    let current: string | null = parentId;
+    const col = this.column(this.assertTree().parentField);
+    let current: string | null = parent.id;
     for (let depth = 0; current; depth++) {
       if (depth >= 100) throw bad('层级太深（超过 100 层）');
       const row: { p: string | null } | undefined = await this.tenantTree(tx)
