@@ -65,6 +65,15 @@ export class TenantQuotaService {
     )
       throw crudErrors.badRequest('已达到套餐的用户数上限');
   }
+  /** 锁定租户后再检查站点数、域名和语言引用，所有 CMS 配置写入共用此锁。 */
+  async siteLimit(
+    tenantId: string,
+    manager: EntityManager,
+  ): Promise<number | null> {
+    if (!manager.queryRunner?.isTransactionActive)
+      throw new Error('配额检查必须在事务内');
+    return (await this.quota(tenantId, manager)).maxSites ?? null;
+  }
   /** AI预占事务先锁租户，再锁月度用量；套餐变化立即生效。 */
   async aiTokenLimit(
     tenantId: string,
