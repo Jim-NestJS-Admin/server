@@ -85,6 +85,7 @@ import {
       ],
     }),
     FileModule.register({
+      configurableStorage: true,
       store: new LocalBlobStore(resolve(process.cwd(), 'deploy/data/files')),
       policy: {
         maxBytes: 10 * 1024 * 1024,

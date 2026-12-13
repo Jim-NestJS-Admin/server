@@ -3180,7 +3180,7 @@
             "description": "按等于筛选"
           },
           "keyword": {
-            "description": "这个资源没有配置搜索字段，传了也不生效",
+            "description": "搜索框，模糊匹配：name",
             "maxLength": 100,
             "type": "string"
           },
@@ -3214,7 +3214,12 @@
         "type": "object"
       },
       "FileAssetPageEq": {
-        "properties": {},
+        "properties": {
+          "mime": {
+            "description": "类型",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "FileAssetPageResult": {
@@ -10465,6 +10470,74 @@
         "required": [
           "definitionId",
           "submissionId"
+        ],
+        "type": "object"
+      },
+      "StorageInfo": {
+        "properties": {
+          "bucket": {
+            "type": "string"
+          },
+          "encryptionReady": {
+            "type": "boolean"
+          },
+          "provider": {
+            "enum": [
+              "local",
+              "cos",
+              "oss",
+              "s3"
+            ],
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "provider",
+          "revision",
+          "region",
+          "bucket",
+          "encryptionReady"
+        ],
+        "type": "object"
+      },
+      "StorageSaveBody": {
+        "properties": {
+          "bucket": {
+            "type": "string"
+          },
+          "provider": {
+            "enum": [
+              "local",
+              "cos",
+              "oss",
+              "s3"
+            ],
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "number"
+          },
+          "secretId": {
+            "type": "string",
+            "writeOnly": true
+          },
+          "secretKey": {
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "provider",
+          "revision"
         ],
         "type": "object"
       },
@@ -23263,6 +23336,108 @@
         "x-permission": {
           "code": "file:asset:upload",
           "risk": "normal"
+        }
+      }
+    },
+    "/admin/file/storage": {
+      "get": {
+        "operationId": "fileStorageInfo",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/StorageInfo"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "查询当前租户上传存储设置（无密钥）",
+        "tags": [
+          "FileStorage"
+        ],
+        "x-permission": {
+          "code": "file:storage:info",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/file/storage/save": {
+      "post": {
+        "operationId": "fileStorageSave",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StorageSaveBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/StorageInfo"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "切换当前租户新文件的存储位置",
+        "tags": [
+          "FileStorage"
+        ],
+        "x-permission": {
+          "code": "file:storage:update",
+          "risk": "high"
         }
       }
     },
@@ -41568,7 +41743,8 @@
       "code": "file:read",
       "permissions": [
         "file:asset:info",
-        "file:asset:page"
+        "file:asset:page",
+        "file:storage:info"
       ]
     },
     {
@@ -41576,6 +41752,12 @@
       "permissions": [
         "file:asset:read",
         "file:asset:upload"
+      ]
+    },
+    {
+      "code": "file:risk",
+      "permissions": [
+        "file:storage:update"
       ]
     },
     {
@@ -41839,6 +42021,7 @@
     "cms:read",
     "file:read",
     "file:write",
+    "file:risk",
     "form:write",
     "form:read",
     "integration:read",

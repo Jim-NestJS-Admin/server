@@ -1,3 +1,4 @@
+import { FileStorage1814906215530 } from '../database/migrations/1814906215530-FileStorage.js';
 import { CmsSites1814906215529 } from '../database/migrations/1814906215529-CmsSites.js';
 import { TaskCenter1814906215528 } from '../database/migrations/1814906215528-TaskCenter.js';
 import { SocialLogin1814906215527 } from '../database/migrations/1814906215527-SocialLogin.js';
@@ -148,6 +149,7 @@ async function bootstrapLocal(): Promise<void> {
           SocialLogin1814906215527,
           TaskCenter1814906215528,
           CmsSites1814906215529,
+          FileStorage1814906215530,
         ],
     namingStrategy: new SnakeNamingStrategy(),
     synchronize: false,

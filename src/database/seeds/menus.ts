@@ -67,6 +67,21 @@ export const DEFAULT_MENUS: DirectorySeed[] = [
     ],
   },
   {
+    title: '文件中心',
+    path: '/files',
+    icon: 'ri/folder-3-line',
+    pages: [
+      crud('文件管理', 'file/asset'),
+      {
+        title: '存储设置',
+        path: '/file/storage',
+        component: 'file/storage',
+        permission: 'file:storage:info',
+        buttonPrefixes: ['file:storage'],
+      },
+    ],
+  },
+  {
     title: 'MCP',
     path: '/automation',
     icon: 'ri/robot-line',
