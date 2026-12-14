@@ -6863,6 +6863,18 @@
         ],
         "type": "object"
       },
+      "NotifyReadAllResult": {
+        "properties": {
+          "count": {
+            "description": "本次标为已读的消息数",
+            "type": "number"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "type": "object"
+      },
       "NotifyReadBody": {
         "properties": {
           "id": {
@@ -26878,6 +26890,52 @@
           }
         },
         "summary": "将本人消息标为已读",
+        "tags": [
+          "notify/message 我的消息"
+        ],
+        "x-permission": {
+          "code": "notify:message:info",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/notify/message/read-all": {
+      "post": {
+        "operationId": "notifyMessageReadAll",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/NotifyReadAllResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "将本人当前可查看的未读消息全部标为已读",
         "tags": [
           "notify/message 我的消息"
         ],

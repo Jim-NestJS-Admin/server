@@ -37,6 +37,42 @@ export class NotifyMessageService extends BaseService<NotifyMessage> {
       return { id };
     });
   }
+  async markAllRead() {
+    return this.ledger.transaction(async (manager) => {
+      const unread = () =>
+        this.select(manager, 'info')
+          .select('e.id')
+          .andWhere('e.readAt IS NULL');
+      // 有界遍历，批次之间新投递的更大编号留作未读。
+      const last = await unread().orderBy('e.id', 'DESC').limit(1).getOne();
+      if (!last) return { count: 0 };
+      const readAt = new Date();
+      let count = 0;
+      let cursor = '0';
+      const batch = 500;
+      for (;;) {
+        const rows = await unread()
+          .andWhere('e.id > :cursor AND e.id <= :last', {
+            cursor,
+            last: last.id,
+          })
+          .orderBy('e.id', 'ASC')
+          .limit(batch)
+          .setLock('pessimistic_write')
+          .getMany();
+        if (!rows.length) break;
+        count += await this.repos.for(NotifyMessage).update(
+          rows.map((row) => row.id),
+          { readAt },
+          manager,
+        );
+        cursor = rows[rows.length - 1].id;
+        if (rows.length < batch || cursor === last.id) break;
+      }
+      return { count };
+    });
+  }
+
   async unread() {
     return {
       count: await this.select(this.db.manager, 'page')
