@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
 import { RequestContext } from '../../../core/tenant/request-context.js';
+import { PLATFORM_TENANT_ID } from '../../../core/tenant/tenant.constants.js';
 import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.js';
 import { crudErrors } from '../../../core/crud/crud.errors.js';
 import { BusinessException } from '../../../core/exceptions/business.exception.js';
@@ -72,6 +73,11 @@ export class TenantQuotaService {
   ): Promise<number | null> {
     if (!manager.queryRunner?.isTransactionActive)
       throw new Error('配额检查必须在事务内');
+    if (
+      tenantId === PLATFORM_TENANT_ID &&
+      this.context.current().tenantId === PLATFORM_TENANT_ID
+    )
+      throw crudErrors.badRequest('请使用业务租户登录后管理网站内容');
     return (await this.quota(tenantId, manager)).maxSites ?? null;
   }
   /** AI预占事务先锁租户，再锁月度用量；套餐变化立即生效。 */

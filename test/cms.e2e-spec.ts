@@ -133,12 +133,19 @@ describe('T66 多站点与语言', () => {
   });
   const add = (code: string, overrides: object = {}, tenant = first) =>
     post('site/add', { data: { ...site(code), ...overrides } }, tenant);
-  it('同租户多站点、跨租户读写隔离、套餐上限和时区目录权限', async () => {
-    await post(
+  it('平台不能新增语言或站点，并提示使用业务租户登录', async () => {
+    const language = await post(
       'locale/add',
       { data: { code: 'en', name: 'English' } },
       '0',
     ).expect(400);
+    const website = await add('au', {}, '0').expect(400);
+    for (const response of [language, website])
+      expect(response.body.message).toContain('请使用业务租户登录');
+    const result = await post('site/page', {}, '0').expect(200);
+    expect(result.body.data.total).toBe(0);
+  });
+  it('同租户多站点、跨租户读写隔离、套餐上限和时区目录权限', async () => {
     await locale('en');
     const au = (await add('au').expect(200)).body.data;
     await add('sg', { timezone: 'Asia/Singapore' }).expect(200);
