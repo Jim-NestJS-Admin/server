@@ -1,3 +1,4 @@
+import { CmsPublicationWorker } from '../src/modules/cms/service/publication.worker.js';
 import { CodeRuleService } from '../src/modules/code-rule/service/code-rule.service.js';
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
@@ -1759,6 +1760,132 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       status: 'pending',
       members: [{ id: peerId }],
     });
+  });
+
+  // 与审批流测试共用在职审批人，后续 AI 测试会停用该成员。
+  it('T78 绑定表单、发起内容审核，审批前不公开，批准后发布', async () => {
+    const token = tokens[0];
+    const tenant = { tenantId: tenants[0] };
+    const create = async (path: string, data: object) =>
+      (await post(path + '/add', token, { data }).expect(200)).body.data;
+    await context.run(tenant, () =>
+      app.get(CodeRuleService).ensureDocumentDefaults(),
+    );
+    const form = await create('form/definition', {
+      name: '内容审核',
+      designer: {
+        schemaVersion: 1,
+        rule: [
+          { type: 'input', field: 'title', title: '标题', $required: true },
+        ],
+      },
+    });
+    const flow = await create('workflow/definition', {
+      name: '内容审核',
+      category: '内容',
+      description: '',
+      formDefinitionId: form.id,
+      designer: {
+        schemaVersion: 1,
+        nodes: [
+          {
+            id: 'review',
+            name: '审批',
+            type: 'approve',
+            actor: { type: 'users', ids: [peerId] },
+            mode: 'all',
+            empty: 'stop',
+            skipRepeated: false,
+            rejectTo: 'applicant',
+            fieldPermissions: { title: 'readonly' },
+          },
+        ],
+      },
+    });
+    await post('workflow/definition/publish', token, {
+      id: flow.id,
+      version: flow.version,
+    }).expect(200);
+    await create('cms/locale', { code: 'en', name: 'English' });
+    const { id: siteId } = await create('cms/site', {
+      code: 'journal',
+      name: '发布测试',
+      domains: ['journal.example.com'],
+      locales: ['en'],
+      defaultLocale: 'en',
+      timezone: 'Asia/Shanghai',
+    });
+    const { id: channelId } = await create('cms/channel', {
+      siteId,
+      name: '首页',
+      slug: 'home',
+      type: 'page',
+      sort: 0,
+    });
+    const typeId = (
+      await post('cms/content/type', token, {
+        name: '文章',
+        code: 'article',
+        formId: form.id,
+        enabled: true,
+      }).expect(200)
+    ).body.data.id;
+    await post('cms/content/configure', token, {
+      siteId,
+      workflowId: flow.id,
+      version: 0,
+      webhook: '',
+    }).expect(200);
+    const draft = {
+      siteId,
+      channelId,
+      typeId,
+      sort: 0,
+      slug: 'welcome',
+      locale: 'en',
+      title: 'Welcome',
+      body: '<p>内容</p>',
+      summary: '摘要',
+      extra: {},
+      seo: {},
+      mediaIds: [],
+      translateStatus: 'reviewed',
+      version: 0,
+    };
+    await post('cms/content/save', token, draft).expect(400);
+    const contentId = (
+      await post('cms/content/save', token, {
+        ...draft,
+        extra: { title: 'abc' },
+      }).expect(200)
+    ).body.data.id;
+    await post('cms/content/action', token, {
+      siteId,
+      contentId,
+      locale: 'en',
+      version: 1,
+      action: 'publish',
+    }).expect(200);
+    const edition = async () =>
+      (await post('cms/content/page', token, { siteId }).expect(200)).body.data
+        .list[0].editions[0];
+    const tick = () =>
+      context.run(tenant, () => app.get(CmsPublicationWorker).tick());
+    await tick();
+    const e = await edition();
+    expect(e).toMatchObject({ online: false, status: 'review' });
+    const pending = (
+      await post('workflow/task/page', peerToken, {
+        eq: { instanceId: e.reviewId, status: 'pending' },
+      }).expect(200)
+    ).body.data.list[0];
+    await post('workflow/task/approve', peerToken, {
+      id: pending.id,
+      version: pending.version,
+      comment: '同意',
+    }).expect(200);
+    await tick();
+    expect(await edition()).toMatchObject({ online: true });
   });
 
   it('AI配置不回传密钥，模板版本不可变，非法变量拒绝', async () => {

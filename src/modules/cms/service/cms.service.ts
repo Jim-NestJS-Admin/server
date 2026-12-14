@@ -10,6 +10,12 @@ import { normalizeTenantDomain } from '../../tenant/entity/tenant.entity.js';
 import { TenantQuotaService } from '../../tenant/service/tenant-quota.service.js';
 import { ID_PATTERN } from '../../../core/crud/crud.dto.js';
 import { CmsChannel, CmsLocale, CmsSite } from '../entity/cms.entity.js';
+import {
+  CmsContent,
+  CmsContentI18n,
+  CmsMedia,
+  CmsDelivery,
+} from '../entity/content.entity.js';
 
 function language(value: string) {
   try {
@@ -37,7 +43,54 @@ export class CmsCatalog {
       .query('c', tx.manager)
       .andWhere('c.siteId = :siteId', { siteId });
   }
+  async assertNoContent(rows: CmsChannel[], tx: CrudTx) {
+    if (
+      await this.repos
+        .for(CmsContent)
+        .query('e', tx.manager)
+        .andWhere('e.channelId IN (:...ids)', { ids: rows.map((r) => r.id) })
+        .setLock('pessimistic_read')
+        .getOne()
+    )
+      throw crudErrors.badRequest('栏目已有内容，不能删除或更换类型');
+  }
+  async checkLanguages(id: string, locales: string[], tx: CrudTx) {
+    if (
+      await this.repos
+        .for(CmsContentI18n)
+        .query('e', tx.manager)
+        .andWhere('e.siteId=:id AND e.locale NOT IN (:...locales)', {
+          id,
+          locales,
+        })
+        .setLock('pessimistic_read')
+        .getOne()
+    )
+      throw crudErrors.badRequest('该语言已有内容，不能从站点移除');
+  }
   async assertSitesEmpty(rows: CmsSite[], tx: CrudTx) {
+    const ids = rows.map((r) => r.id);
+    if (
+      await this.repos
+        .for(CmsMedia)
+        .query('e', tx.manager)
+        .andWhere('e.siteId IN (:...ids)', { ids })
+        .setLock('pessimistic_read')
+        .getOne()
+    )
+      throw crudErrors.badRequest('站点仍有媒体文件');
+    if (
+      await this.repos
+        .for(CmsDelivery)
+        .query('e', tx.manager)
+        .andWhere(
+          'e.siteId IN (:...ids) AND (e.keyHash <> :empty OR e.workflowId IS NOT NULL OR e.webhook <> :empty)',
+          { ids, empty: '' },
+        )
+        .setLock('pessimistic_read')
+        .getOne()
+    )
+      throw crudErrors.badRequest('请先清空站点分发和审核设置');
     const used = await this.repos
       .for(CmsChannel)
       .query('c', tx.manager)
@@ -184,6 +237,8 @@ export class CmsSiteService extends BaseService<CmsSite> {
     if (!selected.has(primary))
       throw crudErrors.badRequest('默认语言必须在支持语言中');
     const limit = await this.catalog.lock(tx);
+    if (existing && data.locales)
+      await this.catalog.checkLanguages(existing.id, locales, tx);
     const known = new Set((await this.catalog.locales(tx)).map((l) => l.code));
     if (locales.some((code) => !known.has(code)))
       throw crudErrors.badRequest('请先在语言管理中添加所选语言');
@@ -211,6 +266,9 @@ export class CmsChannelService extends BaseService<CmsChannel> {
     super();
   }
 
+  protected override beforeDelete(rows: CmsChannel[], tx: CrudTx) {
+    return this.catalog.assertNoContent(rows, tx);
+  }
   override async tree(siteId?: string) {
     if (typeof siteId !== 'string' || !ID_PATTERN.test(siteId))
       throw crudErrors.badRequest('请选择站点');
@@ -292,6 +350,8 @@ export class CmsChannelService extends BaseService<CmsChannel> {
     tx: CrudTx,
     existing?: CmsChannel,
   ) {
+    if (existing && data.type && data.type !== existing.type)
+      await this.catalog.assertNoContent([existing], tx);
     const siteId = existing?.siteId ?? data.siteId;
     if (!siteId) throw crudErrors.badRequest('请选择站点');
     await this.sites.assertVisible(siteId, tx);

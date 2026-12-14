@@ -76,6 +76,16 @@ export class FormDefinitionService
     manager: EntityManager,
   ) => Promise<boolean>;
 
+  private cmsReferences?: (
+    id: string,
+    manager: EntityManager,
+  ) => Promise<boolean>;
+  registerCmsReferences(
+    check: (id: string, manager: EntityManager) => Promise<boolean>,
+  ) {
+    this.cmsReferences = check;
+  }
+
   registerWorkflowReferences(
     check: (id: string, manager: EntityManager) => Promise<boolean>,
   ) {
@@ -154,6 +164,8 @@ export class FormDefinitionService
       .setLock('pessimistic_read')
       .getOne();
     if (!this.workflowReferences) throw new Error('表单归档缺少流程引用检查');
+    if (await this.cmsReferences?.(row.id, manager))
+      throw crudErrors.badRequest('此表单版本已被内容类型引用，不能归档');
     if (submission || (await this.workflowReferences(row.id, manager)))
       throw crudErrors.badRequest(
         '此表单版本已被提交记录或审批流程引用，不能归档',

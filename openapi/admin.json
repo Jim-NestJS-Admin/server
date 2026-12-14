@@ -1240,6 +1240,44 @@
         ],
         "type": "object"
       },
+      "CmsAction": {
+        "properties": {
+          "action": {
+            "enum": [
+              "publish",
+              "offline",
+              "restore"
+            ],
+            "type": "string"
+          },
+          "contentId": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "publishAt": {
+            "type": "string"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "versionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "siteId",
+          "contentId",
+          "locale",
+          "version",
+          "action"
+        ],
+        "type": "object"
+      },
       "CmsChannelAddBody": {
         "properties": {
           "data": {
@@ -1631,6 +1669,301 @@
         },
         "type": "object"
       },
+      "CmsConfig": {
+        "properties": {
+          "hasKey": {
+            "type": "boolean"
+          },
+          "tenantId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "webhook": {
+            "type": "string"
+          },
+          "workflowId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "webhook",
+          "hasKey",
+          "tenantId"
+        ],
+        "type": "object"
+      },
+      "CmsContentQuery": {
+        "properties": {
+          "channelId": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "page": {
+            "type": "number"
+          },
+          "siteId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "siteId"
+        ],
+        "type": "object"
+      },
+      "CmsDeliverySave": {
+        "properties": {
+          "keyHash": {
+            "type": "string"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          },
+          "webhook": {
+            "type": "string"
+          },
+          "workflowId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "siteId",
+          "version",
+          "webhook"
+        ],
+        "type": "object"
+      },
+      "CmsDetail": {
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "draftId": {
+            "type": "string"
+          },
+          "extra": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/CmsRevision"
+            },
+            "type": "array"
+          },
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/CmsMediaItem"
+            },
+            "type": "array"
+          },
+          "mediaIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "seo": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "translateStatus": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "title",
+          "summary",
+          "body",
+          "seo",
+          "extra",
+          "mediaIds",
+          "translateStatus",
+          "history",
+          "version",
+          "media"
+        ],
+        "type": "object"
+      },
+      "CmsDraftSave": {
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "channelId": {
+            "type": "string"
+          },
+          "contentId": {
+            "type": "string"
+          },
+          "extra": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "mediaIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "seo": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "sort": {
+            "type": "number"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "translateStatus": {
+            "enum": [
+              "pending",
+              "reviewed"
+            ],
+            "type": "string"
+          },
+          "typeId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "siteId",
+          "version",
+          "channelId",
+          "typeId",
+          "slug",
+          "sort",
+          "locale",
+          "title",
+          "summary",
+          "body",
+          "seo",
+          "extra",
+          "mediaIds",
+          "translateStatus"
+        ],
+        "type": "object"
+      },
+      "CmsEditionQuery": {
+        "properties": {
+          "contentId": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "versionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "siteId",
+          "contentId",
+          "locale"
+        ],
+        "type": "object"
+      },
+      "CmsEntry": {
+        "properties": {
+          "channelId": {
+            "type": "string"
+          },
+          "editions": {
+            "items": {
+              "$ref": "#/components/schemas/CmsTranslation"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "sort": {
+            "type": "number"
+          },
+          "typeId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "channelId",
+          "typeId",
+          "slug",
+          "sort",
+          "editions"
+        ],
+        "type": "object"
+      },
+      "CmsLibrary": {
+        "properties": {
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/CmsMediaItem"
+            },
+            "type": "array"
+          },
+          "mediaTotal": {
+            "type": "number"
+          },
+          "types": {
+            "items": {
+              "$ref": "#/components/schemas/CmsTypeItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "types",
+          "media",
+          "mediaTotal"
+        ],
+        "type": "object"
+      },
       "CmsLocaleAddBody": {
         "properties": {
           "data": {
@@ -1924,6 +2257,148 @@
         },
         "type": "object"
       },
+      "CmsMediaItem": {
+        "properties": {
+          "alt": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "bytes": {
+            "type": "number"
+          },
+          "fileId": {
+            "type": "string"
+          },
+          "folder": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "fileId",
+          "name",
+          "mime",
+          "bytes",
+          "folder",
+          "alt"
+        ],
+        "type": "object"
+      },
+      "CmsMediaSave": {
+        "properties": {
+          "alt": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "fileId": {
+            "type": "string"
+          },
+          "folder": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "siteId",
+          "fileId",
+          "name",
+          "folder",
+          "alt"
+        ],
+        "type": "object"
+      },
+      "CmsPage": {
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/CmsEntry"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "list",
+          "total"
+        ],
+        "type": "object"
+      },
+      "CmsResult": {
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "CmsRevision": {
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "CmsSchema": {
+        "properties": {
+          "designer": {
+            "$ref": "#/components/schemas/FormDesignerDto"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FormFieldDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "type": "object"
+      },
       "CmsSiteAddBody": {
         "properties": {
           "data": {
@@ -2117,6 +2592,17 @@
         ],
         "type": "object"
       },
+      "CmsSiteQuery": {
+        "properties": {
+          "siteId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "siteId"
+        ],
+        "type": "object"
+      },
       "CmsSiteRow": {
         "properties": {
           "_display": {
@@ -2270,6 +2756,101 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "CmsTranslation": {
+        "properties": {
+          "locale": {
+            "type": "string"
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "publishAt": {
+            "type": "string"
+          },
+          "reviewId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "translateStatus": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "locale",
+          "title",
+          "status",
+          "translateStatus",
+          "version",
+          "online"
+        ],
+        "type": "object"
+      },
+      "CmsTypeItem": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "formId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "code",
+          "name",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "CmsTypeSave": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "formId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "enabled"
+        ],
         "type": "object"
       },
       "CodeBindingBody": {
@@ -21468,6 +22049,566 @@
         ],
         "x-permission": {
           "code": "cms:channel:update",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/cms/content/action": {
+      "post": {
+        "operationId": "cmsContentAction",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CmsAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CmsResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "发布、下线与还原",
+        "tags": [
+          "CmsContent"
+        ],
+        "x-permission": {
+          "code": "cms:content:publish",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/cms/content/config": {
+      "post": {
+        "operationId": "cmsContentConfig",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CmsSiteQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CmsConfig"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "站点分发设置",
+        "tags": [
+          "CmsContent"
+        ],
+        "x-permission": {
+          "code": "cms:content:settings",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/cms/content/configure": {
+      "post": {
+        "operationId": "cmsContentConfigure",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CmsDeliverySave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CmsResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "更新站点分发设置",
+        "tags": [
+          "CmsContent"
+        ],
+        "x-permission": {
+          "code": "cms:content:configure",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/cms/content/detail": {
+      "post": {
+        "operationId": "cmsContentDetail",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CmsEditionQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CmsDetail"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "内容版本详情",
+        "tags": [
+          "CmsContent"
+        ],
+        "x-permission": {
+          "code": "cms:content:info",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/cms/content/library": {
+      "post": {
+        "operationId": "cmsContentLibrary",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CmsContentQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CmsLibrary"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "媒体与内容类型",
+        "tags": [
+          "CmsContent"
+        ],
+        "x-permission": {
+          "code": "cms:content:page",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/cms/content/media": {
+      "post": {
+        "operationId": "cmsContentMedia",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CmsMediaSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CmsResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "管理站点媒体",
+        "tags": [
+          "CmsContent"
+        ],
+        "x-permission": {
+          "code": "cms:content:media",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/cms/content/page": {
+      "post": {
+        "operationId": "cmsContentPage",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CmsContentQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CmsPage"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "查询内容",
+        "tags": [
+          "CmsContent"
+        ],
+        "x-permission": {
+          "code": "cms:content:page",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/cms/content/save": {
+      "post": {
+        "operationId": "cmsContentSave",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CmsDraftSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CmsResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "保存内容版本",
+        "tags": [
+          "CmsContent"
+        ],
+        "x-permission": {
+          "code": "cms:content:edit",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/cms/content/schema": {
+      "post": {
+        "operationId": "cmsContentSchema",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CmsResult"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CmsSchema"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "内容字段定义",
+        "tags": [
+          "CmsContent"
+        ],
+        "x-permission": {
+          "code": "cms:content:info",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/cms/content/type": {
+      "post": {
+        "operationId": "cmsContentType",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CmsTypeSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CmsResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "配置内容类型",
+        "tags": [
+          "CmsContent"
+        ],
+        "x-permission": {
+          "code": "cms:content:model",
           "risk": "normal"
         }
       }
@@ -42658,6 +43799,10 @@
       "permissions": [
         "cms:channel:add",
         "cms:channel:update",
+        "cms:content:edit",
+        "cms:content:media",
+        "cms:content:model",
+        "cms:content:settings",
         "cms:locale:add",
         "cms:locale:update",
         "cms:site:add",
@@ -42668,6 +43813,8 @@
       "code": "cms:risk",
       "permissions": [
         "cms:channel:delete",
+        "cms:content:configure",
+        "cms:content:publish",
         "cms:locale:delete",
         "cms:site:delete"
       ]
@@ -42677,6 +43824,8 @@
       "permissions": [
         "cms:channel:info",
         "cms:channel:page",
+        "cms:content:info",
+        "cms:content:page",
         "cms:locale:info",
         "cms:locale:page",
         "cms:site:info",

@@ -104,6 +104,12 @@ export class FileService {
       throw missing();
     return this.readStored(id, ctx.tenantId);
   }
+  async publishedDownload(id: string) {
+    const ctx = this.context?.current();
+    if (ctx?.endpoint !== 'open' || documentAccess(ctx, 'file:asset') !== id)
+      throw missing();
+    return this.readStored(id, ctx.tenantId);
+  }
   private async readStored(id: string, tenantId: string) {
     const file = await this.catalog.find(id);
     // 即使未来 Catalog 实现出错，也不能用别的租户的对象名去读取存储。

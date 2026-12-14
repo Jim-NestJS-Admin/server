@@ -52,6 +52,17 @@ export const DEFAULT_MENUS: DirectorySeed[] = [
         ...crud('栏目管理', 'cms/channel'),
         buttonPermissions: ['cms:site:page'],
       },
+      {
+        ...crud('内容工作台', 'cms/content'),
+        buttonPermissions: [
+          'cms:site:page',
+          'cms:channel:page',
+          'form:definition:page',
+          'workflow:definition:page',
+          'file:asset:upload',
+          'file:asset:read',
+        ],
+      },
     ],
   },
   {
