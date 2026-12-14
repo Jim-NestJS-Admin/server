@@ -235,7 +235,7 @@ type Repos = TenantRepositoryFactory;
 
 /**
  * 菜单：目录按路径、页面按路径、按钮按「上级 + 权限码」判断是否已有，只补缺的，不改已有菜单
- * （管理员可能已经调整过名称、排序、图标）。菜单管理从旧默认分组原地移动。
+ * （管理员可能已经调整过名称、排序、图标）。仅迁移旧默认的菜单管理分组和内容管理图标。
  * 权限码没在后端声明的页面跳过。
  */
 async function seedMenus(
@@ -261,6 +261,15 @@ async function seedMenus(
   ): Promise<string> => {
     const hit = byPath.get(values.path);
     if (hit) {
+      if (
+        hit.path === '/cms' &&
+        hit.type === 'directory' &&
+        hit.scope === 'tenant' &&
+        hit.icon === 'ri/global-line' &&
+        values.icon
+      ) {
+        await repo.update([hit.id], { icon: values.icon }, manager);
+      }
       if (
         hit.path === '/system/menu' &&
         hit.type === 'page' &&

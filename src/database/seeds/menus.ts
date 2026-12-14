@@ -41,7 +41,7 @@ export const DEFAULT_MENUS: DirectorySeed[] = [
   {
     title: '内容管理',
     path: '/cms',
-    icon: 'ri/global-line',
+    icon: 'ep/reading',
     pages: [
       crud('语言管理', 'cms/locale'),
       {
