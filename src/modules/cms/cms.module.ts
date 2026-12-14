@@ -8,7 +8,10 @@ import { CmsContentService } from './service/content.service.js';
 import { CmsDistribution } from './service/distribution.service.js';
 import { CmsPublicationWorker } from './service/publication.worker.js';
 import { CmsContentController } from './controller/admin/content.controller.js';
-import { CmsDistributionController } from './controller/open/distribution.controller.js';
+import {
+  CmsDistributionController,
+  CmsSiteDistributionController,
+} from './controller/open/distribution.controller.js';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { CmsSite, CmsLocale, CmsChannel } from './entity/cms.entity.js';
 import {
@@ -41,6 +44,7 @@ import {
     CmsChannelController,
     CmsContentController,
     CmsDistributionController,
+    CmsSiteDistributionController,
   ],
   providers: [
     CmsSiteService,

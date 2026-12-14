@@ -19,6 +19,8 @@ export class CmsContentType extends BaseEntity {
   @Column({ type: 'varchar', length: 96 }) name!: string;
   @Column({ type: 'bigint', unsigned: true, nullable: true }) formId!:
     string | null;
+  @Column({ type: 'varchar', length: 12, default: 'collection' }) mode!:
+    'collection' | 'single' | 'menu';
   @Column({ type: 'boolean' }) enabled!: boolean;
 }
 
@@ -32,7 +34,8 @@ export class CmsContentType extends BaseEntity {
 @Index('idx_cms_content_type_id', ['tenantId', 'typeId'])
 export class CmsContent extends BaseEntity {
   @Column({ type: 'bigint', unsigned: true }) siteId!: string;
-  @Column({ type: 'bigint', unsigned: true }) channelId!: string;
+  @Column({ type: 'bigint', unsigned: true, nullable: true }) channelId!:
+    string | null;
   @Column({ type: 'bigint', unsigned: true }) typeId!: string;
   @Column({ type: 'varchar', length: 120 }) slug!: string;
   @Column({ type: 'int' }) sort!: number;
@@ -57,6 +60,7 @@ export class CmsContentI18n extends BaseEntity {
   @Column({ type: 'json' }) extra!: Record<string, unknown>;
   @Column({ type: 'json' }) mediaIds!: string[];
   @Column({ type: 'varchar', length: 20 }) translateStatus!: string;
+  @Column({ type: 'boolean', default: false }) fallbackBlocked!: boolean;
   @Column({ type: 'varchar', length: 16 }) status!: string;
   @Column({ type: 'datetime', precision: 3, nullable: true })
   publishAt!: Date | null;

@@ -131,6 +131,7 @@ export class CmsEditor {
   ) {
     if (Buffer.byteLength(JSON.stringify(extra)) > 65536)
       throw bad('自定义字段内容过大');
+    if (type.mode === 'menu') return;
     if (type.formId)
       validateFormValues(await this.form(type.formId, m, true), extra);
     else if (Object.keys(extra).length) throw bad('内容类型没有自定义字段');
@@ -144,11 +145,17 @@ export class CmsEditor {
       const data = {
         code: b.code.toLowerCase(),
         name: b.name.trim(),
+        mode: b.mode ?? row?.mode ?? 'collection',
         formId: b.formId ?? null,
         enabled: b.enabled,
       };
       if (row) {
-        if (row.code !== data.code || row.formId !== data.formId)
+        if (
+          row.mode === 'menu' ||
+          row.mode !== data.mode ||
+          row.code !== data.code ||
+          row.formId !== data.formId
+        )
           throw bad('编码和表单版本已固定，请新建内容类型');
         await repo.update(
           [row.id],
@@ -173,6 +180,7 @@ export class CmsEditor {
     const types = await this.repos
       .for(CmsContentType)
       .query('t')
+      .andWhere("t.mode <> 'menu'")
       .orderBy('t.id', 'DESC')
       .getMany();
     const q = this.repos
@@ -189,14 +197,17 @@ export class CmsEditor {
       .take(24)
       .getManyAndCount();
     return {
-      types: types.map(({ id, version, code, name, formId, enabled }) => ({
-        id,
-        version,
-        code,
-        name,
-        formId: formId ?? undefined,
-        enabled,
-      })),
+      types: types.map(
+        ({ id, version, code, name, formId, enabled, mode }) => ({
+          mode,
+          id,
+          version,
+          code,
+          name,
+          formId: formId ?? undefined,
+          enabled,
+        }),
+      ),
       media: media.map(mediaItem),
       mediaTotal,
     };

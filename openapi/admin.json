@@ -1700,6 +1700,14 @@
           "channelId": {
             "type": "string"
           },
+          "filter": {
+            "enum": [
+              "missing",
+              "stale",
+              "published"
+            ],
+            "type": "string"
+          },
           "keyword": {
             "type": "string"
           },
@@ -1710,6 +1718,12 @@
             "type": "number"
           },
           "siteId": {
+            "type": "string"
+          },
+          "size": {
+            "type": "number"
+          },
+          "typeId": {
             "type": "string"
           }
         },
@@ -1868,7 +1882,6 @@
         "required": [
           "siteId",
           "version",
-          "channelId",
           "typeId",
           "slug",
           "sort",
@@ -1931,7 +1944,6 @@
         },
         "required": [
           "id",
-          "channelId",
           "typeId",
           "slug",
           "sort",
@@ -2335,6 +2347,145 @@
         ],
         "type": "object"
       },
+      "CmsMenuNode": {
+        "properties": {
+          "hidden": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "group",
+              "path",
+              "external",
+              "content"
+            ],
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "links": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "parent": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "parent",
+          "kind",
+          "target",
+          "labels",
+          "links",
+          "hidden"
+        ],
+        "type": "object"
+      },
+      "CmsMenuQuery": {
+        "properties": {
+          "siteId": {
+            "type": "string"
+          },
+          "slot": {
+            "enum": [
+              "header",
+              "footer"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "siteId",
+          "slot"
+        ],
+        "type": "object"
+      },
+      "CmsMenuSave": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CmsMenuNode"
+            },
+            "type": "array"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "slot": {
+            "enum": [
+              "header",
+              "footer"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "siteId",
+          "slot",
+          "version",
+          "items"
+        ],
+        "type": "object"
+      },
+      "CmsMenuView": {
+        "properties": {
+          "contentId": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CmsMenuNode"
+            },
+            "type": "array"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "slot": {
+            "enum": [
+              "header",
+              "footer"
+            ],
+            "type": "string"
+          },
+          "translation": {
+            "$ref": "#/components/schemas/CmsTranslation"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "siteId",
+          "slot",
+          "version",
+          "items",
+          "locale"
+        ],
+        "type": "object"
+      },
       "CmsPage": {
         "properties": {
           "list": {
@@ -2426,6 +2577,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "fallbackToDefault": {
+            "description": "缺译时显示默认语言",
+            "type": "boolean"
           },
           "locales": {
             "description": "支持语言",
@@ -2649,6 +2804,10 @@
             },
             "type": "array"
           },
+          "fallbackToDefault": {
+            "description": "缺译时显示默认语言",
+            "type": "boolean"
+          },
           "id": {
             "description": "编号",
             "example": "1",
@@ -2740,6 +2899,10 @@
             },
             "type": "array"
           },
+          "fallbackToDefault": {
+            "description": "缺译时显示默认语言",
+            "type": "boolean"
+          },
           "locales": {
             "description": "支持语言",
             "items": {
@@ -2809,6 +2972,13 @@
           "id": {
             "type": "string"
           },
+          "mode": {
+            "enum": [
+              "collection",
+              "single"
+            ],
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -2817,6 +2987,7 @@
           }
         },
         "required": [
+          "mode",
           "id",
           "version",
           "code",
@@ -2837,6 +3008,13 @@
             "type": "string"
           },
           "id": {
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "collection",
+              "single"
+            ],
             "type": "string"
           },
           "name": {
@@ -22389,6 +22567,62 @@
         }
       }
     },
+    "/admin/cms/content/menu": {
+      "post": {
+        "operationId": "cmsMenuRead",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CmsMenuQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CmsMenuView"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "查看站点菜单",
+        "tags": [
+          "CmsContent"
+        ],
+        "x-permission": {
+          "code": "cms:content:info",
+          "risk": "normal"
+        }
+      }
+    },
     "/admin/cms/content/page": {
       "post": {
         "operationId": "cmsContentPage",
@@ -22492,6 +22726,62 @@
           }
         },
         "summary": "保存内容版本",
+        "tags": [
+          "CmsContent"
+        ],
+        "x-permission": {
+          "code": "cms:content:edit",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/cms/content/save-menu": {
+      "post": {
+        "operationId": "cmsMenuSave",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CmsMenuSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CmsResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "保存站点菜单草稿",
         "tags": [
           "CmsContent"
         ],

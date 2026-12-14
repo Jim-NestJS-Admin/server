@@ -1,5 +1,8 @@
+import { Type } from 'class-transformer';
+
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  ValidateNested,
   ArrayMaxSize,
   ArrayUnique,
   IsBoolean,
@@ -24,6 +27,20 @@ export class CmsContentQuery extends CmsSiteQuery {
   @ApiPropertyOptional({})
   @ValidateIf((_o, v) => v !== undefined)
   @IsInt()
+  @Min(1)
+  @Max(100)
+  size?: number;
+  @ApiPropertyOptional({})
+  @ValidateIf((_o, v) => v !== undefined)
+  @Matches(ID_PATTERN)
+  typeId?: string;
+  @ApiPropertyOptional({ enum: ['missing', 'stale', 'published'] })
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsIn(['missing', 'stale', 'published'])
+  filter?: 'missing' | 'stale' | 'published';
+  @ApiPropertyOptional({})
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsInt()
   @Min(0)
   @Max(2147483647)
   page?: number;
@@ -43,6 +60,10 @@ export class CmsContentQuery extends CmsSiteQuery {
   locale?: string;
 }
 export class CmsTypeSave {
+  @ApiPropertyOptional({ enum: ['collection', 'single'] })
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsIn(['collection', 'single'])
+  mode?: 'collection' | 'single';
   @ApiPropertyOptional({})
   @ValidateIf((_o, v) => v !== undefined)
   @Matches(ID_PATTERN)
@@ -97,7 +118,10 @@ export class CmsDraftSave extends CmsSiteQuery {
   @Matches(ID_PATTERN)
   contentId?: string;
   @ApiProperty({}) @IsInt() @Min(0) @Max(2147483647) version!: number;
-  @ApiProperty({}) @Matches(ID_PATTERN) channelId!: string;
+  @ApiPropertyOptional({})
+  @ValidateIf((_o, v) => v !== undefined)
+  @Matches(ID_PATTERN)
+  channelId?: string;
   @ApiProperty({}) @Matches(ID_PATTERN) typeId!: string;
   @ApiProperty({}) @Matches(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$/) slug!: string;
   @ApiProperty({}) @IsInt() @Min(0) @Max(2147483647) sort!: number;
@@ -150,6 +174,8 @@ export class CmsResult {
   @ApiProperty({}) id!: string;
 }
 export class CmsTypeItem {
+  @ApiProperty({ enum: ['collection', 'single'] }) mode!:
+    'collection' | 'single';
   @ApiProperty({}) id!: string;
   @ApiProperty({}) version!: number;
   @ApiProperty({}) code!: string;
@@ -192,7 +218,7 @@ export class CmsTranslation {
 }
 export class CmsEntry {
   @ApiProperty({}) id!: string;
-  @ApiProperty({}) channelId!: string;
+  @ApiPropertyOptional({}) channelId?: string;
   @ApiProperty({}) typeId!: string;
   @ApiProperty({}) slug!: string;
   @ApiProperty({}) sort!: number;
@@ -229,4 +255,43 @@ export class CmsDetail extends CmsEdition {
 export class CmsSchema {
   @ApiProperty({ type: [FormFieldDto] }) fields!: FormFieldDto[];
   @ApiPropertyOptional({ type: FormDesignerDto }) designer?: FormDesignerDto;
+}
+export class CmsMenuNode {
+  @ApiProperty({}) @Matches(/^[\w-]{1,48}$/) id!: string;
+  @ApiProperty({}) @Matches(/^[\w-]{0,48}$/) parent!: string;
+  @ApiProperty({ enum: ['group', 'path', 'external', 'content'] })
+  @IsIn(['group', 'path', 'external', 'content'])
+  kind!: 'group' | 'path' | 'external' | 'content';
+  @ApiProperty({}) @IsString() @MaxLength(1024) target!: string;
+  @ApiProperty({ type: 'object', additionalProperties: { type: 'string' } })
+  @IsObject()
+  labels!: Record<string, string>;
+  @ApiProperty({ type: 'object', additionalProperties: { type: 'string' } })
+  @IsObject()
+  links!: Record<string, string>;
+  @ApiProperty({ type: [String] })
+  @IsArray()
+  @ArrayUnique()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
+  hidden!: string[];
+}
+export class CmsMenuQuery extends CmsSiteQuery {
+  @ApiProperty({ enum: ['header', 'footer'] })
+  @IsIn(['header', 'footer'])
+  slot!: 'header' | 'footer';
+}
+export class CmsMenuSave extends CmsMenuQuery {
+  @ApiProperty({}) @IsInt() @Min(0) version!: number;
+  @ApiProperty({ type: [CmsMenuNode] })
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => CmsMenuNode)
+  items!: CmsMenuNode[];
+}
+export class CmsMenuView extends CmsMenuSave {
+  @ApiPropertyOptional({}) contentId?: string;
+  @ApiProperty({}) locale!: string;
+  @ApiPropertyOptional({ type: CmsTranslation }) translation?: CmsTranslation;
 }

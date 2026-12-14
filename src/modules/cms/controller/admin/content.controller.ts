@@ -7,6 +7,9 @@ import { CmsContentService } from '../../service/content.service.js';
 import { CmsEditor } from '../../service/editor.service.js';
 import {
   CmsContentQuery,
+  CmsMenuQuery,
+  CmsMenuSave,
+  CmsMenuView,
   CmsPage,
   CmsLibrary,
   CmsResult,
@@ -27,6 +30,26 @@ export class CmsContentController {
     private readonly content: CmsContentService,
     private readonly editor: CmsEditor,
   ) {}
+
+  @Post('menu')
+  @HttpCode(200)
+  @Perms('cms:content:info')
+  @ApiOperation({ operationId: 'cmsMenuRead', summary: '查看站点菜单' })
+  @ApiBody({ type: CmsMenuQuery })
+  @ApiResult(CmsMenuView)
+  menu(@Body() body: CmsMenuQuery) {
+    return this.content.menu(body);
+  }
+
+  @Post('save-menu')
+  @HttpCode(200)
+  @Perms('cms:content:edit')
+  @ApiOperation({ operationId: 'cmsMenuSave', summary: '保存站点菜单草稿' })
+  @ApiBody({ type: CmsMenuSave })
+  @ApiResult(CmsResult)
+  saveMenu(@Body() body: CmsMenuSave) {
+    return this.content.saveMenu(body);
+  }
 
   @Post('page')
   @HttpCode(200)

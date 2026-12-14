@@ -8,6 +8,7 @@ import { WorkflowDefinitionService } from '../../workflow/service/workflow-defin
 import { FormDefinitionService } from '../../form/service/form-definition.service.js';
 import {
   CmsContent,
+  CmsContentType,
   CmsContentI18n,
   CmsContentVersion,
   CmsEvent,
@@ -19,7 +20,11 @@ import type {
   CmsDraftSave,
   CmsEditionQuery,
   CmsAction,
+  CmsMenuNode,
+  CmsMenuSave,
+  CmsMenuQuery,
 } from '../content.dto.js';
+import { checkMenu, menuTargets } from './menu.js';
 import { bad, checkVersion, CmsEditor, dictionary } from './editor.service.js';
 
 @Injectable()
@@ -54,6 +59,26 @@ export class CmsContentService {
       .for(CmsContent)
       .query('c')
       .andWhere('c.siteId=:siteId', { siteId: b.siteId });
+    q.andWhere("c.slug NOT IN ('_header','_footer')");
+    if (b.typeId) q.andWhere('c.typeId=:typeId', { typeId: b.typeId });
+    if (b.filter) {
+      if (!b.locale) throw bad('请选择语言');
+      const matches = this.repos
+        .for(CmsContentI18n)
+        .query('f')
+        .select('f.contentId')
+        .andWhere('f.siteId=:siteId AND f.locale=:lang');
+      if (b.filter === 'published') matches.andWhere('f.liveId IS NOT NULL');
+      if (b.filter === 'stale') matches.andWhere("f.translateStatus='stale'");
+      q.andWhere(
+        'c.id ' +
+          (b.filter === 'missing' ? 'NOT ' : '') +
+          'IN (' +
+          matches.getQuery() +
+          ')',
+        { lang: b.locale },
+      );
+    }
     if (b.channelId)
       q.andWhere('c.channelId=:channelId', { channelId: b.channelId });
     if (b.keyword) {
@@ -69,10 +94,11 @@ export class CmsContentService {
         kw: '%' + b.keyword + '%',
       });
     }
+    const size = b.size ?? 20;
     const [items, total] = await q
       .orderBy('c.id', 'DESC')
-      .skip(Math.max(0, (b.page ?? 1) - 1) * 20)
-      .take(20)
+      .skip(Math.max(0, (b.page ?? 1) - 1) * size)
+      .take(size)
       .getManyAndCount();
     const translations = items.length
       ? await this.repos
@@ -97,7 +123,7 @@ export class CmsContentService {
       list: items.map(({ id, slug, channelId, typeId, sort }) => ({
         id,
         slug,
-        channelId,
+        channelId: channelId ?? undefined,
         typeId,
         sort,
         editions: translations
@@ -158,6 +184,130 @@ export class CmsContentService {
       };
     });
   }
+  private navigation(b: CmsMenuQuery, m: EntityManager) {
+    return this.repos
+      .for(CmsContent)
+      .query('c', m)
+      .andWhere('c.siteId=:site AND c.slug=:slug', {
+        site: b.siteId,
+        slug: '_' + b.slot,
+      })
+      .getOne();
+  }
+  async menu(b: CmsMenuQuery) {
+    const site = await this.editor.site(b.siteId);
+    const entry = await this.navigation(b, this.editor.db.manager);
+    const row = entry
+      ? await this.editions(entry.id, this.editor.db.manager).getOne()
+      : null;
+    return {
+      siteId: b.siteId,
+      slot: b.slot,
+      contentId: entry?.id,
+      locale: row?.locale ?? site.defaultLocale,
+      items: row?.extra.items ?? [],
+      version: row?.version ?? 0,
+      translation: row
+        ? {
+            locale: row.locale,
+            title: row.title,
+            version: row.version,
+            status: row.status,
+            online: !!row.liveId,
+            translateStatus: row.translateStatus,
+          }
+        : undefined,
+    };
+  }
+  private async validateMenu(
+    siteId: string,
+    items: CmsMenuNode[],
+    m: EntityManager,
+    publish: boolean,
+  ) {
+    const site = await this.editor.site(siteId, m);
+    checkMenu(items, site, publish);
+    const ids = menuTargets(items);
+    if (!ids.length) return;
+    const pages = this.repos
+      .for(CmsContent)
+      .query('c', m)
+      .andWhere(
+        "c.siteId=:site AND c.id IN (:...ids) AND c.slug NOT IN ('_header','_footer')",
+        { site: siteId, ids },
+      );
+    if (publish) {
+      const online = this.repos
+        .for(CmsContentI18n)
+        .query('i', m)
+        .select('i.contentId')
+        .andWhere(
+          'i.siteId=:site AND i.liveId IS NOT NULL AND i.locale IN (:...langs)',
+        );
+      pages.andWhere('c.id IN (' + online.getQuery() + ')', {
+        langs: site.locales,
+      });
+    }
+    if ((await pages.getCount()) !== ids.length)
+      throw bad('菜单目标必须属于本站，发布前须先发布目标页面');
+  }
+  saveMenu(b: CmsMenuSave) {
+    return this.editor.write(async (m) => {
+      const site = await this.editor.site(b.siteId, m);
+      const types = this.repos.for(CmsContentType);
+      const model = await types
+        .query('t', m)
+        .andWhere("t.code='_navigation'")
+        .getOne();
+      const entry = await this.navigation(b, m);
+      const typeId =
+        model?.id ??
+        (await types.insert(
+          {
+            name: '站点菜单',
+            code: '_navigation',
+            mode: 'menu',
+            enabled: true,
+            formId: null,
+          },
+          m,
+        ));
+      const slug = '_' + b.slot;
+      const id =
+        entry?.id ??
+        (await this.repos
+          .for(CmsContent)
+          .insert(
+            { slug, typeId, channelId: null, siteId: site.id, sort: 0 },
+            m,
+          ));
+      const row = await this.editions(id, m)
+        .setLock('pessimistic_write')
+        .getOne();
+      checkVersion(row, b.version);
+      const snapshot: Edition = {
+        title: b.slot === 'header' ? '页头导航' : '页脚导航',
+        summary: '站点菜单 · 全部语言',
+        body: b.items
+          .map((n) => Object.values(n.labels).join(' / '))
+          .join('\n'),
+        seo: {},
+        extra: { items: b.items },
+        mediaIds: [],
+        translateStatus: 'reviewed',
+      };
+      await this.snapshot(
+        id,
+        site.id,
+        row?.locale ?? site.defaultLocale,
+        site.defaultLocale,
+        row,
+        snapshot,
+        m,
+      );
+      return { id };
+    });
+  }
   save(b: CmsDraftSave) {
     return this.editor.write(async (m) => {
       const site = await this.editor.site(b.siteId, m);
@@ -165,19 +315,33 @@ export class CmsContentService {
         throw bad('请选择站点语言并填写标题');
       const type = await this.editor.type(b.typeId, m);
       if (!type.enabled) throw bad('内容类型已停用');
+      if (type.mode === 'menu') throw bad('请在站点菜单中编辑');
       const repo = this.repos.for(CmsContent);
       const slug = b.slug.toLowerCase();
       let id = b.contentId;
       if (!id) {
-        const channel = await this.repos
-          .for(CmsChannel)
-          .query('c', m)
-          .andWhere('c.siteId=:siteId AND c.id=:id', {
-            siteId: site.id,
-            id: b.channelId,
-          })
-          .getOne();
-        if (!channel || channel.type === 'external')
+        if (
+          type.mode === 'single' &&
+          (await repo
+            .query('c', m)
+            .andWhere('c.siteId=:site AND c.typeId=:type', {
+              site: site.id,
+              type: type.id,
+            })
+            .getOne())
+        )
+          throw bad('本站已有该单例，请编辑现有记录');
+        const channel = b.channelId
+          ? await this.repos
+              .for(CmsChannel)
+              .query('c', m)
+              .andWhere('c.siteId=:siteId AND c.id=:id', {
+                siteId: site.id,
+                id: b.channelId,
+              })
+              .getOne()
+          : null;
+        if (b.channelId && (!channel || channel.type === 'external'))
           throw bad('请选择本站的列表或单页栏目');
         if (
           await repo
@@ -190,7 +354,7 @@ export class CmsContentService {
         )
           throw bad('路径标识在本站已存在');
         if (
-          channel.type === 'page' &&
+          channel?.type === 'page' &&
           (await repo
             .query('c', m)
             .andWhere('c.channelId=:channelId', { channelId: channel.id })
@@ -202,7 +366,7 @@ export class CmsContentService {
             slug,
             siteId: site.id,
             typeId: type.id,
-            channelId: channel.id,
+            channelId: channel?.id ?? null,
             sort: b.sort,
           },
           m,
@@ -210,7 +374,7 @@ export class CmsContentService {
       } else {
         const old = await this.entry(site.id, id, m);
         if (
-          old.channelId !== b.channelId ||
+          old.channelId !== (b.channelId ?? null) ||
           old.slug !== slug ||
           old.typeId !== b.typeId ||
           old.sort !== b.sort
@@ -255,11 +419,15 @@ export class CmsContentService {
     if (row?.status === 'review' || row?.status === 'scheduled')
       throw bad('请先结束审核或取消定时发布');
     const entry = await this.entry(siteId, contentId, m);
-    await this.editor.validateExtra(
-      await this.editor.type(entry.typeId, m),
-      snapshot.extra,
-      m,
-    );
+    const model = await this.editor.type(entry.typeId, m);
+    if (model.mode === 'menu')
+      await this.validateMenu(
+        siteId,
+        snapshot.extra.items as CmsMenuNode[],
+        m,
+        false,
+      );
+    await this.editor.validateExtra(model, snapshot.extra, m);
     await this.editor.media(siteId, snapshot.mediaIds, m);
     const draftId = await this.repos
       .for(CmsContentVersion)
@@ -331,6 +499,13 @@ export class CmsContentService {
           throw bad('当前版本已提交');
         const type = await this.editor.type(entry.typeId, m);
         if (!type.enabled) throw bad('内容类型已停用');
+        if (type.mode === 'menu')
+          await this.validateMenu(
+            site.id,
+            row.extra.items as CmsMenuNode[],
+            m,
+            true,
+          );
         await this.editor.validateExtra(type, row.extra, m);
         const publishAt = b.publishAt ? new Date(b.publishAt) : null;
         if (publishAt && publishAt.getTime() <= Date.now())
@@ -410,10 +585,18 @@ export class CmsContentService {
     online: boolean,
     m: EntityManager,
   ) {
+    if (online && ['_header', '_footer'].includes(slug))
+      await this.validateMenu(
+        row.siteId,
+        row.extra.items as CmsMenuNode[],
+        m,
+        true,
+      );
     await this.repos.for(CmsContentI18n).update(
       [row.id],
       {
         status: online ? 'published' : 'offline',
+        fallbackBlocked: !online,
         liveId: online ? row.draftId : null,
         publishAt: online ? new Date() : null,
       },

@@ -1,3 +1,4 @@
+import { CmsSites1814906215533 } from '../database/migrations/1814906215533-CmsSites.js';
 import { FileStorage1814906215530 } from '../database/migrations/1814906215530-FileStorage.js';
 import { CmsChannels1814906215531 } from '../database/migrations/1814906215531-CmsChannels.js';
 import { CmsContent1814906215532 } from '../database/migrations/1814906215532-CmsContent.js';
@@ -153,6 +154,7 @@ async function bootstrapLocal(): Promise<void> {
           CmsSites1814906215529,
           CmsChannels1814906215531,
           CmsContent1814906215532,
+          CmsSites1814906215533,
           FileStorage1814906215530,
         ],
     namingStrategy: new SnakeNamingStrategy(),

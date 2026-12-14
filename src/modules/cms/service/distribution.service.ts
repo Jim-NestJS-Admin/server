@@ -1,3 +1,5 @@
+import type { CmsMenuNode } from '../content.dto.js';
+import { renderMenu, menuTargets } from './menu.js';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import type { Request } from 'express';
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -127,30 +129,137 @@ export class CmsDistribution extends OpenAuth {
     }
     return snapshots;
   }
+  private languages(site: CmsSite, locale: string) {
+    return site.fallbackToDefault && locale !== site.defaultLocale
+      ? [locale, site.defaultLocale]
+      : [locale];
+  }
+  private visible(site: CmsSite, locale: string, langs: string[], v2: boolean) {
+    const visible = this.repos
+      .for(CmsContentI18n)
+      .query('i')
+      .select('i.contentId')
+      .andWhere(
+        'i.siteId=:siteId AND i.liveId IS NOT NULL AND i.locale IN (:...langs)',
+        { siteId: site.id, langs },
+      );
+    if (v2 && langs.length > 1) {
+      const blocked = this.repos
+        .for(CmsContentI18n)
+        .query('b')
+        .select('b.contentId')
+        .andWhere(
+          'b.siteId=:siteId AND b.locale=:requested AND b.fallbackBlocked=1',
+        );
+      visible.andWhere('i.contentId NOT IN (' + blocked.getQuery() + ')', {
+        requested: locale,
+      });
+    }
+    return visible;
+  }
+  async navigation(code: string, locale: string, slot: string) {
+    if (!['header', 'footer'].includes(slot)) throw crudErrors.notFound();
+    const site = await this.site(code);
+    const entry = await this.repos
+      .for(CmsContent)
+      .query('c')
+      .andWhere('c.siteId=:siteId AND c.slug=:slug', {
+        siteId: site.id,
+        slug: '_' + slot,
+      })
+      .getOne();
+    if (!entry) throw crudErrors.notFound();
+    const edition = await this.repos
+      .for(CmsContentI18n)
+      .query('i')
+      .select(['i.id', 'i.liveId'])
+      .andWhere('i.contentId=:id AND i.liveId IS NOT NULL', { id: entry.id })
+      .getOne();
+    if (!edition?.liveId) throw crudErrors.notFound();
+    const snapshot = (await this.snapshots([edition.liveId])).get(
+      edition.liveId,
+    );
+    if (!snapshot) throw crudErrors.notFound();
+    const items = snapshot.extra.items as CmsMenuNode[];
+    const ids = menuTargets(items),
+      langs = this.languages(site, locale);
+    const pages = new Map<string, { slug: string; locale: string }>();
+    if (ids.length) {
+      const visible = this.visible(site, locale, langs, true);
+      const entries = await this.repos
+        .for(CmsContent)
+        .query('c')
+        .select(['c.id', 'c.slug'])
+        .andWhere(
+          'c.siteId=:siteId AND c.id IN (:...ids) AND c.id IN (' +
+            visible.getQuery() +
+            ')',
+          { ...visible.getParameters(), ids },
+        )
+        .getMany();
+      const translations = await this.repos
+        .for(CmsContentI18n)
+        .query('t')
+        .select(['t.id', 't.contentId', 't.locale'])
+        .andWhere(
+          't.siteId=:siteId AND t.contentId IN (:...ids) AND t.locale IN (:...langs) AND t.liveId IS NOT NULL',
+          { siteId: site.id, ids, langs },
+        )
+        .getMany();
+      for (const c of entries) {
+        const lang = langs.find((l) =>
+          translations.some((t) => t.contentId === c.id && t.locale === l),
+        );
+        if (lang) pages.set(c.id, { slug: c.slug, locale: lang });
+      }
+    }
+    return {
+      slot,
+      requestedLocale: locale,
+      items: renderMenu(items, locale, langs, pages),
+    };
+  }
   async contents(
     code: string,
     locale: string,
     slug?: string,
     page = '1',
     channel?: string,
+    v2?: { type?: string; single?: boolean },
   ) {
     if (!/^[1-9]\d{0,5}$/.test(page)) throw bad('页码无效');
     const site = await this.site(code);
-    const chain = await this.locales(site, locale);
-    const visible = this.repos
-      .for(CmsContentI18n)
-      .query('i')
-      .select('i.contentId')
-      .andWhere('i.liveId IS NOT NULL AND i.locale IN (:...langs)', {
-        langs: chain,
-      });
+    const chain = v2
+      ? this.languages(site, locale)
+      : await this.locales(site, locale);
+    const visible = this.visible(site, locale, chain, !!v2);
     const query = this.repos
       .for(CmsContent)
       .query('c')
-      .andWhere('c.siteId=:siteId AND c.id IN (' + visible.getQuery() + ')', {
-        siteId: site.id,
-        langs: chain,
-      });
+      .andWhere(
+        'c.siteId=:siteId AND c.id IN (' + visible.getQuery() + ')',
+        visible.getParameters(),
+      );
+    if (v2) {
+      query.andWhere("c.slug NOT IN ('_header','_footer')");
+      if (!slug) {
+        if (
+          typeof v2.type !== 'string' ||
+          !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(v2.type)
+        )
+          throw bad('请选择内容模型');
+        const model = await this.repos
+          .for(CmsContentType)
+          .query('m')
+          .andWhere('m.code=:code AND m.mode=:mode', {
+            code: v2.type,
+            mode: v2.single ? 'single' : 'collection',
+          })
+          .getOne();
+        if (!model) throw crudErrors.notFound();
+        query.andWhere('c.typeId=:typeId', { typeId: model.id });
+      }
+    } else query.andWhere('c.channelId IS NOT NULL');
     if (slug) query.andWhere('c.slug=:slug', { slug });
     if (channel) query.andWhere('c.channelId=:channel', { channel });
     const [rows, total] = await query
@@ -194,6 +303,7 @@ export class CmsDistribution extends OpenAuth {
       if (!snapshot) throw crudErrors.notFound();
       const { title, summary, seo, body, extra, mediaIds } = snapshot;
       return {
+        ...(v2 ? { id: e.row.id, requestedLocale: locale } : {}),
         slug: e.row.slug,
         channelId: e.row.channelId,
         type: types.find((t) => t.id === e.row.typeId)?.code,
@@ -212,7 +322,7 @@ export class CmsDistribution extends OpenAuth {
             bytes: asset.bytes,
             alt: asset.alt[e.locale] ?? '',
             url:
-              '/open/v1/' +
+              (v2 ? '/open/v2/' : '/open/v1/') +
               site.code +
               '/' +
               locale +
@@ -226,13 +336,28 @@ export class CmsDistribution extends OpenAuth {
     });
     return { total, list };
   }
-  async detail(code: string, locale: string, slug: string) {
-    const row = (await this.contents(code, locale, slug)).list[0];
+  async detail(code: string, locale: string, slug: string, v2 = false) {
+    const row = (
+      await this.contents(
+        code,
+        locale,
+        slug,
+        undefined,
+        undefined,
+        v2 ? {} : undefined,
+      )
+    ).list[0];
     if (!row) throw crudErrors.notFound();
     return row;
   }
-  async file(code: string, locale: string, slug: string, id: string) {
-    const row = await this.detail(code, locale, slug);
+  async file(
+    code: string,
+    locale: string,
+    slug: string,
+    id: string,
+    v2 = false,
+  ) {
+    const row = await this.detail(code, locale, slug, v2);
     if (!row.media.some((m) => m.id === id)) throw crudErrors.notFound();
     const site = await this.site(code);
     const [media] = await this.editor.media(

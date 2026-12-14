@@ -1,3 +1,4 @@
+import { PermissionService } from '../../../core/permission/permission.service.js';
 import { Injectable } from '@nestjs/common';
 import {
   BaseService,
@@ -32,6 +33,7 @@ export class CmsCatalog {
   constructor(
     private readonly repos: TenantRepositoryFactory,
     private readonly quotas: TenantQuotaService,
+    private readonly permissions: PermissionService,
   ) {}
   lock(tx: CrudTx) {
     return this.quotas.siteLimit(tx.ctx.tenantId, tx.manager);
@@ -68,7 +70,38 @@ export class CmsCatalog {
     )
       throw crudErrors.badRequest('该语言已有内容，不能从站点移除');
   }
+  async ensureLanguages(locales: string[], tx: CrudTx) {
+    const existing = new Set((await this.locales(tx)).map((l) => l.code));
+    const missing = locales.filter((l) => !existing.has(l));
+    if (!missing.length) return;
+    if (
+      !(await this.permissions.permissions()).codes.includes('cms:locale:add')
+    )
+      throw crudErrors.badRequest('请联系管理员添加所选语言');
+    const names = new Intl.DisplayNames(['zh-CN'], {
+      type: 'language',
+      fallback: 'none',
+    });
+    for (const code of missing) {
+      const name = names.of(code);
+      if (!name || name.length > 100)
+        throw crudErrors.badRequest('请先在语言管理中添加所选语言');
+      await this.repos
+        .for(CmsLocale)
+        .insert({ code, name, fallback: null }, tx.manager);
+    }
+  }
   async assertSitesEmpty(rows: CmsSite[], tx: CrudTx) {
+    if (
+      await this.repos
+        .for(CmsContent)
+        .query('c', tx.manager)
+        .select('c.id')
+        .andWhere('c.siteId IN (:...ids)', { ids: rows.map((r) => r.id) })
+        .setLock('pessimistic_read')
+        .getOne()
+    )
+      throw crudErrors.badRequest('站点仍有内容或菜单');
     const ids = rows.map((r) => r.id);
     if (
       await this.repos
@@ -239,9 +272,7 @@ export class CmsSiteService extends BaseService<CmsSite> {
     const limit = await this.catalog.lock(tx);
     if (existing && data.locales)
       await this.catalog.checkLanguages(existing.id, locales, tx);
-    const known = new Set((await this.catalog.locales(tx)).map((l) => l.code));
-    if (locales.some((code) => !known.has(code)))
-      throw crudErrors.badRequest('请先在语言管理中添加所选语言');
+    await this.catalog.ensureLanguages(locales, tx);
     if (data.domains) {
       const sites = await this.catalog.sites(tx);
       if (!existing && limit !== null && sites.length >= limit)
