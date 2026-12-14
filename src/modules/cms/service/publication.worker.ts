@@ -4,6 +4,7 @@ import { request } from 'node:https';
 import { assertPublicUrl } from '../../../core/security/ssrf.js';
 import { AppConfigService } from '../../../core/config/app-config.service.js';
 import { TenantSource } from '../../../core/tenant/tenant-source.js';
+import { PLATFORM_TENANT_ID } from '../../../core/tenant/tenant.constants.js';
 import { CmsContentI18n, CmsEvent } from '../entity/content.entity.js';
 import { WorkflowRuntimeService } from '../../workflow/service/workflow-runtime.service.js';
 import { CmsContentService } from './content.service.js';
@@ -30,7 +31,11 @@ export class CmsPublicationWorker {
       return;
     this.running = true;
     try {
-      for (const tenantId of await this.tenants.activeTenantIds()) {
+      const ids = new Set([
+        PLATFORM_TENANT_ID,
+        ...(await this.tenants.activeTenantIds()),
+      ]);
+      for (const tenantId of ids) {
         if (!(await this.tenants.byId(tenantId))?.enabled) continue;
         await this.editor.context
           .run({ tenantId }, () => this.tick())

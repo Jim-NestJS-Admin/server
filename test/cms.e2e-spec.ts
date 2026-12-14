@@ -133,17 +133,19 @@ describe('T66 多站点与语言', () => {
   });
   const add = (code: string, overrides: object = {}, tenant = first) =>
     post('site/add', { data: { ...site(code), ...overrides } }, tenant);
-  it('平台不能新增语言或站点，并提示使用业务租户登录', async () => {
-    const language = await post(
-      'locale/add',
-      { data: { code: 'en', name: 'English' } },
-      '0',
-    ).expect(400);
-    const website = await add('au', {}, '0').expect(400);
-    for (const response of [language, website])
-      expect(response.body.message).toContain('请使用业务租户登录');
-    const result = await post('site/page', {}, '0').expect(200);
-    expect(result.body.data.total).toBe(0);
+  it('平台可自建站点，不继承套餐上限，不跨租户访问，仍校验角色权限', async () => {
+    await locale('en', null, '0');
+    const au = (await add('AU', {}, '0').expect(200)).body.data;
+    await add('sg', {}, '0').expect(200);
+    await add('uk', {}, '0').expect(200);
+    await post('site/add', { data: site('disabled') }, '0', '2').expect(403);
+    const other = (await add('au').expect(200)).body.data;
+    await post('site/info', { id: other.id }, '0').expect(404);
+    await post('site/info', { id: au.id }, first).expect(404);
+    expect((await post('site/page', {}, '0').expect(200)).body.data.total).toBe(
+      3,
+    );
+    expect((await post('site/page').expect(200)).body.data.total).toBe(1);
   });
   it('同租户多站点、跨租户读写隔离、套餐上限和时区目录权限', async () => {
     await locale('en');
@@ -226,10 +228,13 @@ describe('T66 多站点与语言', () => {
     }).expect(200);
     await post('locale/delete', { ids: [en.id] }).expect(200);
   });
-  it('同租户并发抢占域名只有一条写入', async () => {
-    await locale('en');
+  it.each(['平台', '业务租户'])('%s并发抢占域名只有一条写入', async (scope) => {
+    const tenant = scope === '平台' ? '0' : first;
+    await locale('en', null, tenant);
     const responses = await Promise.all(
-      ['a', 'b'].map((code) => add(code, { domains: ['shared.example.com'] })),
+      ['a', 'b'].map((code) =>
+        add(code, { domains: ['shared.example.com'] }, tenant),
+      ),
     );
     expect(responses.map((r) => r.status).sort((a, b) => a - b)).toEqual([
       200, 400,
@@ -481,18 +486,20 @@ describe('T66 多站点与语言', () => {
     );
   });
   describe('T78 内容与分发', () => {
-    async function prepare() {
-      await locale('en');
-      await locale('en-AU', 'en');
-      const siteId = (await add('au', { locales: ['en', 'en-AU'] }).expect(200))
-        .body.data.id;
+    async function prepare(tenant = first) {
+      const write = (path: string, body: object) => post(path, body, tenant);
+      await locale('en', null, tenant);
+      await locale('en-AU', 'en', tenant);
+      const siteId = (
+        await add('au', { locales: ['en', 'en-AU'] }, tenant).expect(200)
+      ).body.data.id;
       const channelId = (
-        await post('channel/add', {
+        await write('channel/add', {
           data: { siteId, name: '首页', slug: 'home', type: 'page', sort: 0 },
         }).expect(200)
       ).body.data.id;
       const typeId = (
-        await post('content/type', {
+        await write('content/type', {
           code: 'post',
           name: '文章',
           enabled: true,
@@ -514,12 +521,12 @@ describe('T66 多站点与语言', () => {
         translateStatus: 'reviewed',
         version: 0,
       };
-      const contentId = (await post('content/save', draft).expect(200)).body
+      const contentId = (await write('content/save', draft).expect(200)).body
         .data.id;
       const query = { siteId, contentId, locale: 'en' };
       const secret = randomBytes(32).toString('hex');
       const keyHash = createHash('sha256').update(secret).digest('hex');
-      await post('content/configure', {
+      await write('content/configure', {
         siteId,
         keyHash,
         version: 0,
@@ -530,10 +537,31 @@ describe('T66 多站点与语言', () => {
           .get('/open/v1/au/' + language + '/contents/welcome')
           .set(
             'Authorization',
-            'Bearer cms.' + first + '.' + siteId + '.' + key,
+            'Bearer cms.' + tenant + '.' + siteId + '.' + key,
           );
       return { draft, query, read, secret };
     }
+    it('平台自有栏目、内容和分发独立于同编码的业务站点', async () => {
+      const platform = await prepare('0');
+      const business = await prepare();
+      await post('content/detail', business.query, '0').expect(404);
+      await post('content/detail', platform.query, first).expect(404);
+      await platform.read().expect(404);
+      await post(
+        'content/action',
+        {
+          ...platform.query,
+          action: 'publish',
+          version: 1,
+        },
+        '0',
+      ).expect(200);
+      expect((await platform.read('en-AU').expect(200)).body.data.title).toBe(
+        'Welcome',
+      );
+      await business.read().expect(404);
+      await platform.read('en', business.secret).expect(401);
+    });
     it('已发布内容的媒体可读，拒绝未引用的附件和下线后的旧地址', async () => {
       const { draft, query, read, secret } = await prepare();
       const png = Buffer.from(
