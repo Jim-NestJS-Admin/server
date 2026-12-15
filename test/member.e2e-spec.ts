@@ -13,6 +13,7 @@ import { createTestModule } from './support/test-auth.js';
 import { assertTestDatabase } from './support/test-database.js';
 import { clearTestRedis, rawRedis } from './support/test-redis.js';
 import { randomBytes } from 'node:crypto';
+import { decodeProtectedHeader } from 'jose';
 await vi.hoisted(async () => {
   process.env.INTEGRATION_MASTER_KEY = (await import('node:crypto'))
     .randomBytes(32)
@@ -166,6 +167,35 @@ describe('T80 会员入口', () => {
     expect(
       (await admin('member/account/page').expect(200)).body.data.total,
     ).toBe(0);
+  });
+  it('网站刷新 Cookie 加密轮换，拒绝篡改、跨租户、旧格式和重放', async () => {
+    const login = await api('au', 'auth/login', await otp('au')).expect(200);
+    const readCookie = (header: string) => {
+      expect(header).toContain('Path=/web/member/auth');
+      const pair = header.split(';')[0];
+      const value = pair.slice('jna_member_rt='.length);
+      expect(decodeProtectedHeader(value)).toEqual({
+        alg: 'dir',
+        enc: 'A256GCM',
+      });
+      return pair;
+    };
+    const first = readCookie(login.headers['set-cookie'][0]);
+    const refresh = (value: string, tenant = 'default') =>
+      api('au', 'auth/refresh', {}, tenant).set('Cookie', value);
+    const parts = first.split('.');
+    parts[3] = (parts[3][0] === 'A' ? 'B' : 'A') + parts[3].slice(1);
+    await refresh(parts.join('.')).expect(401);
+    await refresh(first, 'platform').expect(401);
+    await refresh(
+      'jna_member_rt=' + 'a'.repeat(36) + '.' + 'b'.repeat(64),
+    ).expect(401);
+    const rotated = await refresh(first).expect(200);
+    expect(rotated.body.data.refreshToken).toBeUndefined();
+    const second = readCookie(rotated.headers['set-cookie'][0]);
+    expect(second).not.toBe(first);
+    await refresh(first).expect(401);
+    await refresh(second).expect(401);
   });
   it('隔离凭证、双站点同号登录、跨租户、微信绑定、停用和设备撤销', async () => {
     const clients = await admin('member/client/page').expect(200);

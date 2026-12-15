@@ -5,7 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { createHmac, randomUUID, randomBytes } from 'node:crypto';
-import { SignJWT, jwtVerify } from 'jose';
+import { CompactEncrypt, SignJWT, compactDecrypt, jwtVerify } from 'jose';
 import type { Request, Response } from 'express';
 import { MemberAuth } from '../../../core/endpoint/member-auth.js';
 import { RequestContext } from '../../../core/tenant/request-context.js';
@@ -200,6 +200,27 @@ export class MemberAccess extends MemberAuth {
     this.event('member.login', account, c.id);
     return this.tokens(c, s, secret, res);
   }
+  // 网站刷新 Cookie 使用独立密钥，按租户、入口和配置版本隔离。
+  private cookieKey(c: MemberClient) {
+    const scope = JSON.stringify([c.id, c.version, c.origin]);
+    return Buffer.from(this.hash('web-refresh-cookie-v1', scope), 'hex');
+  }
+  private async readCookie(req: Request, c: MemberClient) {
+    const value = req.headers.cookie
+      ?.split(/;\s*/)
+      .find((v) => v.startsWith(cookie + '='))
+      ?.slice(cookie.length + 1);
+    if (!value || value.length > 512) throw new UnauthorizedException();
+    try {
+      const { plaintext } = await compactDecrypt(value, this.cookieKey(c), {
+        keyManagementAlgorithms: ['dir'],
+        contentEncryptionAlgorithms: ['A256GCM'],
+      });
+      return Buffer.from(plaintext).toString('utf8');
+    } catch {
+      throw new UnauthorizedException();
+    }
+  }
   private async tokens(
     c: MemberClient,
     s: Session,
@@ -218,13 +239,17 @@ export class MemberAccess extends MemberAuth {
       .setExpirationTime('15m')
       .sign(this.signingKey);
     const refreshToken = s.sessionId + '.' + secret;
-    if (c.channel === 'web')
-      res.cookie(cookie, refreshToken, {
+    if (c.channel === 'web') {
+      const encrypted = await new CompactEncrypt(Buffer.from(refreshToken))
+        .setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
+        .encrypt(this.cookieKey(c));
+      res.cookie(cookie, encrypted, {
         path: '/web/member/auth',
         secure: true,
         httpOnly: true,
         sameSite: 'strict',
       });
+    }
     res.setHeader('Cache-Control', 'no-store');
     return {
       accessToken,
@@ -235,12 +260,7 @@ export class MemberAccess extends MemberAuth {
   async refresh(req: Request, res: Response, dto: RefreshInput) {
     const c = await this.client();
     const value =
-      c.channel === 'web'
-        ? req.headers.cookie
-            ?.split(/;\s*/)
-            .find((v) => v.startsWith(cookie + '='))
-            ?.slice(cookie.length + 1)
-        : dto.refreshToken;
+      c.channel === 'web' ? await this.readCookie(req, c) : dto.refreshToken;
     const pair = /^([a-f0-9-]{36})\.([a-f0-9]{64})$/.exec(value ?? '');
     if (!pair) throw new UnauthorizedException();
     const s = await this.read(c, pair[1]);
