@@ -1,3 +1,4 @@
+import { FormTaskEntry1814906215536 } from '../database/migrations/1814906215536-FormTaskEntry.js';
 import { WorkflowBusiness1814906215535 } from '../database/migrations/1814906215535-WorkflowBusiness.js';
 import { Members1814906215534 } from '../database/migrations/1814906215534-Members.js';
 import { CmsSites1814906215533 } from '../database/migrations/1814906215533-CmsSites.js';
@@ -159,6 +160,7 @@ async function bootstrapLocal(): Promise<void> {
           CmsSites1814906215533,
           Members1814906215534,
           WorkflowBusiness1814906215535,
+          FormTaskEntry1814906215536,
           FileStorage1814906215530,
         ],
     namingStrategy: new SnakeNamingStrategy(),

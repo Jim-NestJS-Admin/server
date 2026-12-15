@@ -121,6 +121,7 @@ export function parseWorkflow(
     roles: new Set<string>(),
     orgs: new Set<string>(),
   };
+  let hasTaskForm = false;
   let nodeCount = 0,
     approvals = 0;
   function actor(value: unknown, path: string): WorkflowActor {
@@ -277,6 +278,8 @@ export function parseWorkflow(
         'rejectTo',
         'timeout',
         'fieldPermissions',
+        'taskFormId',
+        'reviewForms',
         'branches',
       ]);
       const id = identifier(n.id, `${p}.id`);
@@ -284,6 +287,23 @@ export function parseWorkflow(
         workflowInvalid(`${p}.id`, '节点标识不能重复，整个流程最多200个节点');
       nodeIds.add(id);
       text(n.name, `${p}.name`);
+      if (
+        n.type !== 'approve' &&
+        (n.taskFormId !== undefined || n.reviewForms !== undefined)
+      )
+        workflowInvalid(p, '仅审批节点可设置办理表单或查看办理记录');
+      if (n.reviewForms !== undefined && typeof n.reviewForms !== 'boolean')
+        workflowInvalid(p + '.reviewForms', '办理记录可见性须为布尔值');
+      if (n.taskFormId !== undefined) {
+        hasTaskForm = true;
+        if (typeof n.taskFormId !== 'string' || !DB_ID.test(n.taskFormId))
+          workflowInvalid(p + '.taskFormId', '请选择办理表单版本');
+        if (n.empty === 'pass' || n.skipRepeated)
+          workflowInvalid(
+            p + '.taskFormId',
+            '绑定办理表单的节点不能自动通过或跳过重复审批人',
+          );
+      }
       if (n.type === 'approve' || n.type === 'copy') {
         if (n.branches !== undefined)
           workflowInvalid(p, '审批/抄送节点不能包含分支');
@@ -448,6 +468,46 @@ export function parseWorkflow(
     schemaVersion: 1,
     nodes: nodes(root.nodes, 'data.designer.nodes', 0),
   };
+  // 独立办理表各写一份，共享主表的同一字段不能由并发任务覆盖。
+  function writes(items: WorkflowNode[]): Set<string> {
+    const result = new Set<string>();
+    for (const node of items) {
+      for (const [field, state] of Object.entries(
+        node.fieldPermissions ?? {},
+      )) {
+        if (state !== 'editable') continue;
+        if (
+          node.mode === 'all' &&
+          (node.empty === 'administrator' ||
+            node.actor?.type === 'supervisor' ||
+            node.actor?.type === 'roles' ||
+            node.actor?.type === 'self_select' ||
+            (node.actor?.type === 'users' && node.actor.ids?.length !== 1))
+        )
+          workflowInvalid(
+            'data.designer.nodes',
+            '会签节点「' +
+              node.name +
+              '」请使用独立办理表单，不能多人修改同一主表字段',
+          );
+        result.add(field);
+      }
+      const siblings = new Set<string>();
+      for (const branch of node.branches ?? []) {
+        for (const field of writes(branch.nodes)) {
+          if (node.type === 'parallel' && siblings.has(field))
+            workflowInvalid(
+              'data.designer.nodes',
+              '并行分支不能同时修改主表字段 ' + field,
+            );
+          siblings.add(field);
+          result.add(field);
+        }
+      }
+    }
+    return result;
+  }
+  if (hasTaskForm) writes(designer.nodes);
   if (!approvals)
     workflowInvalid('data.designer.nodes', '流程至少包含一个审批节点');
   return {

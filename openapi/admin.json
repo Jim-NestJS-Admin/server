@@ -1181,6 +1181,11 @@
           "id": {
             "type": "string"
           },
+          "taskValues": {
+            "additionalProperties": true,
+            "description": "当前待办的独立办理表单，同意时提交",
+            "type": "object"
+          },
           "values": {
             "additionalProperties": true,
             "description": "仅当前节点可编辑的表单字段",
@@ -18076,6 +18081,37 @@
         ],
         "type": "object"
       },
+      "TaskFormRecord": {
+        "properties": {
+          "actorName": {
+            "type": "string"
+          },
+          "form": {
+            "$ref": "#/components/schemas/WorkflowFormView"
+          },
+          "nodeName": {
+            "type": "string"
+          },
+          "round": {
+            "type": "number"
+          },
+          "submittedAt": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId",
+          "round",
+          "nodeName",
+          "actorName",
+          "submittedAt",
+          "form"
+        ],
+        "type": "object"
+      },
       "TaskPlanPageBody": {
         "properties": {
           "eq": {
@@ -18727,6 +18763,11 @@
           },
           "targetUserId": {
             "type": "string"
+          },
+          "taskValues": {
+            "additionalProperties": true,
+            "description": "当前待办的独立办理表单，同意时提交",
+            "type": "object"
           },
           "values": {
             "additionalProperties": true,
@@ -19676,6 +19717,15 @@
               "$ref": "#/components/schemas/WorkflowProgressNode"
             },
             "type": "array"
+          },
+          "taskForm": {
+            "$ref": "#/components/schemas/WorkflowFormView"
+          },
+          "taskForms": {
+            "items": {
+              "$ref": "#/components/schemas/TaskFormRecord"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -19686,6 +19736,10 @@
       },
       "WorkflowFormView": {
         "properties": {
+          "blocked": {
+            "description": "当前办理人无权填写必填项，仍可驳回或转交",
+            "type": "boolean"
+          },
           "code": {
             "type": "string"
           },
@@ -20232,8 +20286,16 @@
             ],
             "type": "string"
           },
+          "reviewForms": {
+            "description": "可查看本轮已提交且有权限的办理表单",
+            "type": "boolean"
+          },
           "skipRepeated": {
             "type": "boolean"
+          },
+          "taskFormId": {
+            "description": "办理表单固定版本编号",
+            "type": "string"
           },
           "timeout": {
             "$ref": "#/components/schemas/WorkflowTimeout"
@@ -20263,6 +20325,10 @@
           "taskId": {
             "description": "从本人待办打开时指定，编辑权限只按此待办计算；不传则只读查看",
             "type": "string"
+          },
+          "taskValues": {
+            "additionalProperties": true,
+            "type": "object"
           },
           "values": {
             "additionalProperties": true,

@@ -57,7 +57,10 @@ export class WorkflowDefinitionService
         const row = await repository
           .query('w', manager)
           .withDeleted()
-          .andWhere('w.formDefinitionId = :id', { id })
+          .andWhere(
+            "(w.formDefinitionId = :id OR JSON_SEARCH(w.designer, 'one', :formKey, NULL, '$**.taskFormId') IS NOT NULL)",
+            { id, formKey: id },
+          )
           .setLock('pessimistic_read')
           .getOne();
         if (row) return true;
@@ -216,8 +219,36 @@ export class WorkflowDefinitionService
           'hidden',
         )
       : await this.parseForm(formDefinitionId!, designer, manager);
+    const nodes = runtimeNodes(parsed.designer);
+    const versions = new Set(
+      nodes.flatMap((node) => (node.taskFormId ? [node.taskFormId] : [])),
+    );
+    if (versions.size) {
+      const aggregate = await this.fields.delegationLimit(
+        'form:submission',
+        'values',
+        manager,
+      );
+      for (const id of versions) {
+        const form = await this.forms.forWorkflow(id, manager);
+        const policies = await this.fields.delegationMatrix(
+          form.fieldResource,
+          manager,
+        );
+        if (
+          aggregate !== 'editable' ||
+          !form.fields.some((f) => f.visible && !f.generated) ||
+          form.fields.some(
+            (f) => !f.generated && policies[f.field]?.cap !== 'editable',
+          )
+        )
+          workflowInvalid(
+            'data.designer',
+            '办理表单须有可填字段且字段不能超过可委派权限，请检查 ' + form.code,
+          );
+      }
+    }
     if (businessType) {
-      const nodes = runtimeNodes(parsed.designer);
       if (
         nodes.some(
           (node) =>

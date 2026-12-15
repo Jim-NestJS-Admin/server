@@ -1,3 +1,5 @@
+import { FormTaskService } from './service/form-task.service.js';
+import { FormTaskEntry } from './entity/form-task-entry.entity.js';
 import { FormReferences } from './service/form-references.js';
 import { FormSubmission } from './entity/form-submission.entity.js';
 import { FormSubmissionService } from './service/form-submission.service.js';
@@ -12,10 +14,20 @@ import { SystemModule } from '../system/system.module.js';
 @Module({
   imports: [
     SystemModule,
-    TypeOrmModule.forFeature([FormDefinition, FormSubmission]),
+    TypeOrmModule.forFeature([FormDefinition, FormSubmission, FormTaskEntry]),
   ],
-  providers: [FormReferences, FormDefinitionService, FormSubmissionService],
+  providers: [
+    FormTaskService,
+    FormReferences,
+    FormDefinitionService,
+    FormSubmissionService,
+  ],
   controllers: [FormDefinitionController, FormSubmissionController],
-  exports: [FormReferences, FormDefinitionService, FormSubmissionService],
+  exports: [
+    FormTaskService,
+    FormReferences,
+    FormDefinitionService,
+    FormSubmissionService,
+  ],
 })
 export class FormModule {}

@@ -2174,6 +2174,334 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     });
   });
 
+  it('T83 并行办理各填一表，版本固定、权限隔离、重复提交和驳回重提', async () => {
+    const token = tokens[0]!;
+    await context.run({ tenantId: tenants[0] }, () =>
+      app.get(CodeRuleService).ensureDocumentDefaults(),
+    );
+    const form = async (name: string, title: string) =>
+      (
+        await post('form/definition/add', token, {
+          data: {
+            name,
+            designer: {
+              schemaVersion: 1,
+              rule: [{ type: 'input', field: 'note', title, $required: true }],
+            },
+          },
+        }).expect(200)
+      ).body.data;
+    const main = await form('采购申请', '采购事由');
+    const finance = await form('财务核验', '预算科目');
+    const warehouse = await form('仓库登记', '收货库位');
+    const node = (
+      id: string,
+      name: string,
+      user: string,
+      taskFormId?: string,
+    ) => ({
+      id,
+      name,
+      type: 'approve',
+      actor: { type: 'users', ids: [user] },
+      mode: 'all',
+      empty: 'stop',
+      skipRepeated: false,
+      rejectTo: 'applicant',
+      taskFormId,
+    });
+    const financeNode = node('finance', '财务核验', peerId, finance.id);
+    const warehouseNode = node(
+      'warehouse',
+      '仓库登记',
+      users[0]!,
+      warehouse.id,
+    );
+    const flowData = {
+      name: '采购会审',
+      category: '采购',
+      description: '按部门独立填写',
+      formDefinitionId: main.id,
+      designer: {
+        schemaVersion: 1,
+        nodes: [
+          {
+            id: 'parallel',
+            type: 'parallel',
+            name: '部门会审',
+            branches: [
+              { id: 'b_fin', name: '财务', nodes: [financeNode] },
+              { id: 'b_wh', name: '仓库', nodes: [warehouseNode] },
+            ],
+          },
+          { ...node('review', '复核', users[0]!), reviewForms: true },
+        ],
+      },
+    };
+    for (const invalid of [
+      { empty: 'pass' },
+      { skipRepeated: true },
+      { taskFormId: '0' },
+    ]) {
+      await post('workflow/definition/add', token, {
+        data: {
+          ...flowData,
+          designer: {
+            schemaVersion: 1,
+            nodes: [{ ...financeNode, ...invalid }],
+          },
+        },
+      }).expect(400);
+    }
+    const flow = (
+      await post('workflow/definition/add', token, { data: flowData }).expect(
+        200,
+      )
+    ).body.data;
+    await post('workflow/definition/publish', token, {
+      id: flow.id,
+      version: flow.version,
+    }).expect(200);
+    await post('form/definition/revise', token, {
+      definitionId: finance.id,
+      baseRevision: 1,
+      data: {
+        name: '财务核验新版',
+        designer: {
+          schemaVersion: 1,
+          rule: [{ type: 'input', field: 'newNote', title: '新版本' }],
+        },
+      },
+    }).expect(200);
+    await post('form/definition/set-archived', token, {
+      id: finance.id,
+      version: finance.version,
+      archived: true,
+    }).expect(400);
+    const start = async () =>
+      (
+        await post('workflow/instance/start-application', token, {
+          definitionId: flow.id,
+          values: { note: '办公椅 12 把' },
+        }).expect(200)
+      ).body.data.id as string;
+    const id = await start();
+    const pending = async (who: string) =>
+      (
+        await post('workflow/task/page', who, {
+          eq: { instanceId: id, status: 'pending', kind: 'approve' },
+        }).expect(200)
+      ).body.data.list[0] as { id: string; version: number; nodeId: string };
+    const read = async (who: string, taskId?: string) =>
+      (
+        await post('workflow/instance/document', who, { id, taskId }).expect(
+          200,
+        )
+      ).body.data;
+    const action = (
+      who: string,
+      task: { id: string; version: number },
+      note?: string,
+    ) =>
+      post('workflow/task/approve', who, {
+        id: task.id,
+        version: task.version,
+        ...(note ? { taskValues: { note } } : {}),
+      });
+    const fin = await pending(peerToken),
+      wh = await pending(token);
+    expect((await read(peerToken, fin.id)).taskForm).toMatchObject({
+      definitionId: finance.id,
+      revision: 1,
+      values: {},
+    });
+    await post('workflow/instance/document', token, {
+      id,
+      taskId: fin.id,
+    }).expect(404);
+    await post('workflow/instance/document', tokens[1], {
+      id,
+      taskId: wh.id,
+    }).expect(404);
+    await action(token, wh).expect(400);
+    await post('workflow/task/approve', token, {
+      id: wh.id,
+      version: wh.version,
+      taskValues: {},
+    }).expect(400);
+    await post('workflow/task/approve', token, {
+      id: wh.id,
+      version: wh.version,
+      taskValues: { note: 'A-01', other: 1 },
+    }).expect(400);
+    await post('workflow/task/approve', peerToken, {
+      id: fin.id,
+      version: fin.version,
+      taskValues: { note: '不应保存' },
+      attachmentIds: ['999999999'],
+    }).expect(400);
+    expect((await read(peerToken, fin.id)).taskForms).toBeUndefined();
+    await action(peerToken, fin, '设备费').expect(200);
+    expect((await read(token, wh.id)).taskForms).toBeUndefined();
+    expect((await read(peerToken, fin.id)).taskForms[0].form.values.note).toBe(
+      '设备费',
+    );
+    await post('workflow/task/reject', token, {
+      id: wh.id,
+      version: wh.version,
+      comment: '请核对数量',
+    }).expect(200);
+    const returned = await read(token);
+    await post('workflow/instance/resubmit', token, {
+      id,
+      version: returned.instance.version,
+      values: {},
+    }).expect(200);
+    await action(peerToken, fin, '过期').expect(409);
+    const nextWh = await pending(token),
+      nextFin = await pending(peerToken);
+    expect((await read(peerToken, nextFin.id)).taskForm.values).toEqual({});
+    const replies = await Promise.all([
+      action(token, nextWh, 'A-02'),
+      action(token, nextWh, 'A-02'),
+    ]);
+    expect(replies.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+      200, 409,
+    ]);
+    await action(peerToken, nextFin, '办公费').expect(200);
+    const review = await pending(token);
+    expect(review.nodeId).toBe('review');
+    const doc = await read(token, review.id);
+    expect(doc.form.values.note).toBe('办公椅 12 把');
+    expect(doc.taskForms).toMatchObject([
+      {
+        round: 2,
+        form: {
+          definitionId: finance.id,
+          fieldStates: { note: 'readonly' },
+          values: { note: '办公费' },
+        },
+      },
+      {
+        round: 2,
+        form: { definitionId: warehouse.id, values: { note: 'A-02' } },
+      },
+    ]);
+    await action(token, review, '不能伪造').expect(400);
+    await action(token, review).expect(200);
+    expect((await read(token)).instance.status).toBe('approved');
+    expect(
+      (await read(peerToken)).taskForms.map(
+        (item: { round: number }) => item.round,
+      ),
+    ).toEqual([2, 1]);
+    expect(
+      (
+        await post('form/submission/page', token, {
+          eq: { definitionId: finance.id },
+        }).expect(200)
+      ).body.data.total,
+    ).toBe(0);
+    const handoff = (
+      await post('workflow/definition/add', token, {
+        data: {
+          ...flowData,
+          name: '转交登记',
+          designer: { schemaVersion: 1, nodes: [warehouseNode] },
+        },
+      }).expect(200)
+    ).body.data;
+    await post('workflow/definition/publish', token, {
+      id: handoff.id,
+      version: handoff.version,
+    }).expect(200);
+    const handoffId = (
+      await post('workflow/instance/start-application', token, {
+        definitionId: handoff.id,
+        values: { note: '转交仓库' },
+      }).expect(200)
+    ).body.data.id;
+    const taskOf = async (who: string) =>
+      (
+        await post('workflow/task/page', who, {
+          eq: { instanceId: handoffId, status: 'pending', kind: 'approve' },
+        }).expect(200)
+      ).body.data.list[0];
+    const previous = await taskOf(token);
+    const transfer = {
+      id: previous.id,
+      version: previous.version,
+      targetUserId: peerId,
+    };
+    await post('workflow/task/transfer', token, {
+      ...transfer,
+      taskValues: { note: '不保存' },
+    }).expect(400);
+    await post('workflow/task/transfer', token, transfer).expect(200);
+    await action(token, previous, '过期待办').expect(409);
+    const next = await taskOf(peerToken);
+    const fresh = (
+      await post('workflow/instance/document', peerToken, {
+        id: handoffId,
+        taskId: next.id,
+      }).expect(200)
+    ).body.data;
+    expect(fresh.taskForm.values).toEqual({});
+    await action(peerToken, next, 'C-03').expect(200);
+    expect(
+      (
+        await post('workflow/instance/document', token, {
+          id: handoffId,
+        }).expect(200)
+      ).body.data.taskForms,
+    ).toBeUndefined();
+    const both = {
+      ...warehouseNode,
+      actor: { type: 'users', ids: [users[0], peerId] },
+    };
+    const counter = (
+      await post('workflow/definition/add', token, {
+        data: {
+          ...flowData,
+          name: '仓库会签',
+          designer: { schemaVersion: 1, nodes: [both] },
+        },
+      }).expect(200)
+    ).body.data;
+    await post('workflow/definition/publish', token, {
+      id: counter.id,
+      version: counter.version,
+    }).expect(200);
+    const counterId = (
+      await post('workflow/instance/start-application', token, {
+        definitionId: counter.id,
+        values: { note: '仓库盘点' },
+      }).expect(200)
+    ).body.data.id;
+    for (const [who, note] of [
+      [token, 'A-01'],
+      [peerToken, 'B-05'],
+    ] as const) {
+      const task = (
+        await post('workflow/task/page', who, {
+          eq: { instanceId: counterId, status: 'pending', kind: 'approve' },
+        }).expect(200)
+      ).body.data.list[0];
+      await action(who, task, note).expect(200);
+    }
+    for (const [who, note] of [
+      [token, 'A-01'],
+      [peerToken, 'B-05'],
+    ] as const) {
+      const data = (
+        await post('workflow/instance/document', who, { id: counterId }).expect(
+          200,
+        )
+      ).body.data;
+      expect(data.instance.status).toBe('approved');
+      expect(data.taskForms).toMatchObject([{ form: { values: { note } } }]);
+    }
+  }, 30000);
   it('AI配置不回传密钥，模板版本不可变，非法变量拒绝', async () => {
     await post('ai/config/save', tokens[0], {
       enabled: true,
