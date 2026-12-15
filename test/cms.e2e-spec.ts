@@ -1,5 +1,12 @@
+import { CommonCodeRuleStatus1794618000000 } from '../src/database/migrations/1794618000000-CommonCodeRuleStatus.js';
+import { DictionaryTags1794614400000 } from '../src/database/migrations/1794614400000-DictionaryTags.js';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { createHash, randomBytes } from 'node:crypto';
+import { TenantSource } from '../src/core/tenant/tenant-source.js';
+import { TenantDirectorySource } from '../src/modules/tenant/service/tenant-directory.source.js';
+import { BlobStore } from '../src/modules/file/storage/blob-store.js';
+import { CmsPublicationWorker } from '../src/modules/cms/service/publication.worker.js';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/app.setup.js';
@@ -19,7 +26,17 @@ import { clearTestRedis, rawRedis } from './support/test-redis.js';
 describe('T66 多站点与语言', () => {
   let app: INestApplication, db: DataSource, first: string, second: string;
   beforeAll(async () => {
+    const blobs = new Map<string, Buffer>();
     const m = await createTestModule({ imports: [AppModule] })
+      .overrideProvider(BlobStore)
+      .useValue({
+        put: async (key: string, value: Buffer) => {
+          blobs.set(key, value);
+        },
+        get: async (key: string) => blobs.get(key),
+      })
+      .overrideProvider(TenantSource)
+      .useClass(TenantDirectorySource)
       .overrideProvider(TenantQuotaService)
       .useClass(TenantQuotaService)
       .overrideProvider(PermissionSource)
@@ -71,6 +88,16 @@ describe('T66 多站点与语言', () => {
     });
   });
   beforeEach(async () => {
+    for (const table of [
+      'cms_content_i18n',
+      'cms_content_version',
+      'cms_content',
+      'cms_content_type',
+      'cms_media',
+      'cms_delivery',
+      'cms_event',
+    ])
+      await db.query('DELETE FROM ' + table);
     await db.query('DELETE FROM cms_channel');
     await db.query('DELETE FROM cms_site');
     await db.query('DELETE FROM cms_locale');
@@ -106,12 +133,21 @@ describe('T66 多站点与语言', () => {
   });
   const add = (code: string, overrides: object = {}, tenant = first) =>
     post('site/add', { data: { ...site(code), ...overrides } }, tenant);
+  it('平台可自建站点，不继承套餐上限，不跨租户访问，仍校验角色权限', async () => {
+    await locale('en', null, '0');
+    const au = (await add('AU', {}, '0').expect(200)).body.data;
+    await add('sg', {}, '0').expect(200);
+    await add('uk', {}, '0').expect(200);
+    await post('site/add', { data: site('disabled') }, '0', '2').expect(403);
+    const other = (await add('au').expect(200)).body.data;
+    await post('site/info', { id: other.id }, '0').expect(404);
+    await post('site/info', { id: au.id }, first).expect(404);
+    expect((await post('site/page', {}, '0').expect(200)).body.data.total).toBe(
+      3,
+    );
+    expect((await post('site/page').expect(200)).body.data.total).toBe(1);
+  });
   it('同租户多站点、跨租户读写隔离、套餐上限和时区目录权限', async () => {
-    await post(
-      'locale/add',
-      { data: { code: 'en', name: 'English' } },
-      '0',
-    ).expect(400);
     await locale('en');
     const au = (await add('au').expect(200)).body.data;
     await add('sg', { timezone: 'Asia/Singapore' }).expect(200);
@@ -133,8 +169,11 @@ describe('T66 多站点与语言', () => {
       { id: au.id, version: saved.version, data: { name: 'x' } },
       second,
     ).expect(404);
-    await add('au', {}, second).expect(400);
-    await locale('en', null, second);
+    await add(
+      'au',
+      { locales: ['xx-XX'], defaultLocale: 'xx-XX' },
+      second,
+    ).expect(400);
     await add('au', {}, second).expect(200);
     await post('site/timezones', {}, first, '2').expect(403);
     expect(
@@ -189,16 +228,525 @@ describe('T66 多站点与语言', () => {
     }).expect(200);
     await post('locale/delete', { ids: [en.id] }).expect(200);
   });
-  it('同租户并发抢占域名只有一条写入', async () => {
-    await locale('en');
+  it.each(['平台', '业务租户'])('%s并发抢占域名只有一条写入', async (scope) => {
+    const tenant = scope === '平台' ? '0' : first;
+    await locale('en', null, tenant);
     const responses = await Promise.all(
-      ['a', 'b'].map((code) => add(code, { domains: ['shared.example.com'] })),
+      ['a', 'b'].map((code) =>
+        add(code, { domains: ['shared.example.com'] }, tenant),
+      ),
     );
     expect(responses.map((r) => r.status).sort((a, b) => a - b)).toEqual([
       200, 400,
     ]);
   });
 
+  it('T79 共用表单，双站 FAQ、菜单、单例和发布语言独立', async () => {
+    const runner = db.createQueryRunner();
+    try {
+      await new DictionaryTags1794614400000().up(runner);
+      await new CommonCodeRuleStatus1794618000000().up(runner);
+    } finally {
+      await runner.release();
+    }
+    for (const table of [
+      'form_definition',
+      'sys_code_allocation',
+      'sys_code_sequence',
+      'sys_code_binding',
+      'sys_code_rule_version',
+      'sys_code_rule',
+    ])
+      await db.query('DELETE FROM ' + table);
+    const admin = (path: string, body: object) =>
+      request(app.getHttpServer())
+        .post('/admin/' + path)
+        .set('x-test-user', '1')
+        .set('x-test-tenant', first)
+        .send(body)
+        .expect(200);
+    const rule = await admin('system/code-rule/add', {
+      data: {
+        code: 'forms',
+        name: '表单编码',
+        description: '',
+        timezone: 'Asia/Shanghai',
+        resetPeriod: 'never',
+        segments: [
+          { type: 'literal', value: 'form_' },
+          { type: 'sequence', width: 6 },
+        ],
+        start: '1',
+        status: '1',
+      },
+    });
+    await admin('system/code-rule/binding/set', {
+      usageKey: 'form_definition_code',
+      ruleId: rule.body.data.id,
+    });
+    const form = await admin('form/definition/add', {
+      data: {
+        name: '常见问题',
+        designer: {
+          schemaVersion: 1,
+          rule: [
+            { type: 'input', field: 'answer', title: '回答', $required: true },
+          ],
+        },
+      },
+    });
+    const typeId = (
+      await post('content/type', {
+        code: 'faq',
+        name: '常见问题',
+        enabled: true,
+        mode: 'collection',
+        formId: form.body.data.id,
+      }).expect(200)
+    ).body.data.id;
+    async function prepare(
+      code: string,
+      lang: string,
+      fallbackToDefault: boolean,
+    ) {
+      const siteId = (
+        await add(code, {
+          locales: [lang, 'zh-CN'],
+          defaultLocale: lang,
+          fallbackToDefault,
+        }).expect(200)
+      ).body.data.id;
+      const secret = randomBytes(32).toString('hex');
+      await post('content/configure', {
+        siteId,
+        keyHash: createHash('sha256').update(secret).digest('hex'),
+        version: 0,
+        webhook: '',
+      }).expect(200);
+      const read = (
+        path = 'contents?type=faq',
+        language = 'zh-CN',
+        site = code,
+      ) =>
+        request(app.getHttpServer())
+          .get('/open/v2/' + site + '/' + language + '/' + path)
+          .set(
+            'Authorization',
+            'Bearer cms.' + first + '.' + siteId + '.' + secret,
+          );
+      const draft = {
+        siteId,
+        typeId,
+        sort: 0,
+        slug: 'shipping',
+        locale: lang,
+        title: 'Delivery?',
+        body: '',
+        summary: '',
+        extra: { answer: code },
+        seo: {},
+        mediaIds: [],
+        translateStatus: 'reviewed',
+        version: 0,
+      };
+      await post('content/save', { ...draft, extra: {} }).expect(400);
+      const contentId = (await post('content/save', draft).expect(200)).body
+        .data.id;
+      const publish = (
+        id: string,
+        locale = lang,
+        version = 1,
+        action = 'publish',
+      ) =>
+        post('content/action', {
+          siteId,
+          contentId: id,
+          locale,
+          action,
+          version,
+        }).expect(200);
+      await publish(contentId);
+      const node = {
+        id: 'help',
+        parent: '',
+        kind: 'path',
+        labels: { [lang]: 'Help', 'zh-CN': '帮助' },
+        links: {},
+        hidden: [],
+        target: '/faq',
+      };
+      const menu = {
+        siteId,
+        slot: 'header',
+        version: 0,
+        items: [
+          node,
+          {
+            ...node,
+            id: 'delivery',
+            kind: 'content',
+            target: contentId,
+            labels: { [lang]: code },
+          },
+        ],
+      };
+      const menuId = (await post('content/save-menu', menu).expect(200)).body
+        .data.id;
+      await read('menus/header').expect(404);
+      await publish(menuId);
+      return { siteId, contentId, read, draft, menu, publish, menuId };
+    }
+    const au = await prepare('au', 'en-AU', true);
+    const sg = await prepare('sg', 'en-SG', false);
+    expect((await au.read().expect(200)).body.data).toMatchObject({
+      total: 1,
+      list: [
+        { requestedLocale: 'zh-CN', locale: 'en-AU', extra: { answer: 'au' } },
+      ],
+    });
+    expect((await sg.read().expect(200)).body.data.total).toBe(0);
+    expect(
+      (await sg.read(undefined, 'en-SG').expect(200)).body.data.list[0].extra
+        .answer,
+    ).toBe('sg');
+    await au.read(undefined, 'en-SG').expect(401);
+    await au.read(undefined, 'zh-CN', 'sg').expect(401);
+    expect(
+      (await au.read('menus/header').expect(200)).body.data.items,
+    ).toMatchObject([{ label: '帮助' }, { target: 'shipping', label: 'au' }]);
+    expect(
+      (await sg.read('menus/header').expect(200)).body.data.items,
+    ).toHaveLength(1);
+    const query = { siteId: au.siteId, slot: 'header' };
+    await post('content/menu', query, first, '2').expect(403);
+    const version = (await post('content/menu', query).expect(200)).body.data
+      .version;
+    await post('content/save-menu', {
+      ...au.menu,
+      version,
+      items: [{ ...au.menu.items[1], target: sg.contentId }],
+    }).expect(400);
+    await post('content/save-menu', {
+      ...au.menu,
+      version,
+      items: [{ ...au.menu.items[0], hidden: ['zh-CN'] }],
+    }).expect(200);
+    expect(
+      (await au.read('menus/header').expect(200)).body.data.items,
+    ).toHaveLength(2);
+    await au.publish(au.menuId, 'en-AU', version + 1);
+    expect(
+      (await au.read('menus/header').expect(200)).body.data.items,
+    ).toHaveLength(0);
+    const page = (filter: string) =>
+      post('content/page', {
+        siteId: au.siteId,
+        typeId,
+        locale: 'zh-CN',
+        filter,
+      }).expect(200);
+    expect((await page('missing')).body.data.total).toBe(1);
+    const zh = {
+      ...au.draft,
+      contentId: au.contentId,
+      locale: 'zh-CN',
+      title: '配送范围？',
+      extra: { answer: '澳洲' },
+    };
+    await post('content/save', zh).expect(200);
+    await au.publish(au.contentId, 'zh-CN');
+    expect((await page('published')).body.data.total).toBe(1);
+    expect((await au.read().expect(200)).body.data.list[0].extra.answer).toBe(
+      '澳洲',
+    );
+    await post('content/save', {
+      ...au.draft,
+      contentId: au.contentId,
+      version: 2,
+      title: 'New question',
+    }).expect(200);
+    await au.publish(au.contentId, 'en-AU', 3);
+    expect((await page('stale')).body.data.total).toBe(1);
+    await au.publish(au.contentId, 'zh-CN', 3, 'offline');
+    expect((await au.read().expect(200)).body.data.total).toBe(0);
+    const single = (
+      await post('content/type', {
+        code: 'settings',
+        name: '网站设置',
+        enabled: true,
+        mode: 'single',
+      }).expect(200)
+    ).body.data.id;
+    const settings = { ...au.draft, slug: 'home', typeId: single, extra: {} };
+    const id = (await post('content/save', settings).expect(200)).body.data.id;
+    await post('content/save', { ...settings, slug: 'other' }).expect(400);
+    await au.publish(id);
+    expect((await au.read('single/settings').expect(200)).body.data.slug).toBe(
+      'home',
+    );
+  });
+  describe('T78 内容与分发', () => {
+    async function prepare(tenant = first) {
+      const write = (path: string, body: object) => post(path, body, tenant);
+      await locale('en', null, tenant);
+      await locale('en-AU', 'en', tenant);
+      const siteId = (
+        await add('au', { locales: ['en', 'en-AU'] }, tenant).expect(200)
+      ).body.data.id;
+      const channelId = (
+        await write('channel/add', {
+          data: { siteId, name: '首页', slug: 'home', type: 'page', sort: 0 },
+        }).expect(200)
+      ).body.data.id;
+      const typeId = (
+        await write('content/type', {
+          code: 'post',
+          name: '文章',
+          enabled: true,
+        }).expect(200)
+      ).body.data.id;
+      const draft = {
+        siteId,
+        channelId,
+        typeId,
+        sort: 0,
+        slug: 'welcome',
+        locale: 'en',
+        title: 'Welcome',
+        body: '<p>内容</p><script>bad()</script>',
+        summary: '摘要',
+        extra: {},
+        seo: {},
+        mediaIds: [],
+        translateStatus: 'reviewed',
+        version: 0,
+      };
+      const contentId = (await write('content/save', draft).expect(200)).body
+        .data.id;
+      const query = { siteId, contentId, locale: 'en' };
+      const secret = randomBytes(32).toString('hex');
+      const keyHash = createHash('sha256').update(secret).digest('hex');
+      await write('content/configure', {
+        siteId,
+        keyHash,
+        version: 0,
+        webhook: '',
+      }).expect(200);
+      const read = (language = 'en', key = secret) =>
+        request(app.getHttpServer())
+          .get('/open/v1/au/' + language + '/contents/welcome')
+          .set(
+            'Authorization',
+            'Bearer cms.' + tenant + '.' + siteId + '.' + key,
+          );
+      return { draft, query, read, secret };
+    }
+    it('平台自有栏目、内容和分发独立于同编码的业务站点', async () => {
+      const platform = await prepare('0');
+      const business = await prepare();
+      await post('content/detail', business.query, '0').expect(404);
+      await post('content/detail', platform.query, first).expect(404);
+      await platform.read().expect(404);
+      await post(
+        'content/action',
+        {
+          ...platform.query,
+          action: 'publish',
+          version: 1,
+        },
+        '0',
+      ).expect(200);
+      expect((await platform.read('en-AU').expect(200)).body.data.title).toBe(
+        'Welcome',
+      );
+      await business.read().expect(404);
+      await platform.read('en', business.secret).expect(401);
+    });
+    it('已发布内容的媒体可读，拒绝未引用的附件和下线后的旧地址', async () => {
+      const { draft, query, read, secret } = await prepare();
+      const png = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4VsAAAAASUVORK5CYII=',
+        'base64',
+      );
+      const fileId = (
+        await request(app.getHttpServer())
+          .post('/admin/file/asset/upload')
+          .set('x-test-user', '1')
+          .set('x-test-tenant', first)
+          .attach('file', png, {
+            filename: 'cover.png',
+            contentType: 'image/png',
+          })
+          .expect(200)
+      ).body.data.id;
+      const media = {
+        fileId,
+        siteId: query.siteId,
+        name: 'cover.png',
+        folder: 'cover',
+        alt: { en: 'Cover' },
+      };
+      await post('content/media', media, first, '3').expect(400);
+      const id = (await post('content/media', media).expect(200)).body.data.id;
+      await post('content/save', {
+        ...draft,
+        ...query,
+        mediaIds: [id],
+        version: 1,
+      }).expect(200);
+      await post('content/action', {
+        ...query,
+        action: 'publish',
+        version: 2,
+      }).expect(200);
+      const m = (await read().expect(200)).body.data.media[0];
+      expect(m).toMatchObject({ id, alt: 'Cover' });
+      const fetchMedia = (path: string) =>
+        request(app.getHttpServer())
+          .get(path)
+          .set(
+            'Authorization',
+            'Bearer cms.' + first + '.' + query.siteId + '.' + secret,
+          );
+      await fetchMedia(m.url + '1').expect(404);
+      expect((await fetchMedia(m.url).expect(200)).body).toEqual(png);
+      await post('content/action', {
+        ...query,
+        action: 'offline',
+        version: 3,
+      }).expect(200);
+      await fetchMedia(m.url).expect(404);
+    });
+    it('按站点校验密钥，回退到已发布版本，草稿隔离、版本还原和下线立即生效', async () => {
+      const { draft, query, read } = await prepare();
+      await post('content/detail', query, second).expect(404);
+      await post('content/page', { siteId: query.siteId }, first, '2').expect(
+        403,
+      );
+      await read('en', 'bad').expect(401);
+      await read().expect(404);
+      await post('content/action', {
+        ...query,
+        version: 1,
+        action: 'publish',
+      }).expect(200);
+      expect((await read('en-AU').expect(200)).body.data).toMatchObject({
+        locale: 'en',
+        title: 'Welcome',
+        body: '<p>内容</p>',
+      });
+      await post('content/save', {
+        ...draft,
+        ...query,
+        title: 'New',
+        version: 2,
+      }).expect(200);
+      await post('content/save', { ...draft, ...query, version: 2 }).expect(
+        400,
+      );
+      expect((await read().expect(200)).body.data.title).toBe('Welcome');
+      expect(
+        (
+          await post('content/page', {
+            siteId: query.siteId,
+            keyword: 'New',
+          }).expect(200)
+        ).body.data.total,
+      ).toBe(1);
+      const { history } = (await post('content/detail', query).expect(200)).body
+        .data;
+      expect(history).toHaveLength(2);
+      await post('content/action', {
+        ...query,
+        version: 3,
+        action: 'restore',
+        versionId: history[1].id,
+      }).expect(200);
+      expect(
+        (await post('content/detail', query).expect(200)).body.data.title,
+      ).toBe('Welcome');
+      await post('content/action', {
+        ...query,
+        version: 4,
+        action: 'offline',
+      }).expect(200);
+      await read().expect(404);
+      await post('content/configure', {
+        siteId: query.siteId,
+        version: 1,
+        keyHash: '',
+        webhook: '',
+      }).expect(200);
+      await read().expect(401);
+    });
+    it('拒绝跨站、外链、单页重复与多余字段，按语言定时发布', async () => {
+      const { draft, query, read } = await prepare();
+      const sg = (await add('sg').expect(200)).body.data;
+      await post('content/save', { ...draft, siteId: sg.id }).expect(400);
+      const external = (
+        await post('channel/add', {
+          data: {
+            siteId: query.siteId,
+            name: '链接',
+            type: 'external',
+            linkUrl: 'https://example.com',
+            sort: 1,
+            slug: 'out',
+          },
+        }).expect(200)
+      ).body.data;
+      await post('content/save', {
+        ...draft,
+        channelId: external.id,
+        slug: 'out',
+      }).expect(400);
+      await post('content/save', { ...draft, slug: 'second' }).expect(400);
+      await post('content/save', draft).expect(400);
+      await post('content/save', {
+        ...draft,
+        ...query,
+        version: 1,
+        extra: { invalid: 1 },
+      }).expect(400);
+      await post('content/save', {
+        ...draft,
+        ...query,
+        locale: 'en-AU',
+        title: 'Local',
+      }).expect(200);
+      await post('content/save', { ...draft, ...query, version: 1 }).expect(
+        200,
+      );
+      const local = { ...query, locale: 'en-AU' };
+      const detail = (
+        await post('content/page', { siteId: query.siteId }).expect(200)
+      ).body.data.list[0];
+      expect(detail.editions).toContainEqual(
+        expect.objectContaining({ locale: 'en-AU', translateStatus: 'stale' }),
+      );
+      await post('content/action', {
+        ...local,
+        action: 'publish',
+        version: 2,
+        publishAt: new Date(Date.now() + 60000).toISOString(),
+      }).expect(200);
+      await read('en-AU').expect(404);
+      await db.query(
+        'UPDATE cms_content_i18n SET publish_at=UTC_TIMESTAMP() WHERE status=?',
+        ['scheduled'],
+      );
+      await app
+        .get(RequestContext)
+        .run({ tenantId: first }, () => app.get(CmsPublicationWorker).tick());
+      expect((await read('en-AU').expect(200)).body.data.title).toBe('Local');
+      await read().expect(404);
+      await post('channel/update', {
+        id: draft.channelId,
+        version: 1,
+        data: { type: 'list' },
+      }).expect(400);
+    });
+  });
   describe('T70 栏目管理', () => {
     let siteId: string;
     beforeEach(async () => {

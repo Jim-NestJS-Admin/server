@@ -41,7 +41,7 @@ export const DEFAULT_MENUS: DirectorySeed[] = [
   {
     title: '内容管理',
     path: '/cms',
-    icon: 'ri/global-line',
+    icon: 'ep/reading',
     pages: [
       crud('语言管理', 'cms/locale'),
       {
@@ -51,6 +51,17 @@ export const DEFAULT_MENUS: DirectorySeed[] = [
       {
         ...crud('栏目管理', 'cms/channel'),
         buttonPermissions: ['cms:site:page'],
+      },
+      {
+        ...crud('内容工作台', 'cms/content'),
+        buttonPermissions: [
+          'cms:site:page',
+          'cms:channel:page',
+          'form:definition:page',
+          'workflow:definition:page',
+          'file:asset:upload',
+          'file:asset:read',
+        ],
       },
     ],
   },

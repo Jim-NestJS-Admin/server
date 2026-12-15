@@ -3,6 +3,8 @@ import {
   ArrayMaxSize,
   ArrayNotEmpty,
   IsArray,
+  IsBoolean,
+  ValidateIf,
   IsIn,
   IsInt,
   Min,
@@ -86,6 +88,12 @@ export class CmsSite extends BaseEntity {
   @MaxLength(64)
   @Column({ type: 'varchar', length: 64 })
   defaultLocale!: string;
+
+  @CrudField({ label: '缺译时显示默认语言', form: { component: 'switch' } })
+  @ValidateIf((_o, v) => v !== undefined)
+  @IsBoolean()
+  @Column({ type: 'boolean', default: false })
+  fallbackToDefault!: boolean;
 
   @CrudField({ label: '站点时区', form: { required: true } })
   @IsString()

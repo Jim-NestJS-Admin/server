@@ -78,6 +78,49 @@ export class WorkflowRuntimeService {
     );
   }
 
+  /** 业务版本与审批单必须一起提交，业务标识只能由服务端生成。 */
+  async startContentReview(
+    definitionId: string,
+    editionId: string,
+    values: Record<string, unknown>,
+    manager: EntityManager,
+  ) {
+    const result = await this.startInTx(
+      { definitionId },
+      manager,
+      { type: 'cms/content', id: editionId },
+      values,
+    );
+    return String(result.id);
+  }
+  async completedContentReviews(ids: string[]) {
+    const rows = await this.repos
+      .for(WorkflowInstance)
+      .query('i')
+      .select('i.id')
+      .andWhere(
+        'i.id IN (:...ids) AND i.businessType = :type AND i.status <> :running',
+        {
+          ids,
+          type: 'cms/content',
+          running: 'running',
+        },
+      )
+      .getMany();
+    return new Set(rows.map((row) => row.id));
+  }
+  async contentReviewStatus(id: string, manager: EntityManager) {
+    const instance = await this.repos
+      .for(WorkflowInstance)
+      .query('i', manager)
+      .select(['i.id', 'i.status'])
+      .andWhere('i.id=:id AND i.businessType=:type', {
+        id,
+        type: 'cms/content',
+      })
+      .getOne();
+    return instance?.status;
+  }
   private ownedDrafts(manager: EntityManager) {
     return this.repos
       .for(WorkflowApplicationDraft)

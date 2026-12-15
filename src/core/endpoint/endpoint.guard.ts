@@ -20,6 +20,7 @@ import {
   PlatformAuditSink,
 } from '../tenant/platform-context.js';
 import { AdminAuth, AdminAuthorizer } from './endpoint-auth.js';
+import { OpenAuth } from './open-auth.js';
 import { InternalAction } from './internal-action.js';
 import { LOGIN_ONLY_KEY, PERMS_KEY } from '../permission/perms.decorator.js';
 import {
@@ -46,6 +47,7 @@ export class EndpointGuard implements CanActivate {
     // 没装租户模块（单独测试）时只写日志
     @Optional() audit?: PlatformAuditSink,
     @Optional() private readonly internal?: InternalAction,
+    @Optional() private readonly open?: OpenAuth,
   ) {
     this.audit = audit ?? new LoggerPlatformAuditSink();
   }
@@ -66,6 +68,15 @@ export class EndpointGuard implements CanActivate {
       ctx.getClass(),
     );
     const req = ctx.switchToHttp().getRequest<Request>();
+    if (
+      endpoint === 'open' &&
+      this.open &&
+      req.method === 'GET' &&
+      this.reflector.get(LOGIN_ONLY_KEY, ctx.getHandler())
+    ) {
+      this.context.establish('open', await this.open.authenticate(req));
+      return true;
+    }
     if (endpoint !== 'admin')
       throw new BusinessException(
         ErrorCode.NotFound,

@@ -44,7 +44,7 @@ import type { EndpointKind } from '../tenant/request-context.js';
 import { LOGIN_ONLY_KEY, PERMS_KEY } from '../permission/perms.decorator.js';
 
 /** 阶段 1 已经接入认证的端 */
-const ENABLED: EndpointKind[] = ['admin'];
+const ENABLED: EndpointKind[] = ['admin', 'open'];
 
 /**
  * 启动检查：每个控制器都必须属于一个端（@AdminController 等）或者明确是 @Public 的基础接口，
