@@ -5,16 +5,17 @@ import { ENDPOINT_PREFIX } from '../endpoint/endpoint.decorators.js';
 import { ErrorCode } from '../exceptions/error-code.js';
 import { trimOriginTrailingSlashes } from './origin.js';
 
-/** 生产入口在解析请求体前拦截明文后台请求。req.secure 由 Express 按 trust proxy 解析。 */
+/** 生产入口在解析请求体前拦截明文后台和会员请求。req.secure 由 Express 按 trust proxy 解析。 */
 export function requireAdminHttps(
   req: Request,
   res: Response,
   next: NextFunction,
 ) {
-  if (req.secure || endpointOfPath(req.path) !== 'admin') return next();
+  const kind = endpointOfPath(req.path);
+  if (req.secure || !kind || kind === 'open') return next();
   res.status(403).json({
     code: ErrorCode.Forbidden,
-    message: '后台访问必须使用 HTTPS',
+    message: '访问必须使用 HTTPS',
     data: null,
   });
 }
@@ -97,6 +98,9 @@ export function corsDelegate(origins: CorsOrigins) {
         'Content-Type',
         'Idempotency-Key',
         'X-Request-Id',
+        ...(kind === 'web' || kind === 'app'
+          ? ['X-Member-Client', 'X-Member-Tenant', 'X-Member-Channel']
+          : []),
       ],
       exposedHeaders: ['X-Request-Id', 'Retry-After', 'Content-Disposition'],
       maxAge: 600,

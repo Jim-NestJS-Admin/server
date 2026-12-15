@@ -30,6 +30,15 @@ function language(value: string) {
 
 @Injectable()
 export class CmsCatalog {
+  async memberSite(id: string) {
+    const site = await this.repos
+      .for(CmsSite)
+      .query()
+      .select(['e.domains', 'e.locales'])
+      .andWhere('e.id=:id', { id })
+      .getOne();
+    return site && { domains: site.domains, locales: site.locales };
+  }
   constructor(
     private readonly repos: TenantRepositoryFactory,
     private readonly quotas: TenantQuotaService,

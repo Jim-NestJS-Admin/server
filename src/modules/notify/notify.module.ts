@@ -1,3 +1,4 @@
+import { MemberSms } from './service/member-sms.js';
 import { Module } from '@nestjs/common';
 import { IntegrationModule } from '../integration/integration.module.js';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -23,11 +24,12 @@ import { NotifySecurityService } from './service/notify-security.service.js';
   ],
   controllers: [NotifyMessageController],
   providers: [
+    MemberSms,
     NotifyMessageService,
     NotifyWorkerService,
     NotificationBusinessRegistry,
     NotifySecurityService,
   ],
-  exports: [NotificationBusinessRegistry, NotifySecurityService],
+  exports: [MemberSms, NotificationBusinessRegistry, NotifySecurityService],
 })
 export class NotifyModule {}

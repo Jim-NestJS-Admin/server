@@ -1,4 +1,5 @@
-import { Injectable, type OnModuleInit } from '@nestjs/common';
+import { MemberAuth } from './member-auth.js';
+import { Optional, Injectable, type OnModuleInit } from '@nestjs/common';
 import { DiscoveryService } from '@nestjs/core';
 import { PATH_METADATA } from '@nestjs/common/constants.js';
 
@@ -52,7 +53,10 @@ const ENABLED: EndpointKind[] = ['admin', 'open'];
  */
 @Injectable()
 export class EndpointCheck implements OnModuleInit {
-  constructor(private readonly discovery: DiscoveryService) {}
+  constructor(
+    private readonly discovery: DiscoveryService,
+    @Optional() private readonly members?: MemberAuth,
+  ) {}
 
   onModuleInit(): void {
     for (const wrapper of this.discovery.getControllers()) {
@@ -113,7 +117,16 @@ export class EndpointCheck implements OnModuleInit {
           throw new Error(
             `${name} 属于 ${endpoint} 端，路径必须以 /${prefix}/ 开头`,
           );
-      if (!ENABLED.includes(endpoint!))
+      if ((endpoint === 'web' || endpoint === 'app') && this.members) {
+        if (
+          list.some(
+            (r) =>
+              Reflect.getMetadata(PERMS_KEY, r.fn) ||
+              Reflect.getMetadata(IGNORE_TENANT_KEY, r.fn),
+          )
+        )
+          throw new Error(name + ' 会员接口不允许后台授权');
+      } else if (!ENABLED.includes(endpoint!))
         throw new Error(
           `${name} 属于 ${endpoint} 端，这个端还没有接入认证，不能注册`,
         );
