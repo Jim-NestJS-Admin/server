@@ -36,9 +36,56 @@ export async function exportOpenApi(
   try {
     configureApp(app);
     await app.init();
-    json = stableStringify(
-      buildOpenApiDocument(app, APP_VERSION, excludedModules),
+    const doc = buildOpenApiDocument(app, APP_VERSION, excludedModules);
+    const memberPaths = Object.fromEntries(
+      Object.entries(doc.paths).filter(([p]) =>
+        /^\/(app|web)\/member\//.test(p),
+      ),
     );
+    if (Object.keys(memberPaths).length) {
+      const schemas = doc.components?.schemas ?? {};
+      const selected: typeof schemas = {};
+      function collect(value: unknown) {
+        for (const [, name] of JSON.stringify(value).matchAll(
+          /"#\/components\/schemas\/([^"]+)"/g,
+        )) {
+          if (!Object.hasOwn(selected, name) && Object.hasOwn(schemas, name)) {
+            selected[name] = schemas[name];
+            collect(schemas[name]);
+          }
+        }
+      }
+      collect(memberPaths);
+      for (const p of Object.keys(memberPaths)) delete doc.paths[p];
+      const member = {
+        openapi: doc.openapi,
+        info: { ...doc.info, title: '会员接口' },
+        paths: memberPaths,
+        components: {
+          schemas: selected,
+          securitySchemes: doc.components?.securitySchemes,
+        },
+      };
+      if (outFile === resolve(process.cwd(), 'openapi/admin.json')) {
+        mkdirSync(dirname(outFile), { recursive: true });
+        writeFileSync(
+          resolve(dirname(outFile), 'member.json'),
+          stableStringify(member),
+        );
+      }
+      const shared = JSON.stringify(doc.paths);
+      for (const name of Object.keys(selected))
+        if (
+          !shared.includes('#/components/schemas/' + name + '"') &&
+          !Object.entries(schemas).some(
+            ([k, v]) =>
+              !Object.hasOwn(selected, k) &&
+              JSON.stringify(v).includes('#/components/schemas/' + name + '"'),
+          )
+        )
+          delete schemas[name];
+    }
+    json = stableStringify(doc);
   } finally {
     await app.close();
   }

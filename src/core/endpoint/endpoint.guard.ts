@@ -20,6 +20,7 @@ import {
   PlatformAuditSink,
 } from '../tenant/platform-context.js';
 import { AdminAuth, AdminAuthorizer } from './endpoint-auth.js';
+import { MemberAuth } from './member-auth.js';
 import { OpenAuth } from './open-auth.js';
 import { InternalAction } from './internal-action.js';
 import { LOGIN_ONLY_KEY, PERMS_KEY } from '../permission/perms.decorator.js';
@@ -33,7 +34,7 @@ import {
 /**
  * 全局守卫：按控制器所属的端调用对应的认证，把可信身份写进请求上下文（租户、用户、组织）。
  * 守卫在拦截器（含文件上传解析）之前执行，没通过认证的请求到不了业务代码。
- * 阶段 1 只有后台端；其他端没有认证实现时一律拒绝（启动检查也会拦住）。
+ * 网站和移动端使用独立会员认证，未接入相应认证的端一律拒绝。
  */
 @Injectable()
 export class EndpointGuard implements CanActivate {
@@ -48,6 +49,7 @@ export class EndpointGuard implements CanActivate {
     @Optional() audit?: PlatformAuditSink,
     @Optional() private readonly internal?: InternalAction,
     @Optional() private readonly open?: OpenAuth,
+    @Optional() private readonly members?: MemberAuth,
   ) {
     this.audit = audit ?? new LoggerPlatformAuditSink();
   }
@@ -75,6 +77,24 @@ export class EndpointGuard implements CanActivate {
       this.reflector.get(LOGIN_ONLY_KEY, ctx.getHandler())
     ) {
       this.context.establish('open', await this.open.authenticate(req));
+      return true;
+    }
+    if ((endpoint === 'web' || endpoint === 'app') && this.members) {
+      const anonymous = !!this.reflector.get(ANONYMOUS_KEY, ctx.getClass());
+      const login = !!this.reflector.getAllAndOverride(LOGIN_ONLY_KEY, [
+        ctx.getHandler(),
+        ctx.getClass(),
+      ]);
+      if (
+        login === anonymous ||
+        this.reflector.get(PERMS_KEY, ctx.getHandler()) ||
+        this.reflector.get(IGNORE_TENANT_KEY, ctx.getHandler())
+      )
+        return false;
+      const principal = await this.members.resolve(req, endpoint, anonymous);
+      if (!principal.member || (!anonymous && !principal.member.accountId))
+        return false;
+      this.context.establish(endpoint, principal);
       return true;
     }
     if (endpoint !== 'admin')

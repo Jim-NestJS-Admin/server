@@ -7,6 +7,11 @@ export type EndpointKind = 'admin' | 'app' | 'web' | 'open';
 
 /** 认证守卫确认过的身份：只能来自令牌、会话或 API Key，不能来自请求体 */
 export interface Principal {
+  readonly member?: Readonly<{
+    clientId: string;
+    accountId?: string;
+    sessionId?: string;
+  }>;
   tenantId: string;
   userId: string | null;
   /** 当前组织（T06 用来取本次有效角色） */
@@ -106,6 +111,7 @@ export class RequestContext {
         throw new Error(`${k} 格式不正确`);
     return Object.freeze({
       endpoint,
+      ...(p.member ? { member: Object.freeze({ ...p.member }) } : {}),
       tenantId: p.tenantId,
       userId: p.userId,
       orgId: p.orgId,

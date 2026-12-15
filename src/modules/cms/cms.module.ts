@@ -57,6 +57,6 @@ import {
     CmsPublicationWorker,
     { provide: OpenAuth, useExisting: CmsDistribution },
   ],
-  exports: [OpenAuth],
+  exports: [OpenAuth, CmsCatalog, CmsSiteService],
 })
 export class CmsModule {}

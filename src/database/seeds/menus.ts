@@ -39,6 +39,18 @@ const crud = (title: string, key: string, extra: string[] = []): PageSeed => ({
  */
 export const DEFAULT_MENUS: DirectorySeed[] = [
   {
+    title: '会员管理',
+    path: '/member',
+    icon: 'ep/user-filled',
+    pages: [
+      crud('会员列表', 'member/account'),
+      {
+        ...crud('登录设置', 'member/client'),
+        buttonPermissions: ['cms:site:page'],
+      },
+    ],
+  },
+  {
     title: '内容管理',
     path: '/cms',
     icon: 'ep/reading',

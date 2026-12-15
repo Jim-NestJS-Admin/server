@@ -20,10 +20,14 @@ const fakeRes = () => {
 };
 
 describe('生产后台 HTTPS', () => {
-  it('拒绝明文登录，不凭客户端传入的转发头放行', () => {
+  it.each([
+    '/ADMIN/auth/login',
+    '/web/member/auth/login',
+    '/app/member/auth/login',
+  ])('拒绝明文登录 %s，不凭客户端传入的转发头放行', (path) => {
     const req = {
       secure: false,
-      path: '/ADMIN/auth/login',
+      path,
       headers: { 'x-forwarded-proto': 'https' },
     } as unknown as Request;
     let status = 0;

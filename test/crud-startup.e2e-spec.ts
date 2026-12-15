@@ -239,7 +239,11 @@ describe('启动检查：多端接口', () => {
       PlainController,
       /PlainController 没有指定所属的端/,
     ],
-    ['APP 端还没接入认证', MemberController, /app 端，这个端还没有接入认证/],
+    [
+      '会员接口缺少登录声明',
+      MemberController,
+      /MemberController.ok 没有声明权限/,
+    ],
     [
       '@Public 的路径放在 /admin 下',
       SneakyPublicController,
