@@ -11,15 +11,37 @@ import { SystemFieldCatalog } from '../../system/service/system-field.catalog.js
 import { CodeRuleService } from '../../code-rule/service/code-rule.service.js';
 import { WorkflowDefinition } from '../entity/workflow-definition.entity.js';
 import { WorkflowInstance } from '../entity/workflow-runtime.entity.js';
-import type { WorkflowDefinitionInput } from '../dto/workflow.dto.js';
+import type {
+  WorkflowDefinitionInput,
+  WorkflowNode,
+} from '../dto/workflow.dto.js';
 import type { WorkflowAvailableBody } from '../dto/workflow-available.dto.js';
-import { WorkflowPlanner, workflowProgress } from './workflow-plan.js';
+import { BusinessSources } from './business-sources.js';
+import {
+  WorkflowPlanner,
+  workflowProgress,
+  runtimeNodes,
+} from './workflow-plan.js';
 import {
   compileWorkflow,
   WORKFLOW_COMPILER_VERSION,
   parseWorkflow,
   workflowInvalid,
 } from './workflow-rules.js';
+
+// 串行路径必须经过至少一个审批节点。并行会执行所有分支，条件只会命中一个。
+function requiresApproval(nodes: WorkflowNode[]): boolean {
+  return nodes.some((node) => {
+    if (node.type === 'approve') return true;
+    if (!node.branches?.length) return false;
+    const checks = node.branches.map((branch) =>
+      requiresApproval(branch.nodes),
+    );
+    return node.type === 'parallel'
+      ? checks.some(Boolean)
+      : checks.every(Boolean);
+  });
+}
 
 @Injectable()
 export class WorkflowDefinitionService
@@ -50,10 +72,12 @@ export class WorkflowDefinitionService
         'e.status = :status',
         { status: 'published' },
       );
+      query.andWhere('e.businessType IS NULL');
       if (body.id) query.andWhere('e.id = :id', { id: body.id });
       else {
         const latest = this.select(manager, 'info')
           .select('MAX(e.id)')
+          .andWhere('e.businessType IS NULL')
           .andWhere('e.status = :status')
           .groupBy('e.code');
         query.andWhere(`e.id IN (${latest.getQuery()})`);
@@ -72,6 +96,7 @@ export class WorkflowDefinitionService
         .getManyAndCount();
       const list = await Promise.all(
         rows.map(async (row) => {
+          if (!row.formDefinitionId) throw crudErrors.notFound();
           const visible = this.toRow(row);
           const selections = (
             nodes: typeof row.designer.nodes,
@@ -147,6 +172,7 @@ export class WorkflowDefinitionService
     code?: string;
   }>();
   constructor(
+    readonly sources: BusinessSources,
     private readonly forms: FormDefinitionService,
     private readonly directory: SystemDirectory,
     private readonly fields: SystemFieldCatalog,
@@ -174,6 +200,49 @@ export class WorkflowDefinitionService
     );
   }
   private async prepare(
+    binding: Partial<
+      Pick<WorkflowDefinition, 'formDefinitionId' | 'businessType'>
+    >,
+    designer: unknown,
+    manager: EntityManager,
+  ) {
+    const { formDefinitionId, businessType } = binding;
+    if (Boolean(formDefinitionId) === Boolean(businessType))
+      throw crudErrors.badRequest('请选择且仅选择一个审批对象');
+    const parsed = businessType
+      ? parseWorkflow(
+          designer,
+          (await this.sources.require(businessType)).fields,
+          'hidden',
+        )
+      : await this.parseForm(formDefinitionId!, designer, manager);
+    if (businessType) {
+      const nodes = runtimeNodes(parsed.designer);
+      if (
+        nodes.some(
+          (node) =>
+            node.actor?.type === 'self_select' ||
+            Object.keys(node.fieldPermissions ?? {}).length,
+        )
+      )
+        workflowInvalid(
+          'data.designer',
+          '业务单据沿用原始权限，不支持节点授权或自选办理人',
+        );
+      if (!requiresApproval(parsed.designer.nodes))
+        workflowInvalid(
+          'data.designer',
+          '业务单据的每条执行路径都必须经过审批节点',
+        );
+    }
+    if (!(await this.directory.workflowReferences(parsed.references, manager)))
+      workflowInvalid(
+        'data.designer',
+        '审批/抄送成员、角色或条件组织不存在、已删除或已停用',
+      );
+    return parsed;
+  }
+  private async parseForm(
     formDefinitionId: string,
     designer: unknown,
     manager: EntityManager,
@@ -188,7 +257,7 @@ export class WorkflowDefinitionService
       form.fieldResource,
       manager,
     );
-    const parsed = parseWorkflow(
+    return parseWorkflow(
       designer,
       form.fields,
       cap,
@@ -196,12 +265,6 @@ export class WorkflowDefinitionService
         Object.entries(limits).map(([field, policy]) => [field, policy.cap]),
       ),
     );
-    if (!(await this.directory.workflowReferences(parsed.references, manager)))
-      workflowInvalid(
-        'data.designer',
-        '审批/抄送成员、角色或条件组织不存在、已删除或已停用',
-      );
-    return parsed;
   }
   protected override async beforeAdd(
     data: Partial<WorkflowDefinition>,
@@ -209,14 +272,10 @@ export class WorkflowDefinitionService
   ) {
     const saving = this.saving.getStore();
     if (!saving) throw crudErrors.badRequest('请使用流程创建或修订接口');
-    if (!data.name || !data.formDefinitionId || !data.designer)
-      throw crudErrors.badRequest('缺少可写的流程名称、表单版本或流程设计');
+    if (!data.name || !data.designer)
+      throw crudErrors.badRequest('缺少可写的流程名称或流程设计');
     data.category = data.category?.trim() ?? '';
-    const parsed = await this.prepare(
-      data.formDefinitionId,
-      data.designer,
-      tx.manager,
-    );
+    const parsed = await this.prepare(data, data.designer, tx.manager);
     data.code =
       saving.expected === 0
         ? (await this.codes.nextInTx(tx.manager, 'workflow_definition_code'))
@@ -251,10 +310,15 @@ export class WorkflowDefinitionService
       },
     );
   }
-  async inspect(formDefinitionId: string, designer: unknown) {
+  async inspect(
+    binding: Pick<
+      WorkflowDefinitionInput,
+      'businessType' | 'formDefinitionId' | 'designer'
+    >,
+  ) {
     // 只读校验使用普通事务承载跨模块锁定读，不建定义/幂等记录或分配编码。
     return this.crud.dataSource.transaction(async (manager) => {
-      const parsed = await this.prepare(formDefinitionId, designer, manager);
+      const parsed = await this.prepare(binding, binding.designer, manager);
       return {
         designer: parsed.designer,
         nodeCount: parsed.nodeCount,
@@ -289,11 +353,7 @@ export class WorkflowDefinitionService
         .getOne();
       if (newer)
         throw crudErrors.badRequest('已有更新的发布版本，不能发布旧草稿');
-      const parsed = await this.prepare(
-        row.formDefinitionId,
-        row.designer,
-        tx.manager,
-      );
+      const parsed = await this.prepare(row, row.designer, tx.manager);
       const compiled = compileWorkflow(
         parsed.designer,
         `wf_${row.code}_v${row.revision}`,

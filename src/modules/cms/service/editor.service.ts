@@ -312,8 +312,13 @@ export class CmsEditor {
       checkVersion(row, b.version);
       if (b.workflowId && b.workflowId !== row?.workflowId) {
         const flow = await this.workflows.publishedVersion(b.workflowId, m);
-        const form = await this.forms.forSubmission(flow.formDefinitionId, m);
+        if (!flow.formDefinitionId && flow.businessType !== 'cms/content')
+          throw bad('流程审批对象与内容不匹配');
+        const form = flow.formDefinitionId
+          ? await this.forms.forSubmission(flow.formDefinitionId, m)
+          : undefined;
         if (
+          form &&
           !form.fields.some(
             (f) =>
               (f.field === 'title' || f.reference === 'cms/content') &&

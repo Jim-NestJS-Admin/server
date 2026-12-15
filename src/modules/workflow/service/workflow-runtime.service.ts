@@ -209,6 +209,8 @@ export class WorkflowRuntimeService {
         body.definitionId,
         manager,
       );
+      if (definition.businessType)
+        throw crudErrors.badRequest('请从业务单据发起审批');
       const repo = this.repos.for(WorkflowApplicationDraft);
       const data = {
         definitionId: definition.id,
@@ -269,22 +271,31 @@ export class WorkflowRuntimeService {
       body.definitionId,
       manager,
     );
-    const submission = body.submissionId
-      ? await this.submissions.forWorkflow(body.submissionId, userId, manager)
-      : {
-          id: (
-            await this.submissions.createForWorkflow(
-              definition.formDefinitionId,
-              values ?? {},
-              manager,
-            )
-          ).id,
-          definitionId: definition.formDefinitionId,
-        };
-    if (submission.definitionId !== definition.formDefinitionId)
+    if (
+      definition.businessType &&
+      (business?.type !== definition.businessType || body.submissionId)
+    )
+      throw crudErrors.badRequest('请从对应业务单据发起审批');
+    if (!definition.formDefinitionId && !definition.businessType)
+      throw crudErrors.badRequest('审批对象无效');
+    const submission = !definition.formDefinitionId
+      ? null
+      : body.submissionId
+        ? await this.submissions.forWorkflow(body.submissionId, userId, manager)
+        : {
+            id: (
+              await this.submissions.createForWorkflow(
+                definition.formDefinitionId,
+                values ?? {},
+                manager,
+              )
+            ).id,
+            definitionId: definition.formDefinitionId,
+          };
+    if (submission && submission.definitionId !== definition.formDefinitionId)
       throw crudErrors.badRequest('提交记录与流程绑定的表单版本不一致');
     const businessType = business?.type ?? 'form/submission';
-    const businessId = business?.id ?? submission.id;
+    const businessId = business?.id ?? submission?.id;
     if (
       !/^[a-z][a-z0-9/-]{1,63}$/.test(businessType) ||
       !businessId ||
@@ -296,7 +307,7 @@ export class WorkflowRuntimeService {
       .query('i', manager)
       .andWhere(
         '(i.originSubmissionId = :id OR (i.businessType = :businessType AND i.businessId = :businessId))',
-        { id: submission.id, businessType, businessId },
+        { id: submission?.id ?? null, businessType, businessId },
       )
       .setLock('pessimistic_read')
       .getOne();
@@ -304,8 +315,8 @@ export class WorkflowRuntimeService {
       throw this.conflict('该提交或业务版本已经发起审批，请查看原申请');
     const snapshot: Partial<WorkflowInstance> = {
       definitionId: definition.id,
-      originSubmissionId: submission.id,
-      submissionId: submission.id,
+      originSubmissionId: submission?.id ?? null,
+      submissionId: submission?.id ?? null,
       formDefinitionId: definition.formDefinitionId,
       code: definition.code,
       name: definition.name,
@@ -330,6 +341,8 @@ export class WorkflowRuntimeService {
     };
     const instance = Object.assign(new WorkflowInstance(), snapshot);
     const advanced = await this.advance(instance, manager);
+    if (!submission && advanced.ended)
+      throw crudErrors.badRequest('业务单据不能跳过审批');
     instance.engineState = advanced.state;
     instance.status = advanced.ended ? 'approved' : 'running';
     instance.endedAt = advanced.ended ? new Date() : null;
@@ -395,6 +408,12 @@ export class WorkflowRuntimeService {
         throw crudErrors.badRequest('送审稿只读，请退回内容工作台修改');
       if (action !== 'approve' && Object.keys(body.values ?? {}).length)
         throw crudErrors.badRequest('只有同意办理时才能保存节点可编辑字段');
+      if (!instance.submissionId && action !== 'approve')
+        await this.definitions.sources.values(
+          instance.businessType,
+          instance.businessId,
+          manager,
+        );
       if (action === 'transfer') {
         await this.reassign(
           instance,
@@ -430,7 +449,7 @@ export class WorkflowRuntimeService {
         if (Object.keys(body.values ?? {}).length)
           instance.formChanges = await this.document(instance, async () =>
             this.submissions.workflowPatch(
-              instance.submissionId,
+              this.formSubmission(instance),
               body.values!,
               await this.access(instance, task, true, manager),
               manager,
@@ -520,7 +539,7 @@ export class WorkflowRuntimeService {
       if (body.values)
         instance.formChanges = await this.document(instance, async () =>
           this.submissions.workflowPatch(
-            instance.submissionId,
+            this.formSubmission(instance),
             body.values!,
             await this.access(instance, null, true, manager),
             manager,
@@ -676,21 +695,25 @@ export class WorkflowRuntimeService {
                   instance.status === 'running',
                 ),
       };
-      const form = await this.document(instance, async () => {
-        if (previewValues)
-          access.changes = await this.submissions.workflowPatch(
-            instance.submissionId,
-            previewValues,
-            access,
-            manager,
-            false,
-          );
-        return this.submissions.workflowView(
-          instance.submissionId,
-          access,
-          manager,
-        );
-      });
+      if (!instance.submissionId && previewValues)
+        throw crudErrors.badRequest('业务单据只读');
+      const form = !instance.submissionId
+        ? undefined
+        : await this.document(instance, async () => {
+            if (previewValues)
+              access.changes = await this.submissions.workflowPatch(
+                this.formSubmission(instance),
+                previewValues,
+                access,
+                manager,
+                false,
+              );
+            return this.submissions.workflowView(
+              this.formSubmission(instance),
+              access,
+              manager,
+            );
+          });
       await this.audit.configuration(
         manager,
         'workflow.document.view',
@@ -746,7 +769,13 @@ export class WorkflowRuntimeService {
       });
       return {
         instance: visible,
-        form,
+        ...(form
+          ? { form }
+          : {
+              businessVersionId: this.definitions.sources.version(
+                instance.businessId,
+              ),
+            }),
         progress,
       };
     });
@@ -982,9 +1011,20 @@ export class WorkflowRuntimeService {
     fresh = false,
   ) {
     const actors = await this.planner.plan(instance, manager);
-    const data = await this.document(instance, () =>
-      this.submissions.workflowSnapshot(instance.submissionId, manager),
-    );
+    const values = instance.submissionId
+      ? (
+          await this.document(instance, () =>
+            this.submissions.workflowSnapshot(
+              this.formSubmission(instance),
+              manager,
+            ),
+          )
+        ).row.values
+      : await this.definitions.sources.values(
+          instance.businessType,
+          instance.businessId,
+          manager,
+        );
     const completed = await this.repos
       .for(WorkflowTask)
       .query('t', manager)
@@ -1006,7 +1046,7 @@ export class WorkflowRuntimeService {
       digest: instance.digest,
       compilerVersion: instance.compilerVersion,
       actors,
-      values: { ...data.row.values, ...instance.formChanges },
+      values: { ...values, ...instance.formChanges },
       applicantOrgId: instance.applicantOrgId,
       applicantRoles: instance.applicantRoles,
       approvedBy,
@@ -1249,11 +1289,16 @@ export class WorkflowRuntimeService {
       editable,
     };
   }
+  private formSubmission(instance: WorkflowInstance) {
+    if (!instance.submissionId)
+      throw crudErrors.badRequest('业务单据不支持表单操作');
+    return instance.submissionId;
+  }
   private document<T>(instance: WorkflowInstance, fn: () => Promise<T>) {
     return withDocumentAccess(
       this.context.current(),
       'form:submission',
-      instance.submissionId,
+      this.formSubmission(instance),
       fn,
     );
   }

@@ -257,6 +257,8 @@ export class CmsDetail extends CmsEdition {
   @ApiProperty({ type: [CmsMediaItem] }) media!: CmsMediaItem[];
 }
 export class CmsReference extends CmsEdition {
+  @ApiProperty({ type: 'object', additionalProperties: { type: 'string' } })
+  extraLabels!: Record<string, string>;
   @ApiProperty() versionId!: string;
   @ApiProperty() siteId!: string;
   @ApiProperty() siteName!: string;

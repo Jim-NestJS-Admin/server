@@ -1985,6 +1985,193 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       version: returned.version,
     }).expect(200);
     expect((await edition()).reviewId).not.toBe(second.reviewId);
+
+    // 站点选择直绑流程时不需要审批表单，普通申请入口也不能伪造送审单。
+    const sources = (
+      await post('workflow/definition/sources', token, {}).expect(200)
+    ).body.data.list;
+    expect(sources).toContainEqual(
+      expect.objectContaining({
+        businessType: 'cms/content',
+        fields: expect.arrayContaining([
+          expect.objectContaining({ field: 'title' }),
+        ]),
+      }),
+    );
+    const node = {
+      id: 'review',
+      name: '核对原稿',
+      type: 'approve',
+      actor: { type: 'applicant' },
+      mode: 'all',
+      empty: 'stop',
+      skipRepeated: false,
+      rejectTo: 'applicant',
+    };
+    const route = {
+      id: 'language',
+      name: '按原稿语言分配',
+      type: 'condition',
+      branches: [
+        {
+          id: 'english',
+          name: '英文',
+          condition: {
+            source: 'field',
+            field: 'locale',
+            operator: 'eq',
+            value: 'en',
+          },
+          nodes: [node],
+        },
+        {
+          id: 'fallback',
+          name: '其他',
+          default: true,
+          nodes: [{ ...node, id: 'other', name: '其他语言复核' }],
+        },
+      ],
+    };
+    const data = {
+      name: '原稿直审',
+      category: '内容',
+      description: '',
+      businessType: 'cms/content',
+      designer: { schemaVersion: 1, nodes: [route] },
+    };
+    for (const patch of [
+      { formDefinitionId: form.id },
+      { businessType: 'other' },
+      {
+        designer: {
+          schemaVersion: 1,
+          nodes: [
+            {
+              ...route,
+              branches: [
+                route.branches[0],
+                { ...route.branches[1], nodes: [] },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        designer: {
+          schemaVersion: 1,
+          nodes: [{ ...node, actor: { type: 'self_select' } }],
+        },
+      },
+      {
+        designer: {
+          schemaVersion: 1,
+          nodes: [{ ...node, fieldPermissions: { title: 'editable' } }],
+        },
+      },
+    ]) {
+      await post('workflow/definition/add', token, {
+        data: { ...data, ...patch },
+      }).expect(400);
+    }
+    const direct = await create('workflow/definition', data);
+    const definitions = (
+      await post('workflow/definition/page', token, {
+        keyword: '原稿直审',
+      }).expect(200)
+    ).body.data.list;
+    expect(definitions).toContainEqual(
+      expect.objectContaining({
+        id: direct.id,
+        businessType: 'cms/content',
+        formDefinitionId: null,
+      }),
+    );
+    await post('workflow/definition/publish', token, {
+      id: direct.id,
+      version: direct.version,
+    }).expect(200);
+    expect(
+      (
+        await post('workflow/definition/available', token, {
+          id: direct.id,
+        }).expect(200)
+      ).body.data.total,
+    ).toBe(0);
+    for (const path of ['draft-save', 'start-application']) {
+      await post('workflow/instance/' + path, token, {
+        definitionId: direct.id,
+        values: {},
+      }).expect(400);
+    }
+    const site = await create('cms/site', {
+      code: 'direct',
+      name: '直接审批',
+      domains: ['direct.example.com'],
+      locales: ['en'],
+      defaultLocale: 'en',
+      timezone: 'Asia/Shanghai',
+    });
+    await post('cms/content/configure', token, {
+      siteId: site.id,
+      workflowId: direct.id,
+      version: 0,
+      webhook: '',
+    }).expect(200);
+    const item = (
+      await post('cms/content/save', token, {
+        ...draft,
+        siteId: site.id,
+        channelId: undefined,
+        extra: { title: 'abc' },
+      }).expect(200)
+    ).body.data;
+    await post('cms/content/action', token, {
+      ...publish,
+      siteId: site.id,
+      contentId: item.id,
+      version: 1,
+    }).expect(200);
+    const directEdition = async () =>
+      (await post('cms/content/page', token, { siteId: site.id }).expect(200))
+        .body.data.list[0].editions[0];
+    const pendingEdition = await directEdition();
+    expect(pendingEdition).toMatchObject({ online: false, status: 'review' });
+    const doc = (
+      await post('workflow/instance/document', token, {
+        id: pendingEdition.reviewId,
+      }).expect(200)
+    ).body.data;
+    expect(doc.form).toBeUndefined();
+    expect(
+      (
+        await post('cms/content/reference', token, {
+          versionId: doc.businessVersionId,
+        }).expect(200)
+      ).body.data.extraLabels,
+    ).toEqual({ title: '标题' });
+    expect(doc.businessVersionId).toBe(pendingEdition.draftId);
+    expect(doc.instance.submissionId).toBeNull();
+    await post('cms/content/reference', tokens[1], {
+      versionId: doc.businessVersionId,
+    }).expect(404);
+    const task = (
+      await post('workflow/task/page', token, {
+        eq: { instanceId: pendingEdition.reviewId, status: 'pending' },
+      }).expect(200)
+    ).body.data.list[0];
+    expect(task.name).toBe('核对原稿');
+    const approve = { id: task.id, version: task.version, comment: '同意' };
+    await post('workflow/task/approve', token, {
+      ...approve,
+      values: { title: '替换原稿' },
+    }).expect(400);
+    await post('workflow/task/approve', token, approve).expect(200);
+    await tick();
+    await tick();
+    expect(await directEdition()).toMatchObject({
+      online: true,
+      status: 'published',
+    });
   });
 
   it('AI配置不回传密钥，模板版本不可变，非法变量拒绝', async () => {

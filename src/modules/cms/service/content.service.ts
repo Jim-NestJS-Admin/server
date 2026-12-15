@@ -1,4 +1,5 @@
 import { Injectable, ForbiddenException } from '@nestjs/common';
+import { BusinessSources } from '../../workflow/service/business-sources.js';
 import { FormReferences } from '../../form/service/form-references.js';
 import { PermissionService } from '../../../core/permission/permission.service.js';
 import type { EntityManager } from 'typeorm';
@@ -37,8 +38,36 @@ export class CmsContentService {
     private readonly forms: FormDefinitionService,
     private readonly permissions: PermissionService,
     private readonly references: FormReferences,
+    private readonly sources: BusinessSources,
   ) {}
   onModuleInit() {
+    this.sources.register({
+      businessType: 'cms/content',
+      permission: 'cms:content:info',
+      fields: Object.entries({
+        title: '标题',
+        locale: '语言',
+        summary: '摘要',
+        translateStatus: '翻译状态',
+      }).map(([field, title]) => ({
+        field,
+        title,
+        type: 'string',
+        component: 'input',
+        visible: true,
+        queryable: true,
+        multiple: false,
+        required: false,
+        multilingual: false,
+        options: [],
+        validation: {},
+      })),
+      read: async (id, m) => {
+        const row = await this.readReference(id, m);
+        if (!row.current) throw bad('送审稿已变更');
+        return row;
+      },
+    });
     this.references.register('cms/content', async (ids, m) => {
       if (
         !(await this.permissions.permissions()).codes.includes(
@@ -100,39 +129,45 @@ export class CmsContentService {
   }
 
   async reference(versionId: string) {
-    return this.editor.db.transaction(async (m) => {
-      const version = await this.repos
-        .for(CmsContentVersion)
-        .query('v', m)
-        .andWhere('v.id=:versionId', { versionId })
-        .getOne();
-      if (!version) throw crudErrors.notFound();
-      const entry = await this.repos
-        .for(CmsContent)
-        .query('c', m)
-        .andWhere('c.id=:id', { id: version.contentId })
-        .getOne();
-      if (!entry) throw crudErrors.notFound();
-      const site = await this.editor.site(entry.siteId, m);
-      const model = await this.editor.type(entry.typeId, m);
-      if (model.formId) await this.editor.form(model.formId, m, false);
-      const row = await this.editions(entry.id, m)
-        .andWhere('i.locale=:locale', { locale: version.locale })
-        .getOne();
-      if (!row) throw crudErrors.notFound();
-      return {
-        ...version.snapshot,
-        versionId,
-        siteId: site.id,
-        siteName: site.name,
-        contentId: entry.id,
-        slug: entry.slug,
-        locale: version.locale,
-        createdAt: version.createdAt.toISOString(),
-        current: row.draftId === versionId,
-        media: await this.editor.media(site.id, version.snapshot.mediaIds, m),
-      };
-    });
+    return this.editor.db.transaction((m) => this.readReference(versionId, m));
+  }
+  private async readReference(versionId: string, m: EntityManager) {
+    const version = await this.repos
+      .for(CmsContentVersion)
+      .query('v', m)
+      .andWhere('v.id=:versionId', { versionId })
+      .getOne();
+    if (!version) throw crudErrors.notFound();
+    const entry = await this.repos
+      .for(CmsContent)
+      .query('c', m)
+      .andWhere('c.id=:id', { id: version.contentId })
+      .getOne();
+    if (!entry) throw crudErrors.notFound();
+    const site = await this.editor.site(entry.siteId, m);
+    const model = await this.editor.type(entry.typeId, m);
+    const fields = model.formId
+      ? (await this.editor.form(model.formId, m, false)).fields
+      : [];
+    const row = await this.editions(entry.id, m)
+      .andWhere('i.locale=:locale', { locale: version.locale })
+      .getOne();
+    if (!row) throw crudErrors.notFound();
+    return {
+      ...version.snapshot,
+      extraLabels: Object.fromEntries(
+        fields.map((field) => [field.field, field.title]),
+      ),
+      versionId,
+      siteId: site.id,
+      siteName: site.name,
+      contentId: entry.id,
+      slug: entry.slug,
+      locale: version.locale,
+      createdAt: version.createdAt.toISOString(),
+      current: row.draftId === versionId,
+      media: await this.editor.media(site.id, version.snapshot.mediaIds, m),
+    };
   }
   private get repos() {
     return this.editor.repos;
@@ -616,10 +651,11 @@ export class CmsContentService {
             config.workflowId,
             m,
           );
-          const form = await this.forms.forSubmission(
-            workflow.formDefinitionId,
-            m,
-          );
+          const form = workflow.formDefinitionId
+            ? await this.forms.forSubmission(workflow.formDefinitionId, m)
+            : undefined;
+          if (!form && workflow.businessType !== 'cms/content')
+            throw bad('流程审批对象与内容不匹配');
           const values: Record<string, unknown> = {
             title: row.title,
             slug: entry.slug,
@@ -628,6 +664,7 @@ export class CmsContentService {
             body: row.body,
           };
           if (
+            form &&
             !form.fields.some(
               (f) =>
                 (f.field === 'title' || f.reference === 'cms/content') &&
@@ -635,7 +672,7 @@ export class CmsContentService {
             )
           )
             throw bad('审核流程需要可见的标题或关联内容字段');
-          for (const field of form.fields)
+          for (const field of form?.fields ?? [])
             if (field.reference === 'cms/content' && field.visible)
               values[field.field] = row.draftId;
           const reviewId = await this.workflows.startContentReview(
@@ -643,7 +680,7 @@ export class CmsContentService {
             // 固定送审稿和本次提交版本。退回重送可以产生新实例，旧实例仍引用原稿。
             `${row.draftId}:${row.version}`,
             Object.fromEntries(
-              form.fields
+              (form?.fields ?? [])
                 .filter((f) => Object.hasOwn(values, f.field))
                 .map((f) => [f.field, values[f.field]]),
             ),
