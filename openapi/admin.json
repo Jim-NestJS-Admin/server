@@ -2576,6 +2576,87 @@
         ],
         "type": "object"
       },
+      "CmsReference": {
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "contentId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "extra": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/CmsMediaItem"
+            },
+            "type": "array"
+          },
+          "mediaIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "seo": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "siteName": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "translateStatus": {
+            "type": "string"
+          },
+          "versionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "summary",
+          "body",
+          "seo",
+          "extra",
+          "mediaIds",
+          "translateStatus",
+          "versionId",
+          "siteId",
+          "siteName",
+          "contentId",
+          "slug",
+          "locale",
+          "current",
+          "createdAt",
+          "media"
+        ],
+        "type": "object"
+      },
       "CmsResult": {
         "properties": {
           "id": {
@@ -2995,6 +3076,9 @@
       },
       "CmsTranslation": {
         "properties": {
+          "draftId": {
+            "type": "string"
+          },
           "locale": {
             "type": "string"
           },
@@ -3100,6 +3184,17 @@
           "code",
           "name",
           "enabled"
+        ],
+        "type": "object"
+      },
+      "CmsVersionQuery": {
+        "properties": {
+          "versionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "versionId"
         ],
         "type": "object"
       },
@@ -5175,6 +5270,13 @@
           },
           "queryable": {
             "type": "boolean"
+          },
+          "reference": {
+            "description": "关联的业务资源",
+            "enum": [
+              "cms/content"
+            ],
+            "type": "string"
           },
           "required": {
             "type": "boolean"
@@ -23264,6 +23366,62 @@
         ],
         "x-permission": {
           "code": "cms:content:page",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/cms/content/reference": {
+      "post": {
+        "operationId": "cmsContentReference",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CmsVersionQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CmsReference"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "查看关联的内容版本",
+        "tags": [
+          "CmsContent"
+        ],
+        "x-permission": {
+          "code": "cms:content:info",
           "risk": "normal"
         }
       }

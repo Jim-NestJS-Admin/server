@@ -343,7 +343,7 @@ export function parseFormDesigner(input: unknown): {
         rule.meta === undefined ? {} : object(rule.meta, `${p}.meta`);
       keys(
         meta,
-        ['multilingual', 'queryable', 'generated', 'codeCharset'],
+        ['multilingual', 'queryable', 'generated', 'codeCharset', 'reference'],
         `${p}.meta`,
       );
       const multilingual = bool(
@@ -386,7 +386,24 @@ export function parseFormDesigner(input: unknown): {
         if (fields.filter((f) => f.generated).length >= 20)
           fail(p, '一个表单最多20个自动编号字段');
       }
+      if (
+        meta.reference !== undefined &&
+        (meta.reference !== 'cms/content' ||
+          type !== 'input' ||
+          generated ||
+          multilingual ||
+          validation.format ||
+          (props.type && props.type !== 'text') ||
+          (rule.value != null && rule.value !== ''))
+      )
+        fail(
+          `${p}.meta.reference`,
+          '关联数据只支持已登记资源，不能指定默认值、自动编号或格式',
+        );
       fields.push({
+        ...(meta.reference === 'cms/content'
+          ? { reference: 'cms/content' as const }
+          : {}),
         ...(generated
           ? {
               generated: true,

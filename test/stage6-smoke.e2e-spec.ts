@@ -1780,11 +1780,26 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         ],
       },
     });
+    const reviewForm = await create('form/definition', {
+      name: '关联送审版本',
+      designer: {
+        schemaVersion: 1,
+        rule: [
+          {
+            type: 'input',
+            field: 'source',
+            title: '原稿',
+            $required: true,
+            meta: { reference: 'cms/content' },
+          },
+        ],
+      },
+    });
     const flow = await create('workflow/definition', {
       name: '内容审核',
       category: '内容',
       description: '',
-      formDefinitionId: form.id,
+      formDefinitionId: reviewForm.id,
       designer: {
         schemaVersion: 1,
         nodes: [
@@ -1797,7 +1812,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
             empty: 'stop',
             skipRepeated: false,
             rejectTo: 'applicant',
-            fieldPermissions: { title: 'readonly' },
+            fieldPermissions: { source: 'readonly' },
           },
         ],
       },
@@ -1874,6 +1889,40 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     await tick();
     const e = await edition();
     expect(e).toMatchObject({ online: false, status: 'review' });
+    const ref = { versionId: e.draftId };
+    expect(
+      (await post('cms/content/reference', token, ref).expect(200)).body.data,
+    ).toMatchObject({
+      siteId,
+      contentId,
+      locale: 'en',
+      title: 'Welcome',
+      current: true,
+      extra: { title: 'abc' },
+    });
+    await post('cms/content/reference', tokens[1], ref).expect(404);
+    const publish = { siteId, contentId, locale: 'en', action: 'publish' };
+    await post('cms/content/action', token, {
+      ...publish,
+      version: e.version,
+    }).expect(400);
+    const view = (
+      await post('workflow/instance/document', token, {
+        id: e.reviewId,
+      }).expect(200)
+    ).body.data;
+    expect(view.instance).toMatchObject({
+      businessType: 'cms/content',
+      businessId: e.draftId + ':1',
+    });
+    expect(view.form.values.source).toBe(e.draftId);
+    const submit = (source: string) =>
+      post('form/submission/add', token, {
+        data: { definitionId: reviewForm.id, values: { source } },
+      });
+    await submit('unknown').expect(400);
+    await submit('999999999').expect(400);
+    await submit(e.draftId).expect(200);
     const pending = (
       await post('workflow/task/page', peerToken, {
         eq: { instanceId: e.reviewId, status: 'pending' },
@@ -1882,10 +1931,60 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     await post('workflow/task/approve', peerToken, {
       id: pending.id,
       version: pending.version,
+      values: { source: '1' },
+    }).expect(400);
+    await post('workflow/task/approve', peerToken, {
+      id: pending.id,
+      version: pending.version,
       comment: '同意',
     }).expect(200);
     await tick();
-    expect(await edition()).toMatchObject({ online: true });
+    await tick();
+    const live = await edition();
+    expect(live).toMatchObject({ online: true, status: 'published' });
+    await post('cms/content/save', token, {
+      ...draft,
+      contentId,
+      version: live.version,
+      title: 'Revision two',
+      extra: { title: 'def' },
+    }).expect(200);
+    await submit(e.draftId).expect(400);
+    expect(
+      (await post('cms/content/reference', token, ref).expect(200)).body.data,
+    ).toMatchObject({ title: 'Welcome', current: false });
+    await post('cms/content/action', token, {
+      ...publish,
+      version: (await edition()).version,
+    }).expect(200);
+    const second = await edition();
+    const next = (
+      await post('workflow/task/page', peerToken, {
+        eq: { instanceId: second.reviewId, status: 'pending' },
+      }).expect(200)
+    ).body.data.list[0];
+    await post('workflow/task/reject', peerToken, {
+      id: next.id,
+      version: next.version,
+      comment: '请修改',
+    }).expect(200);
+    await tick();
+    const returned = await edition();
+    expect(returned).toMatchObject({ status: 'returned', online: true });
+    const old = (
+      await post('workflow/instance/document', token, {
+        id: second.reviewId,
+      }).expect(200)
+    ).body.data.instance;
+    await post('workflow/instance/resubmit', token, {
+      id: old.id,
+      version: old.version,
+    }).expect(409);
+    await post('cms/content/action', token, {
+      ...publish,
+      version: returned.version,
+    }).expect(200);
+    expect((await edition()).reviewId).not.toBe(second.reviewId);
   });
 
   it('AI配置不回传密钥，模板版本不可变，非法变量拒绝', async () => {

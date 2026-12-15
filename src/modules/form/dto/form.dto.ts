@@ -42,6 +42,8 @@ export class FormValidationDto {
   @ApiPropertyOptional({ enum: ['email', 'url'] }) format?: 'email' | 'url';
 }
 export class FormFieldDto {
+  @ApiPropertyOptional({ enum: ['cms/content'], description: '关联的业务资源' })
+  reference?: 'cms/content';
   @ApiPropertyOptional({ description: '保存时由编码规则生成，不接受用户填写' })
   generated?: boolean;
   @ApiPropertyOptional({

@@ -1,4 +1,5 @@
 import { Injectable, ForbiddenException } from '@nestjs/common';
+import { FormReferences } from '../../form/service/form-references.js';
 import { PermissionService } from '../../../core/permission/permission.service.js';
 import type { EntityManager } from 'typeorm';
 import { crudErrors } from '../../../core/crud/index.js';
@@ -35,7 +36,104 @@ export class CmsContentService {
     private readonly definitions: WorkflowDefinitionService,
     private readonly forms: FormDefinitionService,
     private readonly permissions: PermissionService,
+    private readonly references: FormReferences,
   ) {}
+  onModuleInit() {
+    this.references.register('cms/content', async (ids, m) => {
+      if (
+        !(await this.permissions.permissions()).codes.includes(
+          'cms:content:info',
+        )
+      )
+        throw new ForbiddenException();
+      const versions = await this.repos
+        .for(CmsContentVersion)
+        .query('v', m)
+        .select(['v.id', 'v.contentId', 'v.locale'])
+        .andWhere('v.id IN (:...ids)', { ids })
+        .getMany();
+      if (versions.length !== ids.length) throw bad('关联内容不可用');
+      const contents = await this.repos
+        .for(CmsContent)
+        .query('c', m)
+        .andWhere('c.id IN (:...ids)', {
+          ids: versions.map((v) => v.contentId),
+        })
+        .getMany();
+      if (!contents.length) throw bad('关联内容不可用');
+      const types = await this.repos
+        .for(CmsContentType)
+        .query('t', m)
+        .andWhere('t.id IN (:...ids)', { ids: contents.map((c) => c.typeId) })
+        .andWhere('t.enabled = true')
+        .getMany();
+      for (const formId of new Set(types.map((t) => t.formId)))
+        if (formId) await this.editor.form(formId, m, false);
+      // 使用内容及语言索引锁定当前稿，不能用历史版本或已停用资源发起新申请。
+      const drafts = await this.repos
+        .for(CmsContentI18n)
+        .query('i', m)
+        .select(['i.id', 'i.siteId', 'i.contentId', 'i.locale', 'i.draftId'])
+        .andWhere('i.contentId IN (:...ids)', {
+          ids: versions.map((v) => v.contentId),
+        })
+        .andWhere('i.draftId IN (:...versions)', { versions: ids })
+        .orderBy('i.id', 'ASC')
+        .setLock('pessimistic_read')
+        .getMany();
+      for (const version of versions) {
+        const c = contents.find((entry) => entry.id === version.contentId);
+        if (
+          !c ||
+          !types.some((t) => t.id === c.typeId) ||
+          !drafts.some(
+            (d) =>
+              d.contentId === c.id &&
+              d.siteId === c.siteId &&
+              d.locale === version.locale &&
+              d.draftId === version.id,
+          )
+        )
+          throw bad('关联内容已变更或停用，请重新选择');
+      }
+    });
+  }
+
+  async reference(versionId: string) {
+    return this.editor.db.transaction(async (m) => {
+      const version = await this.repos
+        .for(CmsContentVersion)
+        .query('v', m)
+        .andWhere('v.id=:versionId', { versionId })
+        .getOne();
+      if (!version) throw crudErrors.notFound();
+      const entry = await this.repos
+        .for(CmsContent)
+        .query('c', m)
+        .andWhere('c.id=:id', { id: version.contentId })
+        .getOne();
+      if (!entry) throw crudErrors.notFound();
+      const site = await this.editor.site(entry.siteId, m);
+      const model = await this.editor.type(entry.typeId, m);
+      if (model.formId) await this.editor.form(model.formId, m, false);
+      const row = await this.editions(entry.id, m)
+        .andWhere('i.locale=:locale', { locale: version.locale })
+        .getOne();
+      if (!row) throw crudErrors.notFound();
+      return {
+        ...version.snapshot,
+        versionId,
+        siteId: site.id,
+        siteName: site.name,
+        contentId: entry.id,
+        slug: entry.slug,
+        locale: version.locale,
+        createdAt: version.createdAt.toISOString(),
+        current: row.draftId === versionId,
+        media: await this.editor.media(site.id, version.snapshot.mediaIds, m),
+      };
+    });
+  }
   private get repos() {
     return this.editor.repos;
   }
@@ -114,6 +212,7 @@ export class CmsContentService {
             'i.liveId',
             'i.publishAt',
             'i.reviewId',
+            'i.draftId',
           ])
           .andWhere('i.contentId IN (:...ids)', { ids: items.map((c) => c.id) })
           .getMany()
@@ -137,6 +236,7 @@ export class CmsContentService {
             online: !!r.liveId,
             publishAt: r.publishAt?.toISOString(),
             reviewId: r.reviewId ?? undefined,
+            draftId: r.draftId,
           })),
       })),
     };
@@ -527,11 +627,21 @@ export class CmsContentService {
             summary: row.summary,
             body: row.body,
           };
-          if (!form.fields.some((f) => f.field === 'title' && f.visible))
-            throw bad('审核流程需要含 title 字段的表单');
+          if (
+            !form.fields.some(
+              (f) =>
+                (f.field === 'title' || f.reference === 'cms/content') &&
+                f.visible,
+            )
+          )
+            throw bad('审核流程需要可见的标题或关联内容字段');
+          for (const field of form.fields)
+            if (field.reference === 'cms/content' && field.visible)
+              values[field.field] = row.draftId;
           const reviewId = await this.workflows.startContentReview(
             workflow.id,
-            crypto.randomUUID(),
+            // 固定送审稿和本次提交版本。退回重送可以产生新实例，旧实例仍引用原稿。
+            `${row.draftId}:${row.version}`,
             Object.fromEntries(
               form.fields
                 .filter((f) => Object.hasOwn(values, f.field))
@@ -563,7 +673,11 @@ export class CmsContentService {
       if (row.status === 'review') {
         const status =
           row.reviewId &&
-          (await this.workflows.contentReviewStatus(row.reviewId, m));
+          (await this.workflows.contentReviewStatus(
+            row.reviewId,
+            m,
+            row.draftId,
+          ));
         if (!status || status === 'running') return;
         if (status !== 'approved') {
           await repo.update([id], { status: 'returned', publishAt: null }, m);

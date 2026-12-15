@@ -109,16 +109,26 @@ export class WorkflowRuntimeService {
       .getMany();
     return new Set(rows.map((row) => row.id));
   }
-  async contentReviewStatus(id: string, manager: EntityManager) {
+  async contentReviewStatus(
+    id: string,
+    manager: EntityManager,
+    draftId: string,
+  ) {
     const instance = await this.repos
       .for(WorkflowInstance)
       .query('i', manager)
-      .select(['i.id', 'i.status'])
+      .select(['i.id', 'i.status', 'i.businessId'])
       .andWhere('i.id=:id AND i.businessType=:type', {
         id,
         type: 'cms/content',
       })
       .getOne();
+    // 历史 UUID 仍由原 reviewId 关联。新版必须匹配送审稿。
+    if (
+      instance?.businessId.includes(':') &&
+      instance.businessId.split(':')[0] !== draftId
+    )
+      return undefined;
     return instance?.status;
   }
   private ownedDrafts(manager: EntityManager) {
@@ -378,6 +388,11 @@ export class WorkflowRuntimeService {
       const ids = body.attachmentIds ?? [];
       if (!(await this.attachments.owned(ids, userId, manager)))
         throw crudErrors.badRequest('附件必须是本人已上传且仍有效的文件');
+      if (
+        instance.businessType === 'cms/content' &&
+        Object.keys(body.values ?? {}).length
+      )
+        throw crudErrors.badRequest('送审稿只读，请退回内容工作台修改');
       if (action !== 'approve' && Object.keys(body.values ?? {}).length)
         throw crudErrors.badRequest('只有同意办理时才能保存节点可编辑字段');
       if (action === 'transfer') {
@@ -492,6 +507,8 @@ export class WorkflowRuntimeService {
       const instance = await this.lockApplicant(body, manager);
       if (instance.status !== 'returned')
         throw this.conflict('只有退回申请人的申请可以重新提交');
+      if (instance.businessType === 'cms/content')
+        throw this.conflict('请从内容工作台重新送审');
       if (instance.round >= 1000)
         throw crudErrors.badRequest('申请修改次数已达到上限，请联系管理员');
       const identity = await this.directory.workflowIdentity(
@@ -647,14 +664,17 @@ export class WorkflowRuntimeService {
         cap,
         applicant,
         changes: instance.formChanges,
-        editable: applicant
-          ? instance.status === 'returned'
-          : Boolean(
-              selected &&
-              selected.status === 'pending' &&
-              selected.round === instance.round &&
-              instance.status === 'running',
-            ),
+        editable:
+          instance.businessType === 'cms/content'
+            ? false
+            : applicant
+              ? instance.status === 'returned'
+              : Boolean(
+                  selected &&
+                  selected.status === 'pending' &&
+                  selected.round === instance.round &&
+                  instance.status === 'running',
+                ),
       };
       const form = await this.document(instance, async () => {
         if (previewValues)

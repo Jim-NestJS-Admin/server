@@ -15,6 +15,8 @@ import {
   CmsResult,
   CmsSchema,
   CmsEditionQuery,
+  CmsReference,
+  CmsVersionQuery,
   CmsDetail,
   CmsDraftSave,
   CmsAction,
@@ -69,6 +71,19 @@ export class CmsContentController {
   @ApiResult(CmsLibrary)
   library(@Body() body: CmsContentQuery) {
     return this.editor.library(body);
+  }
+
+  @Post('reference')
+  @HttpCode(200)
+  @Perms('cms:content:info')
+  @ApiOperation({
+    operationId: 'cmsContentReference',
+    summary: '查看关联的内容版本',
+  })
+  @ApiBody({ type: CmsVersionQuery })
+  @ApiResult(CmsReference)
+  reference(@Body() body: CmsVersionQuery) {
+    return this.content.reference(body.versionId);
   }
 
   @Post('schema')
