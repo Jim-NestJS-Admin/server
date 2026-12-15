@@ -9,6 +9,7 @@ import {
   InspectWorkflowBody,
   PublishWorkflowBody,
   WorkflowInspection,
+  WorkflowSources,
 } from '../../dto/workflow.dto.js';
 import { WorkflowDefinition } from '../../entity/workflow-definition.entity.js';
 import { WorkflowDefinitionService } from '../../service/workflow-definition.service.js';
@@ -32,6 +33,17 @@ import {
 export class WorkflowDefinitionController extends BaseController<WorkflowDefinition> {
   constructor(private readonly definitions: WorkflowDefinitionService) {
     super();
+  }
+  @Post('sources')
+  @HttpCode(200)
+  @Perms('workflow:definition:info')
+  @ApiOperation({
+    operationId: 'workflowDefinitionSources',
+    summary: '列出有读取权限的审批单据和条件字段',
+  })
+  @ApiResult(WorkflowSources)
+  sources() {
+    return this.definitions.sources.catalog();
   }
   @Post('available')
   @HttpCode(200)
@@ -89,7 +101,7 @@ export class WorkflowDefinitionController extends BaseController<WorkflowDefinit
   @ApiResult(WorkflowInspection)
   @ApiErrors(400, 403, 404)
   inspect(@Body() body: InspectWorkflowBody) {
-    return this.definitions.inspect(body.formDefinitionId, body.designer);
+    return this.definitions.inspect(body);
   }
 
   @Post('publish')

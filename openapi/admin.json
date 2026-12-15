@@ -2576,6 +2576,94 @@
         ],
         "type": "object"
       },
+      "CmsReference": {
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "contentId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "extra": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "extraLabels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/CmsMediaItem"
+            },
+            "type": "array"
+          },
+          "mediaIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "seo": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "siteName": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "translateStatus": {
+            "type": "string"
+          },
+          "versionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "summary",
+          "body",
+          "seo",
+          "extra",
+          "mediaIds",
+          "translateStatus",
+          "extraLabels",
+          "versionId",
+          "siteId",
+          "siteName",
+          "contentId",
+          "slug",
+          "locale",
+          "current",
+          "createdAt",
+          "media"
+        ],
+        "type": "object"
+      },
       "CmsResult": {
         "properties": {
           "id": {
@@ -2995,6 +3083,9 @@
       },
       "CmsTranslation": {
         "properties": {
+          "draftId": {
+            "type": "string"
+          },
           "locale": {
             "type": "string"
           },
@@ -3100,6 +3191,17 @@
           "code",
           "name",
           "enabled"
+        ],
+        "type": "object"
+      },
+      "CmsVersionQuery": {
+        "properties": {
+          "versionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "versionId"
         ],
         "type": "object"
       },
@@ -5176,6 +5278,13 @@
           "queryable": {
             "type": "boolean"
           },
+          "reference": {
+            "description": "关联的业务资源",
+            "enum": [
+              "cms/content"
+            ],
+            "type": "string"
+          },
           "required": {
             "type": "boolean"
           },
@@ -5884,6 +5993,12 @@
       },
       "InspectWorkflowBody": {
         "properties": {
+          "businessType": {
+            "enum": [
+              "cms/content"
+            ],
+            "type": "string"
+          },
           "designer": {
             "$ref": "#/components/schemas/WorkflowDesignerDto"
           },
@@ -5892,7 +6007,6 @@
           }
         },
         "required": [
-          "formDefinitionId",
           "designer"
         ],
         "type": "object"
@@ -18976,6 +19090,14 @@
             "description": "BPMN",
             "type": "string"
           },
+          "businessType": {
+            "description": "业务单据",
+            "enum": [
+              "cms/content"
+            ],
+            "nullable": true,
+            "type": "string"
+          },
           "category": {
             "description": "事项分组",
             "type": "string"
@@ -19015,7 +19137,8 @@
             "type": "string"
           },
           "formDefinitionId": {
-            "description": "固定表单版本",
+            "description": "审批对象",
+            "nullable": true,
             "type": "string"
           },
           "id": {
@@ -19094,6 +19217,12 @@
       },
       "WorkflowDefinitionInput": {
         "properties": {
+          "businessType": {
+            "enum": [
+              "cms/content"
+            ],
+            "type": "string"
+          },
           "category": {
             "default": "",
             "type": "string"
@@ -19114,7 +19243,6 @@
         },
         "required": [
           "name",
-          "formDefinitionId",
           "designer"
         ],
         "type": "object"
@@ -19170,7 +19298,8 @@
             "type": "string"
           },
           "formDefinitionId": {
-            "description": "固定表单版本",
+            "description": "审批对象",
+            "nullable": true,
             "type": "string"
           },
           "revision": {
@@ -19265,6 +19394,14 @@
             "description": "BPMN",
             "type": "string"
           },
+          "businessType": {
+            "description": "业务单据",
+            "enum": [
+              "cms/content"
+            ],
+            "nullable": true,
+            "type": "string"
+          },
           "category": {
             "description": "事项分组",
             "type": "string"
@@ -19304,7 +19441,8 @@
             "type": "string"
           },
           "formDefinitionId": {
-            "description": "固定表单版本",
+            "description": "审批对象",
+            "nullable": true,
             "type": "string"
           },
           "id": {
@@ -19524,6 +19662,9 @@
       },
       "WorkflowDocumentResult": {
         "properties": {
+          "businessVersionId": {
+            "type": "string"
+          },
           "form": {
             "$ref": "#/components/schemas/WorkflowFormView"
           },
@@ -19539,7 +19680,6 @@
         },
         "required": [
           "instance",
-          "form",
           "progress"
         ],
         "type": "object"
@@ -19677,6 +19817,7 @@
           },
           "formDefinitionId": {
             "description": "固定表单版本",
+            "nullable": true,
             "type": "string"
           },
           "id": {
@@ -19695,7 +19836,7 @@
           },
           "originSubmissionId": {
             "description": "原始提交",
-            "type": "string"
+            "type": "object"
           },
           "revision": {
             "description": "流程版本",
@@ -19717,6 +19858,7 @@
           },
           "submissionId": {
             "description": "表单提交记录",
+            "nullable": true,
             "type": "string"
           },
           "updatedAt": {
@@ -19854,6 +19996,7 @@
           },
           "submissionId": {
             "description": "表单提交记录",
+            "nullable": true,
             "type": "string"
           }
         },
@@ -19968,6 +20111,7 @@
           },
           "formDefinitionId": {
             "description": "固定表单版本",
+            "nullable": true,
             "type": "string"
           },
           "id": {
@@ -19986,7 +20130,7 @@
           },
           "originSubmissionId": {
             "description": "原始提交",
-            "type": "string"
+            "type": "object"
           },
           "revision": {
             "description": "流程版本",
@@ -20008,6 +20152,7 @@
           },
           "submissionId": {
             "description": "表单提交记录",
+            "nullable": true,
             "type": "string"
           },
           "updatedAt": {
@@ -20462,7 +20607,7 @@
           "submissionId": {
             "description": "表单提交记录",
             "nullable": true,
-            "type": "object"
+            "type": "string"
           },
           "targetUserId": {
             "description": "转交接收人",
@@ -20512,6 +20657,41 @@
         "required": [
           "id",
           "name"
+        ],
+        "type": "object"
+      },
+      "WorkflowSource": {
+        "properties": {
+          "businessType": {
+            "enum": [
+              "cms/content"
+            ],
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FormFieldDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "businessType",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "WorkflowSources": {
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowSource"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "list"
         ],
         "type": "object"
       },
@@ -23264,6 +23444,62 @@
         ],
         "x-permission": {
           "code": "cms:content:page",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/cms/content/reference": {
+      "post": {
+        "operationId": "cmsContentReference",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CmsVersionQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CmsReference"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "查看关联的内容版本",
+        "tags": [
+          "CmsContent"
+        ],
+        "x-permission": {
+          "code": "cms:content:info",
           "risk": "normal"
         }
       }
@@ -43348,6 +43584,52 @@
         ],
         "x-permission": {
           "code": "workflow:definition:page",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/workflow/definition/sources": {
+      "post": {
+        "operationId": "workflowDefinitionSources",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/WorkflowSources"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "列出有读取权限的审批单据和条件字段",
+        "tags": [
+          "workflow/definition 流程定义"
+        ],
+        "x-permission": {
+          "code": "workflow:definition:info",
           "risk": "normal"
         }
       }

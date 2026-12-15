@@ -2,6 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Column, Entity, Index } from 'typeorm';
 import {
   IsIn,
+  IsOptional,
   IsInt,
   IsObject,
   IsString,
@@ -45,10 +46,18 @@ export class WorkflowDefinition extends BaseEntity {
   @IsInt({ message: '流程版本必须是整数' })
   @Min(1, { message: '流程版本至少为1' })
   revision!: number;
-  @CrudField({ label: '固定表单版本', edit: 'add' })
+  @ApiProperty({ type: String, enum: ['cms/content'], nullable: true })
+  @CrudField({ label: '业务单据', edit: 'add', list: false, nullable: true })
+  @IsOptional()
+  @IsIn(['cms/content'])
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  businessType!: 'cms/content' | null;
+  @ApiProperty({ type: String, nullable: true })
+  @CrudField({ label: '审批对象', edit: 'add', nullable: true })
+  @IsOptional()
   @Matches(/^[1-9]\d{0,19}$/)
-  @Column({ type: 'bigint', unsigned: true })
-  formDefinitionId!: string;
+  @Column({ type: 'bigint', unsigned: true, nullable: true })
+  formDefinitionId!: string | null;
   @ApiProperty({ type: WorkflowDesignerDto })
   @CrudField({ label: '流程设计', edit: 'add', list: false })
   @IsObject()

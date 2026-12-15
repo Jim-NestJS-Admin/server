@@ -227,7 +227,8 @@ export class WorkflowProgressNode {
 }
 export class WorkflowDocumentResult {
   @ApiProperty({ type: WorkflowInstance }) instance!: WorkflowInstance;
-  @ApiProperty({ type: WorkflowFormView }) form!: WorkflowFormView;
+  @ApiPropertyOptional({ type: WorkflowFormView }) form?: WorkflowFormView;
+  @ApiPropertyOptional() businessVersionId?: string;
   @ApiProperty({ type: [WorkflowProgressNode] })
   progress!: WorkflowProgressNode[];
 }

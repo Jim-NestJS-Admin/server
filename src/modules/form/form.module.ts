@@ -1,3 +1,4 @@
+import { FormReferences } from './service/form-references.js';
 import { FormSubmission } from './entity/form-submission.entity.js';
 import { FormSubmissionService } from './service/form-submission.service.js';
 import { FormSubmissionController } from './controller/admin/form-submission.controller.js';
@@ -13,8 +14,8 @@ import { SystemModule } from '../system/system.module.js';
     SystemModule,
     TypeOrmModule.forFeature([FormDefinition, FormSubmission]),
   ],
-  providers: [FormDefinitionService, FormSubmissionService],
+  providers: [FormReferences, FormDefinitionService, FormSubmissionService],
   controllers: [FormDefinitionController, FormSubmissionController],
-  exports: [FormDefinitionService, FormSubmissionService],
+  exports: [FormReferences, FormDefinitionService, FormSubmissionService],
 })
 export class FormModule {}

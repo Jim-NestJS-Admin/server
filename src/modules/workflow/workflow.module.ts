@@ -1,3 +1,4 @@
+import { BusinessSources } from './service/business-sources.js';
 import { Module } from '@nestjs/common';
 import { WorkflowOutboxService } from './service/workflow-outbox.service.js';
 import { WorkflowDirectoryController } from './controller/admin/workflow-directory.controller.js';
@@ -38,6 +39,7 @@ import {
     ]),
   ],
   providers: [
+    BusinessSources,
     WorkflowOutboxService,
     WorkflowDefinitionService,
     WorkflowPlanner,
@@ -55,6 +57,7 @@ import {
     WorkflowRecordController,
   ],
   exports: [
+    BusinessSources,
     WorkflowDefinitionService,
     WorkflowRuntimeService,
     WorkflowOutboxService,

@@ -1,3 +1,4 @@
+import { FormFieldDto } from '../../form/dto/form.dto.js';
 import {
   ApiExtraModels,
   ApiProperty,
@@ -6,6 +7,8 @@ import {
 } from '@nestjs/swagger';
 import {
   IsInt,
+  IsOptional,
+  IsIn,
   IsObject,
   IsString,
   Matches,
@@ -134,6 +137,13 @@ export class WorkflowDesignerDto {
   })
   nodes!: WorkflowNode[];
 }
+export class WorkflowSource {
+  @ApiProperty({ enum: ['cms/content'] }) businessType!: 'cms/content';
+  @ApiProperty({ type: [FormFieldDto] }) fields!: FormFieldDto[];
+}
+export class WorkflowSources {
+  @ApiProperty({ type: [WorkflowSource] }) list!: WorkflowSource[];
+}
 export class WorkflowDefinitionInput {
   @ApiProperty() @IsString() @MaxLength(100) @Matches(/\S/) name!: string;
   @ApiPropertyOptional({ default: '' })
@@ -144,7 +154,14 @@ export class WorkflowDefinitionInput {
   @IsString()
   @MaxLength(500)
   description: string = '';
-  @ApiProperty() @Matches(ID_PATTERN) formDefinitionId!: string;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Matches(ID_PATTERN)
+  formDefinitionId?: string;
+  @ApiPropertyOptional({ enum: ['cms/content'] })
+  @IsOptional()
+  @IsIn(['cms/content'])
+  businessType?: 'cms/content';
   @ApiProperty({ type: WorkflowDesignerDto })
   @IsObject()
   designer!: WorkflowDesignerDto;
@@ -164,7 +181,14 @@ export class PublishWorkflowBody {
   @ApiProperty() @IsInt() @Min(1) version!: number;
 }
 export class InspectWorkflowBody {
-  @ApiProperty() @Matches(ID_PATTERN) formDefinitionId!: string;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Matches(ID_PATTERN)
+  formDefinitionId?: string;
+  @ApiPropertyOptional({ enum: ['cms/content'] })
+  @IsOptional()
+  @IsIn(['cms/content'])
+  businessType?: 'cms/content';
   @ApiProperty({ type: WorkflowDesignerDto })
   @IsObject()
   designer!: WorkflowDesignerDto;

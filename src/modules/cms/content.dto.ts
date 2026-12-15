@@ -206,7 +206,11 @@ export class CmsLibrary {
   @ApiProperty({ type: [CmsMediaItem] }) media!: CmsMediaItem[];
   @ApiProperty({}) mediaTotal!: number;
 }
+export class CmsVersionQuery {
+  @ApiProperty() @Matches(ID_PATTERN) versionId!: string;
+}
 export class CmsTranslation {
+  @ApiPropertyOptional() draftId?: string;
   @ApiProperty({}) locale!: string;
   @ApiProperty({}) title!: string;
   @ApiProperty({}) status!: string;
@@ -250,6 +254,19 @@ export class CmsDetail extends CmsEdition {
   @ApiProperty({ type: [CmsRevision] }) history!: CmsRevision[];
   @ApiProperty({}) version!: number;
   @ApiPropertyOptional({}) draftId?: string;
+  @ApiProperty({ type: [CmsMediaItem] }) media!: CmsMediaItem[];
+}
+export class CmsReference extends CmsEdition {
+  @ApiProperty({ type: 'object', additionalProperties: { type: 'string' } })
+  extraLabels!: Record<string, string>;
+  @ApiProperty() versionId!: string;
+  @ApiProperty() siteId!: string;
+  @ApiProperty() siteName!: string;
+  @ApiProperty() contentId!: string;
+  @ApiProperty() slug!: string;
+  @ApiProperty() locale!: string;
+  @ApiProperty() current!: boolean;
+  @ApiProperty() createdAt!: string;
   @ApiProperty({ type: [CmsMediaItem] }) media!: CmsMediaItem[];
 }
 export class CmsSchema {

@@ -112,6 +112,8 @@ export class CmsEditor {
       })
     )
       throw bad('当前操作需要完整的自定义字段权限');
+    if (row.fields.some((f) => f.reference))
+      throw bad('公开内容模型不允许嵌入后台审批引用');
     if (row.fields.some((f) => f.generated))
       throw bad('内容类型暂不支持自动编号字段');
     return row;
@@ -310,9 +312,20 @@ export class CmsEditor {
       checkVersion(row, b.version);
       if (b.workflowId && b.workflowId !== row?.workflowId) {
         const flow = await this.workflows.publishedVersion(b.workflowId, m);
-        const form = await this.forms.forSubmission(flow.formDefinitionId, m);
-        if (!form.fields.some((f) => f.field === 'title' && f.visible))
-          throw bad('审核流程需要含 title 字段的表单');
+        if (!flow.formDefinitionId && flow.businessType !== 'cms/content')
+          throw bad('流程审批对象与内容不匹配');
+        const form = flow.formDefinitionId
+          ? await this.forms.forSubmission(flow.formDefinitionId, m)
+          : undefined;
+        if (
+          form &&
+          !form.fields.some(
+            (f) =>
+              (f.field === 'title' || f.reference === 'cms/content') &&
+              f.visible,
+          )
+        )
+          throw bad('审核流程需要可见的标题或关联内容字段');
       }
       const values = {
         siteId: b.siteId,

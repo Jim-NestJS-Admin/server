@@ -1,5 +1,5 @@
 import { Column, Entity, Index } from 'typeorm';
-import { ApiHideProperty } from '@nestjs/swagger';
+import { ApiHideProperty, ApiProperty } from '@nestjs/swagger';
 import {
   IsIn,
   IsInt,
@@ -38,8 +38,8 @@ export class WorkflowInstance extends BaseEntity {
   >;
   @ApiHideProperty() @Column({ type: 'json' }) viewerIds!: string[];
   @CrudField({ label: '原始提交', edit: 'none' })
-  @Column({ type: 'bigint', unsigned: true })
-  originSubmissionId!: string;
+  @Column({ type: 'bigint', unsigned: true, nullable: true })
+  originSubmissionId!: string | null;
   @CrudField({ label: '申请轮次', edit: 'none' })
   @Column({ type: 'int', unsigned: true, default: 1 })
   @IsInt({ message: '申请轮次必须是整数' })
@@ -67,13 +67,14 @@ export class WorkflowInstance extends BaseEntity {
   @Column({ type: 'bigint', unsigned: true })
   @Matches(ID_PATTERN, { message: '流程定义编号格式不正确' })
   definitionId!: string;
-  @CrudField({ label: '表单提交记录', edit: 'none' })
-  @Column({ type: 'bigint', unsigned: true })
-  @Matches(ID_PATTERN, { message: '表单提交编号格式不正确' })
-  submissionId!: string;
-  @CrudField({ label: '固定表单版本', edit: 'none' })
-  @Column({ type: 'bigint', unsigned: true })
-  formDefinitionId!: string;
+  @ApiProperty({ type: String, nullable: true })
+  @CrudField({ label: '表单提交记录', edit: 'none', nullable: true })
+  @Column({ type: 'bigint', unsigned: true, nullable: true })
+  submissionId!: string | null;
+  @ApiProperty({ type: String, nullable: true })
+  @CrudField({ label: '固定表单版本', edit: 'none', nullable: true })
+  @Column({ type: 'bigint', unsigned: true, nullable: true })
+  formDefinitionId!: string | null;
   @CrudField({ label: '流程编码', edit: 'none' })
   @Column({ type: 'varchar', length: 64 })
   code!: string;
@@ -224,6 +225,7 @@ export class WorkflowRecord extends BaseEntity {
   @IsInt({ message: '申请轮次必须是整数' })
   @Min(1, { message: '申请轮次至少为1' })
   round!: number;
+  @ApiProperty({ type: String, nullable: true })
   @CrudField({ label: '表单提交记录', edit: 'none', nullable: true })
   @Column({ type: 'bigint', unsigned: true, nullable: true })
   submissionId!: string | null;

@@ -5,6 +5,7 @@ import type { CrudTx } from '../../../core/crud/crud.types.js';
 import { crudErrors } from '../../../core/crud/crud.errors.js';
 import { fieldUsageKey } from '../../../core/crud/crud-code.js';
 import { FormSubmission } from '../entity/form-submission.entity.js';
+import { FormReferences } from './form-references.js';
 import { FormDefinitionService } from './form-definition.service.js';
 import { linkedFormField, validateFormValues } from './form-rules.js';
 import { CodeRuleService } from '../../code-rule/service/code-rule.service.js';
@@ -49,6 +50,7 @@ export class FormSubmissionService extends BaseService<FormSubmission> {
       return { list, total };
     });
   }
+  @Inject(FormReferences) private readonly references!: FormReferences;
   @Inject(SystemFieldCatalog)
   private readonly fieldsCatalog!: SystemFieldCatalog;
   @Inject(RequestContext) private readonly request!: RequestContext;
@@ -189,6 +191,11 @@ export class FormSubmissionService extends BaseService<FormSubmission> {
       .getOne();
     if (!row || this.toRow(row).definitionId !== row.definitionId)
       throw crudErrors.notFound();
+    const definition = await this.definitions.forSubmission(
+      row.definitionId,
+      manager,
+    );
+    await this.references.validate(definition.fields, row.values, manager);
     return { id: row.id, definitionId: row.definitionId };
   }
 
@@ -345,7 +352,10 @@ export class FormSubmissionService extends BaseService<FormSubmission> {
         ]);
     const { row, definition } = await this.workflowSnapshot(id, manager);
     const values = { ...row.values, ...access.changes, ...patch };
-    if (validateComplete) validateFormValues(definition, values, true);
+    if (validateComplete) {
+      validateFormValues(definition, values, true);
+      await this.references.validate(definition.fields, patch, manager);
+    }
     return Object.fromEntries(
       Object.entries(values).filter(
         ([key, value]) =>
@@ -366,6 +376,7 @@ export class FormSubmissionService extends BaseService<FormSubmission> {
       tx.manager,
     );
     validateFormValues(definition, data.values);
+    await this.references.validate(definition.fields, data.values, tx.manager);
     const auth = this.crud.authz.get();
     if (tx.ctx.endpoint !== 'system' && auth)
       for (const key of Object.keys(data.values)) {
