@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsInt,
+  IsIn,
   IsOptional,
   IsString,
   Matches,
@@ -117,6 +118,10 @@ export class ApproveWorkflowBody {
   comment?: string;
 }
 export class TransferWorkflowBody extends ApproveWorkflowBody {
+  @ApiPropertyOptional({ enum: ['sign', 'consult'] })
+  @IsOptional()
+  @IsIn(['sign', 'consult'])
+  collaboration?: 'sign' | 'consult';
   @ApiProperty() @Matches(ID_PATTERN) targetUserId!: string;
 }
 export class WorkflowInstanceActionBody {
@@ -258,6 +263,10 @@ export class TaskFormRecord {
   @ApiProperty({ type: WorkflowFormView }) form!: WorkflowFormView;
 }
 export class WorkflowDocumentResult {
+  @ApiPropertyOptional() allowCollaboration?: boolean;
+  @ApiPropertyOptional({ enum: ['sign', 'consult'] }) collaboration?:
+    'sign' | 'consult';
+  @ApiPropertyOptional() resumeRejected?: boolean;
   @ApiPropertyOptional({ enum: ['pending', 'recorded'] }) attendanceStatus?:
     'pending' | 'recorded';
   @ApiPropertyOptional() allowTransfer?: boolean;

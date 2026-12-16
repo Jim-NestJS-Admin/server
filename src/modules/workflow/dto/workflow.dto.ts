@@ -113,6 +113,7 @@ export class WorkflowNode {
   @ApiPropertyOptional({ description: '可查看本轮已提交且有权限的办理表单' })
   reviewForms?: boolean;
   @ApiPropertyOptional() allowTransfer?: boolean;
+  @ApiPropertyOptional() allowCollaboration?: boolean;
   @ApiPropertyOptional() requireRejectComment?: boolean;
   @ApiPropertyOptional() skipRepeated?: boolean;
   @ApiPropertyOptional({ enum: ['applicant'] }) rejectTo?: 'applicant';
@@ -147,6 +148,7 @@ export class WorkflowNode {
   WorkflowTimeout,
 )
 export class WorkflowDesignerDto {
+  @ApiPropertyOptional() resumeRejected?: boolean;
   @ApiPropertyOptional({ description: '请假考勤对应的主单日期字段' })
   attendanceDateField?: string;
   @ApiProperty({ enum: [1] }) schemaVersion!: 1;

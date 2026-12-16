@@ -225,3 +225,25 @@ it('T92 会签人数不能超过指定人数，或被跳过', () => {
   ])
     expect(() => parse({ ...node, ...patch })).toThrow();
 });
+
+it('T93 返回驳回节点只适用无办理表单的单人直线流程', () => {
+  const { taskFormId: _taskFormId, ...simple } = step;
+  const resume = (changes: object) =>
+    parseWorkflow(
+      {
+        schemaVersion: 1,
+        resumeRejected: true,
+        nodes: [{ ...simple, ...changes }],
+      },
+      [mainField],
+      'editable',
+    );
+  expect(resume({}).designer.resumeRejected).toBe(true);
+  for (const patch of [
+    { taskFormId: '5' },
+    { actor: { type: 'users', ids: ['1', '2'] } },
+    { skipRepeated: true },
+    { empty: 'pass' },
+  ])
+    expect(() => resume(patch)).toThrow();
+});

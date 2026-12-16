@@ -258,6 +258,10 @@ export class WorkflowRecord extends BaseEntity {
       { value: 'repeat_pass', label: '相邻重复自动通过' },
       { value: 'reject', label: '驳回申请人' },
       { value: 'transfer', label: '转交' },
+      { value: 'pre_sign', label: '前置加签' },
+      { value: 'consult', label: '征询意见' },
+      { value: 'sign_ok', label: '加签同意' },
+      { value: 'reply', label: '回复意见' },
       { value: 'withdraw', label: '撤回' },
       { value: 'resubmit', label: '重新提交' },
       { value: 'urge', label: '催办' },
@@ -273,6 +277,10 @@ export class WorkflowRecord extends BaseEntity {
       'repeat_pass',
       'reject',
       'transfer',
+      'pre_sign',
+      'consult',
+      'sign_ok',
+      'reply',
       'withdraw',
       'resubmit',
       'urge',
@@ -287,6 +295,10 @@ export class WorkflowRecord extends BaseEntity {
     | 'repeat_pass'
     | 'reject'
     | 'transfer'
+    | 'pre_sign'
+    | 'consult'
+    | 'sign_ok'
+    | 'reply'
     | 'withdraw'
     | 'resubmit'
     | 'urge'

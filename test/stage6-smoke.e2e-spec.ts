@@ -2197,6 +2197,225 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     });
   });
 
+  it('T94 前置加签与征询仅限原节点一轮，回复后仍需原办理人审批', async () => {
+    const token = tokens[0]!;
+    const passwordHash = await app
+      .get(SystemTenantService)
+      .passwordHash(password);
+    const other = await context.run({ tenantId: tenants[0] }, async () => {
+      await app.get(CodeRuleService).ensureDocumentDefaults();
+      return db.transaction(async (m) => {
+        const role = await repos
+          .for(SystemRole)
+          .query('r', m)
+          .andWhere('r.allPermissions = :all', { all: true })
+          .getOneOrFail();
+        const userId = await repos.for(SystemUser).insert(
+          {
+            username: 'collaborator',
+            nickname: '协作成员',
+            passwordHash,
+            enabled: true,
+            defaultOrgId: orgs[0],
+            avatar: null,
+            locale: 'zh-CN',
+          },
+          m,
+        );
+        await repos
+          .for(SystemUserRole)
+          .insert({ userId, roleId: role.id, scopeOrgId: orgs[0] }, m);
+        return userId;
+      });
+    });
+    const helper = await login(0, 'collaborator');
+    const form = (
+      await post('form/definition/add', token, {
+        data: {
+          name: '会商主单',
+          designer: {
+            schemaVersion: 1,
+            rule: [
+              { type: 'input', field: 'memo', title: '用途', $required: true },
+            ],
+          },
+        },
+      }).expect(200)
+    ).body.data;
+    const node = {
+      id: 'review',
+      name: '会商',
+      type: 'approve',
+      actor: { type: 'users', ids: [peerId] },
+      mode: 'all',
+      empty: 'stop',
+      skipRepeated: false,
+      rejectTo: 'applicant',
+      allowCollaboration: true,
+    };
+    const flow = (
+      await post('workflow/definition/add', token, {
+        data: {
+          name: '方案会商',
+          category: '行政',
+          description: '征询其他部门',
+          formDefinitionId: form.id,
+          designer: { schemaVersion: 1, nodes: [node] },
+        },
+      }).expect(200)
+    ).body.data;
+    await post('workflow/definition/publish', token, {
+      id: flow.id,
+      version: flow.version,
+    }).expect(200);
+    for (const collaboration of ['sign', 'consult']) {
+      const id = (
+        await post('workflow/instance/start-application', token, {
+          definitionId: flow.id,
+          values: { memo: '计划' },
+        }).expect(200)
+      ).body.data.id;
+      const pending = async (who: string) => {
+        const row = (
+          await post('workflow/task/page', who, {
+            eq: { instanceId: id, status: 'pending', kind: 'approve' },
+          }).expect(200)
+        ).body.data.list[0];
+        return { id: row.id, version: row.version };
+      };
+      const invite = (
+        task: { id: string; version: number },
+        targetUserId: string,
+      ) =>
+        post('workflow/task/transfer', peerToken, {
+          ...task,
+          targetUserId,
+          collaboration,
+        });
+      const initial = await pending(peerToken);
+      await invite(initial, users[0]!).expect(400);
+      await invite(initial, other).expect(200);
+      await post('workflow/task/approve', peerToken, initial).expect(409);
+      const task = await pending(helper);
+      const doc = (
+        await post('workflow/instance/document', helper, {
+          id,
+          taskId: task.id,
+        }).expect(200)
+      ).body.data;
+      expect(doc).toMatchObject({
+        collaboration,
+        allowTransfer: false,
+        allowCollaboration: false,
+      });
+      await post('workflow/task/transfer', helper, {
+        ...task,
+        targetUserId: peerId,
+      }).expect(400);
+      if (collaboration === 'consult') {
+        await post('workflow/task/reject', helper, task).expect(400);
+        await post('workflow/task/approve', helper, task).expect(400);
+      }
+      await post('workflow/task/approve', helper, {
+        ...task,
+        comment: '可执行',
+      }).expect(200);
+      const finalTask = await pending(peerToken);
+      await invite(finalTask, other).expect(400);
+      await post('workflow/task/approve', peerToken, finalTask).expect(200);
+      expect(
+        (await post('workflow/instance/document', token, { id }).expect(200))
+          .body.data.instance.status,
+      ).toBe('approved');
+    }
+  });
+  it('T93 仅补充说明时回到驳回人，修改主单后从第一步重新审批', async () => {
+    const token = tokens[0]!;
+    await context.run({ tenantId: tenants[0] }, () =>
+      app.get(CodeRuleService).ensureDocumentDefaults(),
+    );
+    const form = (
+      await post('form/definition/add', token, {
+        data: {
+          name: '退回重提主单',
+          designer: {
+            schemaVersion: 1,
+            rule: [
+              { type: 'input', field: 'memo', title: '用途', $required: true },
+            ],
+          },
+        },
+      }).expect(200)
+    ).body.data;
+    const nodes = [users[0]!, peerId].map((id, i) => ({
+      id: 'step' + i,
+      name: '复核' + i,
+      type: 'approve',
+      actor: { type: 'users', ids: [id] },
+      mode: 'all',
+      empty: 'stop',
+      skipRepeated: false,
+      rejectTo: 'applicant',
+    }));
+    const flow = (
+      await post('workflow/definition/add', token, {
+        data: {
+          name: '补充说明',
+          category: '行政',
+          description: '驳回后补充说明',
+          formDefinitionId: form.id,
+          designer: { schemaVersion: 1, nodes, resumeRejected: true },
+        },
+      }).expect(200)
+    ).body.data;
+    await post('workflow/definition/publish', token, {
+      id: flow.id,
+      version: flow.version,
+    }).expect(200);
+    const id = (
+      await post('workflow/instance/start-application', token, {
+        definitionId: flow.id,
+        values: { memo: '外出' },
+      }).expect(200)
+    ).body.data.id;
+    const pending = async (who: string) =>
+      (
+        await post('workflow/task/page', who, {
+          eq: { instanceId: id, status: 'pending', kind: 'approve' },
+        }).expect(200)
+      ).body.data.list[0];
+    const act = async (who: string, action: string) => {
+      const task = await pending(who);
+      await post('workflow/task/' + action, who, {
+        id: task.id,
+        version: task.version,
+        comment: '补充说明',
+      }).expect(200);
+      return task.id;
+    };
+    const submit = async (values: object) => {
+      const doc = (
+        await post('workflow/instance/document', token, { id }).expect(200)
+      ).body.data;
+      expect(doc.resumeRejected).toBe(true);
+      await post('workflow/instance/resubmit', token, {
+        id,
+        version: doc.instance.version,
+        comment: '已补充',
+        values,
+      }).expect(200);
+    };
+    await act(token, 'approve');
+    const old = await act(peerToken, 'reject');
+    await submit({});
+    expect(await pending(token)).toBeUndefined();
+    expect((await pending(peerToken)).id).not.toBe(old);
+    await act(peerToken, 'reject');
+    await submit({ memo: '出差' });
+    expect((await pending(token)).nodeId).toBe('step0');
+    await act(token, 'approve');
+    await act(peerToken, 'approve');
+  });
   it('T91 T92 自选范围与会签人数按发布版本校验，拒绝越界、重复和不足人数', async () => {
     const token = tokens[0]!;
     await context.run({ tenantId: tenants[0] }, () =>

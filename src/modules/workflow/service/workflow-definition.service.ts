@@ -239,6 +239,10 @@ export class WorkflowDefinitionService
         )
       : await this.parseForm(formDefinitionId!, designer, manager);
     const nodes = runtimeNodes(parsed.designer);
+    if (businessType && nodes.some((n) => n.allowCollaboration))
+      workflowInvalid('data.designer.nodes', '业务单据不支持加签和征询');
+    if (businessType && parsed.designer.resumeRejected)
+      workflowInvalid('data.designer.resumeRejected', '业务单据须从原页面重提');
     if (
       parsed.designer.attendanceDateField &&
       (businessType ||

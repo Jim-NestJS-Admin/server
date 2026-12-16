@@ -111,6 +111,7 @@ export function parseWorkflow(
   const root = object(structuredClone(input), 'data.designer', [
     'schemaVersion',
     'attendanceDateField',
+    'resumeRejected',
     'nodes',
   ]);
   if (root.schemaVersion !== 1)
@@ -284,6 +285,7 @@ export function parseWorkflow(
         'minApprovals',
         'mode',
         'empty',
+        'allowCollaboration',
         'allowTransfer',
         'requireRejectComment',
         'skipRepeated',
@@ -354,6 +356,29 @@ export function parseWorkflow(
             workflowInvalid(`${p}.empty`, '请选择审批人为空时的处理方式');
           if (typeof n.skipRepeated !== 'boolean' || n.rejectTo !== 'applicant')
             workflowInvalid(p, '须明确相邻重复审批策略，驳回仅支持回到申请人');
+          if (n.allowCollaboration !== undefined) {
+            const who = n.actor as WorkflowActor;
+            if (
+              typeof n.allowCollaboration !== 'boolean' ||
+              (n.allowCollaboration &&
+                (who.type !== 'users' ||
+                  who.ids?.length !== 1 ||
+                  n.allowTransfer === false ||
+                  n.skipRepeated ||
+                  n.taskFormId ||
+                  n.reviewForms ||
+                  n.requiredFields !== undefined ||
+                  Object.values((n.fieldPermissions ?? {}) as object).includes(
+                    'editable',
+                  ) ||
+                  (n.timeout as { action?: string } | undefined)?.action ===
+                    'supervisor'))
+            )
+              workflowInvalid(
+                p + '.allowCollaboration',
+                '加签和征询限一位指定成员，须允许转交，不能配置可编辑字段、办理表单、复核表单、跳过或超时转上级',
+              );
+          }
           for (const flag of ['allowTransfer', 'requireRejectComment'])
             if (n[flag] !== undefined && typeof n[flag] !== 'boolean')
               workflowInvalid(p + '.' + flag, '审批操作开关须为布尔值');
@@ -407,6 +432,7 @@ export function parseWorkflow(
             'mode',
             'empty',
             'skipRepeated',
+            'allowCollaboration',
             'allowTransfer',
             'requireRejectComment',
             'rejectTo',
@@ -488,6 +514,7 @@ export function parseWorkflow(
             'minApprovals',
             'mode',
             'empty',
+            'allowCollaboration',
             'allowTransfer',
             'requireRejectComment',
             'skipRepeated',
@@ -575,6 +602,26 @@ export function parseWorkflow(
     schemaVersion: 1,
     nodes: nodes(root.nodes, 'data.designer.nodes', 0),
   };
+  if (root.resumeRejected !== undefined) {
+    if (
+      typeof root.resumeRejected !== 'boolean' ||
+      (root.resumeRejected &&
+        designer.nodes.some(
+          (n) =>
+            n.type !== 'approve' ||
+            n.actor?.type !== 'users' ||
+            n.actor.ids?.length !== 1 ||
+            n.taskFormId ||
+            n.skipRepeated ||
+            n.empty !== 'stop',
+        ))
+    )
+      workflowInvalid(
+        'data.designer.resumeRejected',
+        '返回驳回节点仅适用于每步一位指定成员、无办理表单、不跳过审批且无人时停止的直线流程',
+      );
+    designer.resumeRejected = root.resumeRejected;
+  }
   if (root.attendanceDateField !== undefined) {
     const key = root.attendanceDateField;
     const field = typeof key === 'string' ? fieldMap.get(key) : undefined;

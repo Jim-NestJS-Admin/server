@@ -399,6 +399,39 @@ export class WorkflowRuntimeService {
     return this.taskAction('transfer', body);
   }
 
+  // 单人节点每轮只开放一次协作，历史记录和派单在相同实例锁、相同事务内变更。
+  private async collaboration(
+    instance: WorkflowInstance,
+    nodeId: string,
+    manager: EntityManager,
+  ) {
+    const rows = await this.repos
+      .for(WorkflowRecord)
+      .query('r', manager)
+      .andWhere(
+        'r.instanceId=:id AND r.round=:round AND r.nodeId=:nodeId AND r.action IN (:...actions)',
+        {
+          id: instance.id,
+          round: instance.round,
+          nodeId,
+          actions: ['pre_sign', 'consult', 'sign_ok', 'reply'],
+        },
+      )
+      .orderBy('r.id', 'DESC')
+      .limit(1)
+      .getMany();
+    const last = rows[0];
+    if (!last) return { available: true };
+    if (last.action === 'reply' || last.action === 'sign_ok')
+      return { available: false };
+    if (!last.actorId) throw this.conflict('协作记录不完整');
+    return {
+      available: false,
+      mode:
+        last.action === 'consult' ? ('consult' as const) : ('sign' as const),
+      owner: last.actorId,
+    };
+  }
   private taskAction(
     action: 'approve' | 'reject' | 'transfer',
     body: ApproveWorkflowBody | TransferWorkflowBody,
@@ -433,6 +466,49 @@ export class WorkflowRuntimeService {
         !body.comment?.trim()
       )
         throw crudErrors.badRequest('驳回时请填写意见');
+      const ids = body.attachmentIds ?? [];
+      if (!(await this.attachments.owned(ids, userId, manager)))
+        throw crudErrors.badRequest('附件必须是本人已上传且仍有效的文件');
+      const request =
+        action === 'transfer'
+          ? (body as TransferWorkflowBody).collaboration
+          : undefined;
+      const coordination = currentNode.allowCollaboration
+        ? await this.collaboration(instance, task.nodeId, manager)
+        : undefined;
+      if (
+        request &&
+        (!coordination?.available ||
+          (body as TransferWorkflowBody).targetUserId === instance.applicantId)
+      )
+        throw crudErrors.badRequest('当前节点不支持再次协作或选择申请人');
+      if (coordination?.mode) {
+        if (
+          action === 'transfer' ||
+          (action === 'reject' && coordination.mode === 'consult')
+        )
+          throw crudErrors.badRequest('协作期间不能转交，征询仅允许回复');
+        if (Object.keys(body.values ?? {}).length || body.taskValues)
+          throw crudErrors.badRequest('协作时不能修改表单');
+        if (action === 'approve') {
+          if (coordination.mode === 'consult' && !body.comment?.trim())
+            throw crudErrors.badRequest('请填写回复意见');
+          if (!coordination.owner) throw this.conflict('缺少原办理人');
+          await this.reassign(
+            instance,
+            task,
+            coordination.owner,
+            userId,
+            body.comment ?? '',
+            body.attachmentIds ?? [],
+            manager,
+            coordination.mode === 'consult' ? 'reply' : 'sign_ok',
+          );
+          await this.save(instance, manager);
+          await completed?.(manager);
+          return this.instances.result(instance.id, manager);
+        }
+      }
       const { taskFormId, requiredFields } = currentNode;
       if (
         body.taskValues !== undefined &&
@@ -454,9 +530,7 @@ export class WorkflowRuntimeService {
           manager,
         );
       }
-      const ids = body.attachmentIds ?? [];
-      if (!(await this.attachments.owned(ids, userId, manager)))
-        throw crudErrors.badRequest('附件必须是本人已上传且仍有效的文件');
+
       if (
         instance.businessType !== 'form/submission' &&
         Object.keys(body.values ?? {}).length
@@ -479,6 +553,11 @@ export class WorkflowRuntimeService {
           body.comment ?? '',
           ids,
           manager,
+          request === 'sign'
+            ? 'pre_sign'
+            : request === 'consult'
+              ? 'consult'
+              : 'transfer',
         );
       } else if (action === 'reject') {
         await this.finishTask(task, 'rejected', manager);
@@ -606,11 +685,20 @@ export class WorkflowRuntimeService {
             manager,
           ),
         );
+      // 只有补充说明可沿用此前审批。主单或人员变化都需要重新审阅。
+      const resume =
+        instance.designer.resumeRejected &&
+        !Object.keys(body.values ?? {}).length &&
+        !body.selections;
+      if (resume && !instance.engineState)
+        throw this.conflict('缺少审批办理进度');
       instance.round++;
       instance.status = 'running';
       instance.endedAt = null;
-      instance.actors = {};
-      instance.decisions = {};
+      if (!resume) {
+        instance.actors = {};
+        instance.decisions = {};
+      }
       instance.applicantRoles = identity.roleIds;
       instance.selections = body.selections ?? instance.selections;
       const advanced = await this.advance(
@@ -618,8 +706,10 @@ export class WorkflowRuntimeService {
         manager,
         undefined,
         undefined,
-        true,
+        !resume,
       );
+      if (resume && advanced.waits.length !== 1)
+        throw this.conflict('无法恢复唯一驳回节点');
       instance.engineState = advanced.state;
       instance.status = advanced.ended ? 'approved' : 'running';
       instance.endedAt = advanced.ended ? new Date() : null;
@@ -775,6 +865,9 @@ export class WorkflowRuntimeService {
       instance.status === 'running'
         ? nodes.find((n) => n.id === selected.nodeId)
         : undefined;
+    const collaboration = activeNode?.allowCollaboration
+      ? await this.collaboration(instance, activeNode.id, manager)
+      : undefined;
     const bound = activeNode?.taskFormId;
     const mainAccess = {
       ...access,
@@ -890,9 +983,13 @@ export class WorkflowRuntimeService {
     });
     return {
       instance: visible,
+      ...(instance.designer.resumeRejected ? { resumeRejected: true } : {}),
       ...(activeNode
         ? {
-            allowTransfer: activeNode.allowTransfer !== false,
+            allowCollaboration: collaboration?.available,
+            collaboration: collaboration?.mode,
+            allowTransfer:
+              !collaboration?.mode && activeNode.allowTransfer !== false,
             requireRejectComment: activeNode.requireRejectComment === true,
           }
         : {}),
@@ -1502,6 +1599,8 @@ export class WorkflowRuntimeService {
     comment: string,
     ids: string[],
     manager: EntityManager,
+    kind:
+      'transfer' | 'pre_sign' | 'consult' | 'sign_ok' | 'reply' = 'transfer',
   ) {
     if (
       target === task.assigneeId ||
@@ -1531,7 +1630,7 @@ export class WorkflowRuntimeService {
     );
     await this.record(
       instance,
-      'transfer',
+      kind,
       actor,
       task,
       comment,

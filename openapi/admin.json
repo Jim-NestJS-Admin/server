@@ -19045,6 +19045,13 @@
             "maxItems": 10,
             "type": "array"
           },
+          "collaboration": {
+            "enum": [
+              "sign",
+              "consult"
+            ],
+            "type": "string"
+          },
           "comment": {
             "description": "审批意见（纯文本）",
             "maxLength": 1000,
@@ -19878,6 +19885,9 @@
             },
             "type": "array"
           },
+          "resumeRejected": {
+            "type": "boolean"
+          },
           "schemaVersion": {
             "enum": [
               1
@@ -20024,6 +20034,9 @@
       },
       "WorkflowDocumentResult": {
         "properties": {
+          "allowCollaboration": {
+            "type": "boolean"
+          },
           "allowTransfer": {
             "type": "boolean"
           },
@@ -20043,6 +20056,13 @@
           "businessVersionId": {
             "type": "string"
           },
+          "collaboration": {
+            "enum": [
+              "sign",
+              "consult"
+            ],
+            "type": "string"
+          },
           "form": {
             "$ref": "#/components/schemas/WorkflowFormView"
           },
@@ -20056,6 +20076,9 @@
             "type": "array"
           },
           "requireRejectComment": {
+            "type": "boolean"
+          },
+          "resumeRejected": {
             "type": "boolean"
           },
           "taskForm": {
@@ -20580,6 +20603,9 @@
           "actor": {
             "$ref": "#/components/schemas/WorkflowActor"
           },
+          "allowCollaboration": {
+            "type": "boolean"
+          },
           "allowTransfer": {
             "type": "boolean"
           },
@@ -20864,6 +20890,10 @@
               "repeat_pass",
               "reject",
               "transfer",
+              "pre_sign",
+              "consult",
+              "sign_ok",
+              "reply",
               "withdraw",
               "resubmit",
               "urge",
@@ -20973,6 +21003,10 @@
               "repeat_pass",
               "reject",
               "transfer",
+              "pre_sign",
+              "consult",
+              "sign_ok",
+              "reply",
               "withdraw",
               "resubmit",
               "urge",
