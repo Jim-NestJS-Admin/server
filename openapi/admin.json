@@ -20587,6 +20587,14 @@
             ],
             "type": "string"
           },
+          "requiredFields": {
+            "description": "同意时必须填写的主单可编辑字段",
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
           "reviewForms": {
             "description": "可查看本轮已提交且有权限的办理表单",
             "type": "boolean"

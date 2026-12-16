@@ -419,9 +419,10 @@ export class WorkflowRuntimeService {
         throw crudErrors.notFound();
       if (instance.actors[task.nodeId]?.[task.actorIndex] !== userId)
         throw this.conflict('待办与办理人快照不一致');
-      const taskFormId = runtimeNodes(instance.designer).find(
+      const currentNode = runtimeNodes(instance.designer).find(
         (node) => node.id === task.nodeId,
-      )?.taskFormId;
+      );
+      const { taskFormId, requiredFields } = currentNode ?? {};
       if (
         body.taskValues !== undefined &&
         (!taskFormId || action !== 'approve')
@@ -490,12 +491,15 @@ export class WorkflowRuntimeService {
           manager,
         );
       } else {
-        if (Object.keys(body.values ?? {}).length)
+        if (requiredFields?.length || Object.keys(body.values ?? {}).length)
           instance.formChanges = await this.document(instance, async () =>
             this.submissions.workflowPatch(
               this.formSubmission(instance),
-              body.values!,
-              await this.access(instance, task, true, manager),
+              body.values ?? {},
+              {
+                ...(await this.access(instance, task, true, manager)),
+                requiredFields,
+              },
               manager,
             ),
           );
@@ -752,14 +756,19 @@ export class WorkflowRuntimeService {
               ),
     };
     const nodes = runtimeNodes(instance.designer);
-    const bound =
+    const activeNode =
       selected &&
       selected.kind === 'approve' &&
       selected.status === 'pending' &&
       selected.round === instance.round &&
       instance.status === 'running'
-        ? nodes.find((n) => n.id === selected.nodeId)?.taskFormId
+        ? nodes.find((n) => n.id === selected.nodeId)
         : undefined;
+    const bound = activeNode?.taskFormId;
+    const mainAccess = {
+      ...access,
+      requiredFields: activeNode?.requiredFields,
+    };
     if (taskValues && !bound)
       throw crudErrors.badRequest('当前待办没有可填的办理表单');
     const taskForm = bound
@@ -790,16 +799,16 @@ export class WorkflowRuntimeService {
       ? undefined
       : await this.document(instance, async () => {
           if (previewValues)
-            access.changes = await this.submissions.workflowPatch(
+            mainAccess.changes = await this.submissions.workflowPatch(
               this.formSubmission(instance),
               previewValues,
-              access,
+              mainAccess,
               manager,
               false,
             );
           return this.submissions.workflowView(
             this.formSubmission(instance),
-            access,
+            mainAccess,
             manager,
           );
         });

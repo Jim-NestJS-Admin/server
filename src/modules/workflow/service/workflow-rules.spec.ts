@@ -97,3 +97,65 @@ it('多人会签各交独立答复，角色、上级和管理员兜底均需防�
     ).toThrow();
   }
 });
+
+const { taskFormId: _taskFormId, ...mainStep } = step;
+const requiredNode = {
+  ...mainStep,
+  fieldPermissions: { note: 'editable' },
+  requiredFields: ['note'],
+};
+it('节点必填只接受可编辑且不超出委派上限的主单字段，随发布版本保存', () => {
+  const parsed = parse(requiredNode);
+  expect(parsed.nodes[0]?.requiredFields).toEqual(['note']);
+  expect(compileWorkflow(parsed, 'wf_test_v1').digest).not.toBe(
+    compileWorkflow(
+      parse({ ...mainStep, fieldPermissions: requiredNode.fieldPermissions }),
+      'wf_test_v1',
+    ).digest,
+  );
+  for (const change of [
+    { requiredFields: 'note' },
+    { requiredFields: ['other'] },
+    { requiredFields: ['note', 'note'] },
+    { fieldPermissions: {} },
+    { fieldPermissions: { note: 'masked' } },
+    { fieldPermissions: { note: 'hidden' } },
+    { fieldPermissions: { note: 'readonly' } },
+    { empty: 'pass' },
+    { skipRepeated: true },
+  ])
+    expect(() => parse({ ...requiredNode, ...change })).toThrow();
+  expect(() => parseWorkflow(parsed, [mainField], 'readonly')).toThrow();
+  expect(() =>
+    parseWorkflow(
+      parsed,
+      [Object.assign({}, mainField, { generated: true })],
+      'editable',
+    ),
+  ).toThrow();
+  expect(() =>
+    parse(
+      {
+        type: 'copy',
+        id: 'cc',
+        actor: step.actor,
+        name: '抄送',
+        requiredFields: ['note'],
+      },
+      requiredNode,
+    ),
+  ).toThrow();
+});
+it('未绑定办理表单时，启用主单必填同样禁止并行分支修改同一字段', () => {
+  expect(() =>
+    parse({
+      type: 'parallel',
+      id: 'fork',
+      name: '并行',
+      branches: [
+        { id: 'left', name: '左', nodes: [requiredNode] },
+        { id: 'right', name: '右', nodes: [{ ...requiredNode, id: 'other' }] },
+      ],
+    }),
+  ).toThrow();
+});

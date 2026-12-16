@@ -232,6 +232,7 @@ export class FormSubmissionService extends BaseService<FormSubmission> {
     id: string,
     access: {
       fields: Record<string, FieldState>;
+      requiredFields?: readonly string[];
       cap: FieldState;
       applicant: boolean;
       editable: boolean;
@@ -250,7 +251,10 @@ export class FormSubmissionService extends BaseService<FormSubmission> {
     const values: Record<string, unknown> = {};
     const current = { ...row.values, ...access.changes };
     const states: Record<string, FieldState> = {};
-    const fields = structuredClone(definition.fields);
+    const fields: typeof definition.fields = [];
+    const effective: Record<string, unknown> = {};
+    const required = new Set(access.requiredFields);
+    let blocked = false;
     const auth = this.crud.authz.get();
     const aggregate = auth
       ? fieldVerdict(
@@ -263,20 +267,13 @@ export class FormSubmissionService extends BaseService<FormSubmission> {
           row,
         ).state
       : 'hidden';
-    for (const field of fields) {
-      for (const link of definition.designer.linkages ?? [])
-        if (link.target === field.field) {
-          const matched =
-            link.operator === 'in'
-              ? (link.value as unknown[]).includes(current[link.source])
-              : link.operator === 'eq'
-                ? current[link.source] === link.value
-                : current[link.source] !== link.value;
-          const value = matched ? link.whenTrue : link.whenFalse;
-          if (link.action === 'visible' || link.action === 'required')
-            field[link.action] = value as boolean;
-          else field.options = value as typeof field.options;
-        }
+    for (const base of definition.fields) {
+      const field = linkedFormField(
+        base,
+        definition.designer.linkages ?? [],
+        effective,
+      );
+      if (field.visible) effective[field.field] = current[field.field];
       const delegated = Object.hasOwn(access.fields, field.field);
       const own = auth
         ? fieldVerdict(
@@ -306,6 +303,12 @@ export class FormSubmissionService extends BaseService<FormSubmission> {
       if ((!access.editable || field.generated) && state === 'editable')
         state = 'readonly';
       if (!field.visible) state = 'hidden';
+      // 联动隐藏时不要求填写。权限收回时只提示受限，不泄露字段名称或值。
+      if (field.visible && required.has(field.field)) {
+        if (state === 'editable') field.required = true;
+        else blocked = true;
+      }
+      if (state !== 'hidden') fields.push(field);
       states[field.field] = state;
       if (state !== 'hidden' && Object.hasOwn(current, field.field))
         values[field.field] =
@@ -322,7 +325,8 @@ export class FormSubmissionService extends BaseService<FormSubmission> {
       name: row.name,
       code: row.code,
       revision: row.revision,
-      fields: fields.filter((f) => states[f.field] !== 'hidden'),
+      fields,
+      ...(blocked ? { blocked } : {}),
       values,
       fieldStates: states,
     };
@@ -336,10 +340,13 @@ export class FormSubmissionService extends BaseService<FormSubmission> {
     manager: EntityManager,
     validateComplete = true,
   ): Promise<Record<string, unknown>> {
-    if (!Object.keys(patch).length) return access.changes;
+    const hasPatch = !!Object.keys(patch).length;
+    if (!hasPatch && !access.requiredFields?.length) return access.changes;
     if (Buffer.byteLength(JSON.stringify(patch)) > 65536)
       throw crudErrors.badRequest('填写内容最多64KiB');
-    const before = await this.workflowView(id, access, manager);
+    const before = hasPatch
+      ? await this.workflowView(id, access, manager)
+      : undefined;
     const view = await this.workflowView(
       id,
       { ...access, changes: { ...access.changes, ...patch } },
@@ -350,7 +357,7 @@ export class FormSubmissionService extends BaseService<FormSubmission> {
         view.fieldStates[key] !== 'editable' &&
         !(
           view.fieldStates[key] === 'hidden' &&
-          before.fieldStates[key] === 'editable' &&
+          before?.fieldStates[key] === 'editable' &&
           (patch[key] === null ||
             patch[key] === '' ||
             (Array.isArray(patch[key]) && patch[key].length === 0))
@@ -362,7 +369,17 @@ export class FormSubmissionService extends BaseService<FormSubmission> {
     const { row, definition } = await this.workflowSnapshot(id, manager);
     const values = { ...row.values, ...access.changes, ...patch };
     if (validateComplete) {
-      validateFormValues(definition, values, true);
+      if (view.blocked)
+        throw crudErrors.badRequest(
+          '当前权限无法填写必填字段，请联系管理员或转交',
+        );
+      validateFormValues(
+        definition,
+        values,
+        true,
+        'data',
+        new Set(access.requiredFields),
+      );
       await this.references.validate(definition.fields, patch, manager, {
         ...row.values,
         ...access.changes,

@@ -681,6 +681,7 @@ export function validateFormValues(
   data: unknown,
   generatedValues = false,
   path = 'data',
+  requiredFields?: ReadonlySet<string>,
 ): void {
   const values = object(data, 'data'),
     errors: { field: string; messages: string[] }[] = [];
@@ -714,6 +715,7 @@ export function validateFormValues(
       if (!empty) add(field.field, '隐藏字段不允许提交');
       continue;
     }
+    if (requiredFields?.has(field.field)) field.required = true;
     effective[field.field] = value;
     if (empty) {
       if (field.required) add(field.field, '必填字段不能为空');

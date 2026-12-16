@@ -1,3 +1,6 @@
+import type { EntityManager } from 'typeorm';
+import { SystemField } from '../src/modules/system/entity/system-field.entity.js';
+import { dynamicFieldResource } from '../src/core/field-perm/dynamic-fields.js';
 import { vi } from 'vitest';
 import { BusinessSources } from '../src/modules/workflow/service/business-sources.js';
 import { TestEntity } from '../src/modules/order/entity/test.entity.js';
@@ -2187,6 +2190,185 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       online: true,
       status: 'published',
     });
+  });
+
+  it('T87 主单仅本节点必填，空提交、权限收回和并行分支互不绕过', async () => {
+    const token = tokens[0]!;
+    await context.run({ tenantId: tenants[0] }, () =>
+      app.get(CodeRuleService).ensureDocumentDefaults(),
+    );
+    const form = (
+      await post('form/definition/add', token, {
+        data: {
+          name: '采购付款申请',
+          designer: {
+            schemaVersion: 1,
+            rule: [
+              {
+                type: 'input',
+                field: 'purpose',
+                title: '付款事由',
+                $required: true,
+              },
+              {
+                type: 'input',
+                field: 'method',
+                title: '付款方式',
+                $required: true,
+              },
+              { type: 'input', field: 'receipt', title: '打款流水号' },
+            ],
+            linkages: [
+              {
+                source: 'method',
+                operator: 'eq',
+                value: '银行转账',
+                target: 'receipt',
+                action: 'visible',
+                whenTrue: true,
+                whenFalse: false,
+              },
+            ],
+          },
+        },
+      }).expect(200)
+    ).body.data;
+    const step = (id: string, name: string, user: string) => ({
+      id,
+      name,
+      type: 'approve',
+      actor: { type: 'users', ids: [user] },
+      mode: 'all',
+      empty: 'stop',
+      skipRepeated: false,
+      rejectTo: 'applicant',
+    });
+    const finance = {
+      ...step('finance', '财务核验', peerId),
+      fieldPermissions: { receipt: 'editable' },
+      requiredFields: ['receipt'],
+    };
+    const warehouse = step('warehouse', '仓库复核', users[0]!);
+    const flow = (
+      await post('workflow/definition/add', token, {
+        data: {
+          name: '采购付款会审',
+          category: '采购',
+          description: '财务办理银行转账时补录打款流水号',
+          formDefinitionId: form.id,
+          designer: {
+            schemaVersion: 1,
+            nodes: [
+              {
+                id: 'parallel',
+                name: '付款会审',
+                type: 'parallel',
+                branches: [
+                  { id: 'fin', name: '财务', nodes: [finance] },
+                  { id: 'wh', name: '仓库', nodes: [warehouse] },
+                ],
+              },
+            ],
+          },
+        },
+      }).expect(200)
+    ).body.data;
+    await post('workflow/definition/publish', token, {
+      id: flow.id,
+      version: flow.version,
+    }).expect(200);
+    const start = async (method = '银行转账') =>
+      (
+        await post('workflow/instance/start-application', token, {
+          definitionId: flow.id,
+          values: { purpose: '办公设备采购', method },
+        }).expect(200)
+      ).body.data.id as string;
+    const pending = async (id: string, who: string) =>
+      (
+        await post('workflow/task/page', who, {
+          eq: { instanceId: id, status: 'pending', kind: 'approve' },
+        }).expect(200)
+      ).body.data.list[0] as { id: string; version: number; nodeId: string };
+    const id = await start();
+    const fin = await pending(id, peerToken),
+      wh = await pending(id, token);
+    const document = async (who: string, taskId: string) =>
+      (
+        await post('workflow/instance/document', who, { id, taskId }).expect(
+          200,
+        )
+      ).body.data.form;
+    const approve = (who: string, task: typeof fin, values?: object) =>
+      post('workflow/task/approve', who, {
+        id: task.id,
+        version: task.version,
+        values,
+      });
+    expect((await document(peerToken, fin.id)).fields).toContainEqual(
+      expect.objectContaining({ field: 'receipt', required: true }),
+    );
+    expect((await document(token, wh.id)).fields).toContainEqual(
+      expect.objectContaining({ field: 'receipt', required: false }),
+    );
+    await approve(token, wh, { receipt: '伪造' }).expect(400);
+    await approve(token, wh).expect(200);
+    for (const patch of [undefined, {}, { receipt: null }, { receipt: '   ' }])
+      await approve(peerToken, fin, patch).expect(400);
+    const preview = await post('workflow/instance/preview', peerToken, {
+      id,
+      taskId: fin.id,
+      values: {},
+    }).expect(200);
+    expect(preview.body.data.form.fields).toContainEqual(
+      expect.objectContaining({ field: 'receipt', required: true }),
+    );
+    expect((await pending(id, peerToken)).id).toBe(fin.id);
+    const within = <T>(fn: (manager: EntityManager) => Promise<T>) =>
+      context.run(
+        { tenantId: tenants[0], userId: users[0], orgId: orgs[0] },
+        () => db.transaction(fn),
+      );
+    const catalog = repos.for(SystemField);
+    const rule = await within((m) =>
+      catalog.insert(
+        {
+          resource: dynamicFieldResource('form', form.code),
+          field: 'receipt',
+          state: 'editable',
+          delegable: 'hidden',
+          enabled: true,
+        },
+        m,
+      ),
+    );
+    try {
+      const blocked = await document(peerToken, fin.id);
+      expect(blocked.blocked).toBe(true);
+      expect(
+        blocked.fields.some((f: { field: string }) => f.field === 'receipt'),
+      ).toBe(false);
+      await approve(peerToken, fin).expect(400);
+      await approve(peerToken, fin, { receipt: '禁止填写' }).expect(400);
+    } finally {
+      await within((m) => catalog.update([rule], { enabled: false }, m));
+    }
+    const result = await approve(peerToken, fin, {
+      receipt: 'BANK-873',
+    }).expect(200);
+    expect(result.body.data.status).toBe('approved');
+    const done = await document(peerToken, fin.id);
+    expect(done.values.receipt).toBe('BANK-873');
+    expect(done.fieldStates.receipt).toBe('readonly');
+    const cash = await start('现金');
+    await approve(peerToken, await pending(cash, peerToken)).expect(200);
+    const again = await start();
+    const back = await pending(again, peerToken);
+    await post('workflow/task/reject', peerToken, {
+      id: back.id,
+      version: back.version,
+      comment: '请补充付款信息',
+    }).expect(200);
   });
 
   it('T86 送审锁单、驳回再送、撤回、审批回写失败回滚和历史快照', async () => {
