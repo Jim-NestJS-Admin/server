@@ -112,6 +112,7 @@ export function parseWorkflow(
     'schemaVersion',
     'attendanceDateField',
     'resumeRejected',
+    'subprocessId',
     'nodes',
   ]);
   if (root.schemaVersion !== 1)
@@ -629,6 +630,18 @@ export function parseWorkflow(
     schemaVersion: 1,
     nodes: nodes(root.nodes, 'data.designer.nodes', 0),
   };
+  if (root.subprocessId !== undefined) {
+    if (
+      typeof root.subprocessId !== 'string' ||
+      !DB_ID.test(root.subprocessId) ||
+      root.resumeRejected
+    )
+      workflowInvalid(
+        'data.designer.subprocessId',
+        '请选择有效的子流程版本，子流程退回后须从头审批',
+      );
+    designer.subprocessId = root.subprocessId;
+  }
   if (root.resumeRejected !== undefined) {
     if (
       typeof root.resumeRejected !== 'boolean' ||

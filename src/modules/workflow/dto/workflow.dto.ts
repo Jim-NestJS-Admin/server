@@ -149,6 +149,8 @@ export class WorkflowNode {
   WorkflowTimeout,
 )
 export class WorkflowDesignerDto {
+  @ApiPropertyOptional({ description: '末尾嵌入的已发布流程版本编号' })
+  subprocessId?: string;
   @ApiPropertyOptional() resumeRejected?: boolean;
   @ApiPropertyOptional({ description: '请假考勤对应的主单日期字段' })
   attendanceDateField?: string;

@@ -19937,6 +19937,10 @@
               1
             ],
             "type": "number"
+          },
+          "subprocessId": {
+            "description": "末尾嵌入的已发布流程版本编号",
+            "type": "string"
           }
         },
         "required": [

@@ -2389,6 +2389,108 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       }
     },
   );
+  it('T96 复用已发布流程，必须同一主表单，父子节点独立且不可嵌套', async () => {
+    const token = tokens[0]!;
+    await context.run({ tenantId: tenants[0] }, () =>
+      app.get(CodeRuleService).ensureDocumentDefaults(),
+    );
+    const form = (
+      await post('form/definition/add', token, {
+        data: {
+          name: '复用评审主单',
+          designer: {
+            schemaVersion: 1,
+            rule: [
+              { type: 'input', field: 'memo', title: '用途', $required: true },
+            ],
+          },
+        },
+      }).expect(200)
+    ).body.data;
+    const add = (
+      name: string,
+      user: string,
+      subprocessId?: string,
+      formDefinitionId: string = form.id,
+    ) =>
+      post('workflow/definition/add', token, {
+        data: {
+          name,
+          category: '行政',
+          description: '复用审查',
+          formDefinitionId,
+          designer: {
+            schemaVersion: 1,
+            subprocessId,
+            nodes: [
+              {
+                id: 'review',
+                name: '复核',
+                type: 'approve',
+                actor: { type: 'users', ids: [user] },
+                mode: 'all',
+                empty: 'stop',
+                skipRepeated: false,
+                rejectTo: 'applicant',
+              },
+            ],
+          },
+        },
+      });
+    const publish = (flow: { id: string; version: number }) =>
+      post('workflow/definition/publish', token, {
+        id: flow.id,
+        version: flow.version,
+      }).expect(200);
+    const child = (await add('合规', peerId).expect(200)).body.data;
+    await add('引用草稿', users[0]!, child.id).expect(404);
+    await publish(child);
+    const other = (
+      await post('form/definition/add', token, {
+        data: {
+          name: '另一张评审单',
+          designer: {
+            schemaVersion: 1,
+            rule: [
+              { type: 'input', field: 'memo', title: '用途', $required: true },
+            ],
+          },
+        },
+      }).expect(200)
+    ).body.data;
+    await add('不同主单', users[0]!, child.id, other.id).expect(404);
+    const parent = (await add('合同审查', users[0]!, child.id).expect(200)).body
+      .data;
+    await publish(parent);
+    await add('禁止嵌套', users[0]!, parent.id).expect(400);
+    const id = (
+      await post('workflow/instance/start-application', token, {
+        definitionId: parent.id,
+        values: { memo: '新项目' },
+      }).expect(200)
+    ).body.data.id;
+    const pending = async (who: string) =>
+      (
+        await post('workflow/task/page', who, {
+          eq: { instanceId: id, status: 'pending', kind: 'approve' },
+        }).expect(200)
+      ).body.data.list[0];
+    expect(await pending(peerToken)).toBeUndefined();
+    for (const who of [token, peerToken]) {
+      const task = await pending(who);
+      expect(task.nodeId).toBe(
+        who === token ? 'review' : 'sub' + child.id + '_0',
+      );
+      await post('workflow/task/approve', who, {
+        id: task.id,
+        version: task.version,
+      }).expect(200);
+    }
+    expect(
+      (await post('workflow/instance/document', token, { id }).expect(200)).body
+        .data.instance.status,
+    ).toBe('approved');
+  });
   it('T93 仅补充说明时回到驳回人，修改主单后从第一步重新审批', async () => {
     const token = tokens[0]!;
     await context.run({ tenantId: tenants[0] }, () =>

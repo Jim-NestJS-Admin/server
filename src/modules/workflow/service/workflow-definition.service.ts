@@ -1,3 +1,4 @@
+import { PermissionService } from '../../../core/permission/permission.service.js';
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { EntityManager } from 'typeorm';
@@ -194,6 +195,7 @@ export class WorkflowDefinitionService
     code?: string;
   }>();
   constructor(
+    private readonly permissionService: PermissionService,
     readonly sources: BusinessSources,
     private readonly forms: FormDefinitionService,
     private readonly directory: SystemDirectory,
@@ -223,21 +225,89 @@ export class WorkflowDefinitionService
   }
   private async prepare(
     binding: Partial<
-      Pick<WorkflowDefinition, 'formDefinitionId' | 'businessType'>
+      Pick<WorkflowDefinition, 'formDefinitionId' | 'businessType' | 'code'>
     >,
     designer: unknown,
     manager: EntityManager,
+    recheck = false,
   ) {
     const { formDefinitionId, businessType } = binding;
     if (Boolean(formDefinitionId) === Boolean(businessType))
       throw crudErrors.badRequest('请选择且仅选择一个审批对象');
-    const parsed = businessType
+    let parsed = businessType
       ? parseWorkflow(
           designer,
           (await this.sources.require(businessType)).fields,
           'hidden',
         )
       : await this.parseForm(formDefinitionId!, designer, manager);
+    const childId = parsed.designer.subprocessId;
+    if (childId) {
+      if (businessType || !formDefinitionId)
+        workflowInvalid(
+          'data.designer.subprocessId',
+          '子流程需要绑定同一版本的主表单',
+        );
+      if (
+        !(await this.permissionService.permissions()).codes.includes(
+          'workflow:definition:info',
+        )
+      )
+        throw crudErrors.notFound();
+      const source = await this.select(manager, 'info')
+        .andWhere(
+          'e.id=:childId AND e.status=:published AND e.formDefinitionId=:formId',
+          { childId, published: 'published', formId: formDefinitionId },
+        )
+        .setLock('pessimistic_read')
+        .getOne();
+      if (!source || !this.toRow(source).designer || !this.toRow(source).name)
+        throw crudErrors.notFound();
+      const child = source.designer;
+      const code = this.saving.getStore()?.code ?? binding.code;
+      if (
+        source.code === code ||
+        source.businessType ||
+        child.subprocessId ||
+        child.attendanceDateField ||
+        child.resumeRejected ||
+        child.nodes.some((n) => n.branches || n.skipRepeated || n.reviewForms)
+      )
+        workflowInvalid(
+          'data.designer.subprocessId',
+          '请选择不含嵌套、分支、跳过、复核或独立结果处理的其他直线流程',
+        );
+      // 发布时重新取固定版本并校验编译摘要，不接受客户端覆盖子流程节点。
+      const prefix = 'sub' + childId + '_';
+      const main = parsed.designer.nodes.filter(
+        (n) => !n.id.startsWith(prefix),
+      );
+      if (main.length !== parsed.designer.nodes.length && !recheck)
+        workflowInvalid(
+          'data.designer.nodes',
+          '主流程节点编号与子流程保留前缀冲突',
+        );
+      if (!requiresApproval(main))
+        workflowInvalid('data.designer.nodes', '主流程须包含审批节点');
+      const appended = child.nodes.map((n, index) =>
+        Object.assign(structuredClone(n), {
+          id: prefix + index,
+          name: (
+            '[' +
+            source.name.replace(/[<>$]/g, '').slice(0, 18) +
+            ' v' +
+            source.revision +
+            '] ' +
+            n.name
+          ).slice(0, 50),
+        }),
+      );
+      parsed = await this.parseForm(
+        formDefinitionId,
+        Object.assign(parsed.designer, { nodes: [...main, ...appended] }),
+        manager,
+      );
+    }
     const nodes = runtimeNodes(parsed.designer);
     if (businessType && nodes.some((n) => n.allowDelegation))
       workflowInvalid('data.designer.nodes', '业务单据不支持自动委托');
@@ -428,7 +498,7 @@ export class WorkflowDefinitionService
         .getOne();
       if (newer)
         throw crudErrors.badRequest('已有更新的发布版本，不能发布旧草稿');
-      const parsed = await this.prepare(row, row.designer, tx.manager);
+      const parsed = await this.prepare(row, row.designer, tx.manager, true);
       const compiled = compileWorkflow(
         parsed.designer,
         `wf_${row.code}_v${row.revision}`,
