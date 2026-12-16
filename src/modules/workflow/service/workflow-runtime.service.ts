@@ -49,6 +49,7 @@ import {
   runtimeNodes,
   workflowProgress,
 } from './workflow-plan.js';
+import { FormTaskService } from '../../form/service/form-task.service.js';
 import { workflowFailure } from './workflow-failure.js';
 
 @Injectable()
@@ -59,6 +60,7 @@ export class WorkflowRuntimeService {
     private readonly repos: TenantRepositoryFactory,
     private readonly definitions: WorkflowDefinitionService,
     private readonly submissions: FormSubmissionService,
+    private readonly taskForms: FormTaskService,
     private readonly directory: SystemDirectory,
     private readonly instances: WorkflowInstanceService,
     private readonly tasks: WorkflowTaskService,
@@ -398,6 +400,29 @@ export class WorkflowRuntimeService {
         throw crudErrors.notFound();
       if (instance.actors[task.nodeId]?.[task.actorIndex] !== userId)
         throw this.conflict('待办与办理人快照不一致');
+      const taskFormId = runtimeNodes(instance.designer).find(
+        (node) => node.id === task.nodeId,
+      )?.taskFormId;
+      if (
+        body.taskValues !== undefined &&
+        (!taskFormId || action !== 'approve')
+      )
+        throw crudErrors.badRequest('只能在同意时提交本节点的办理表单');
+      if (action === 'approve' && taskFormId) {
+        if (!body.taskValues) throw crudErrors.badRequest('请填写本次办理表单');
+        await this.taskForms.submit(
+          {
+            instanceId: instance.id,
+            taskId: task.id,
+            round: task.round,
+            actorIndex: task.actorIndex,
+            nodeId: task.nodeId,
+            definitionId: taskFormId,
+          },
+          body.taskValues,
+          manager,
+        );
+      }
       const ids = body.attachmentIds ?? [];
       if (!(await this.attachments.owned(ids, userId, manager)))
         throw crudErrors.badRequest('附件必须是本人已上传且仍有效的文件');
@@ -625,6 +650,7 @@ export class WorkflowRuntimeService {
     id: string,
     taskId?: string,
     previewValues?: Record<string, unknown>,
+    taskValues?: Record<string, unknown>,
   ) {
     return this.reading(async (manager) => {
       await this.instances.available(id, manager);
@@ -695,7 +721,40 @@ export class WorkflowRuntimeService {
                   instance.status === 'running',
                 ),
       };
-      if (!instance.submissionId && previewValues)
+      const nodes = runtimeNodes(instance.designer);
+      const bound =
+        selected &&
+        selected.kind === 'approve' &&
+        selected.status === 'pending' &&
+        selected.round === instance.round &&
+        instance.status === 'running'
+          ? nodes.find((n) => n.id === selected.nodeId)?.taskFormId
+          : undefined;
+      if (taskValues && !bound)
+        throw crudErrors.badRequest('当前待办没有可填的办理表单');
+      const taskForm = bound
+        ? await this.taskForms.preview(bound, taskValues ?? {}, manager)
+        : undefined;
+      const review = (selected ? [selected] : eligible).some(
+        (task) =>
+          task.round === instance.round &&
+          task.kind === 'approve' &&
+          ['pending', 'approved'].includes(task.status) &&
+          nodes.some((node) => node.id === task.nodeId && node.reviewForms),
+      );
+      const history =
+        nodes.some((node) => node.taskFormId) && !previewValues
+          ? await this.taskForms.history(
+              id,
+              review ? instance.round : undefined,
+              manager,
+            )
+          : [];
+      if (
+        !instance.submissionId &&
+        previewValues &&
+        Object.keys(previewValues).length
+      )
         throw crudErrors.badRequest('业务单据只读');
       const form = !instance.submissionId
         ? undefined
@@ -732,7 +791,12 @@ export class WorkflowRuntimeService {
         .orderBy('t.id', 'ASC')
         .getMany();
       const members = await this.directory.workflowMemberSummaries(
-        [...new Set(allTasks.map((task) => task.assigneeId))],
+        [
+          ...new Set([
+            ...allTasks.map((task) => task.assigneeId),
+            ...history.map((item) => item.actorId),
+          ]),
+        ],
         manager,
       );
       const progress = workflowProgress(instance.designer.nodes, (node) => {
@@ -769,6 +833,17 @@ export class WorkflowRuntimeService {
       });
       return {
         instance: visible,
+        ...(taskForm ? { taskForm } : {}),
+        ...(!previewValues && history.length
+          ? {
+              taskForms: history.map(({ actorId, nodeId, ...item }) => ({
+                ...item,
+                actorName: members.get(actorId)?.name ?? '成员不可用',
+                nodeName:
+                  nodes.find((node) => node.id === nodeId)?.name ?? nodeId,
+              })),
+            }
+          : {}),
         ...(form
           ? { form }
           : {

@@ -102,6 +102,10 @@ export class WorkflowNode {
     'sequential' | 'all' | 'any';
   @ApiPropertyOptional({ enum: ['pass', 'administrator', 'stop'] }) empty?:
     'pass' | 'administrator' | 'stop';
+  @ApiPropertyOptional({ description: '办理表单固定版本编号' })
+  taskFormId?: string;
+  @ApiPropertyOptional({ description: '可查看本轮已提交且有权限的办理表单' })
+  reviewForms?: boolean;
   @ApiPropertyOptional() skipRepeated?: boolean;
   @ApiPropertyOptional({ enum: ['applicant'] }) rejectTo?: 'applicant';
   @ApiPropertyOptional({ type: () => WorkflowTimeout })

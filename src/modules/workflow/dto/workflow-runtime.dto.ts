@@ -85,6 +85,14 @@ export class ApproveWorkflowBody {
   @ApiPropertyOptional({
     type: 'object',
     additionalProperties: true,
+    description: '当前待办的独立办理表单，同意时提交',
+  })
+  @IsOptional()
+  @IsObject()
+  taskValues?: Record<string, unknown>;
+  @ApiPropertyOptional({
+    type: 'object',
+    additionalProperties: true,
     description: '仅当前节点可编辑的表单字段',
   })
   @IsOptional()
@@ -147,11 +155,19 @@ export class WorkflowAttachmentBody extends WorkflowDocumentBody {
   @ApiProperty() @Matches(ID_PATTERN) fileId!: string;
 }
 export class WorkflowPreviewBody extends WorkflowDocumentBody {
+  @ApiPropertyOptional({ type: 'object', additionalProperties: true })
+  @IsOptional()
+  @IsObject()
+  taskValues?: Record<string, unknown>;
   @ApiProperty({ type: 'object', additionalProperties: true })
   @IsObject()
   values!: Record<string, unknown>;
 }
 export class WorkflowFormView {
+  @ApiPropertyOptional({
+    description: '当前办理人无权填写必填项，仍可驳回或转交',
+  })
+  blocked?: boolean;
   @ApiProperty() id!: string;
   @ApiProperty() definitionId!: string;
   @ApiProperty() name!: string;
@@ -225,7 +241,17 @@ export class WorkflowProgressNode {
   @ApiPropertyOptional({ type: () => [WorkflowProgressBranch] })
   branches?: WorkflowProgressBranch[];
 }
+export class TaskFormRecord {
+  @ApiProperty() taskId!: string;
+  @ApiProperty() round!: number;
+  @ApiProperty() nodeName!: string;
+  @ApiProperty() actorName!: string;
+  @ApiProperty() submittedAt!: string;
+  @ApiProperty({ type: WorkflowFormView }) form!: WorkflowFormView;
+}
 export class WorkflowDocumentResult {
+  @ApiPropertyOptional({ type: WorkflowFormView }) taskForm?: WorkflowFormView;
+  @ApiPropertyOptional({ type: [TaskFormRecord] }) taskForms?: TaskFormRecord[];
   @ApiProperty({ type: WorkflowInstance }) instance!: WorkflowInstance;
   @ApiPropertyOptional({ type: WorkflowFormView }) form?: WorkflowFormView;
   @ApiPropertyOptional() businessVersionId?: string;

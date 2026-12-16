@@ -363,6 +363,30 @@ export class FormSubmissionService extends BaseService<FormSubmission> {
       ),
     );
   }
+  async generateCodes(
+    definition: Awaited<ReturnType<FormDefinitionService['forSubmission']>>,
+    values: Record<string, unknown>,
+    manager: EntityManager,
+  ) {
+    const fields = definition.fields.filter((f) => f.generated);
+    const results = fields.length
+      ? await this.codesService.nextManyInTx(
+          manager,
+          fields.map((f) => ({
+            usageKey: fieldUsageKey('form', definition.code, f.field),
+            count: 1,
+          })),
+        )
+      : [];
+    const codes: Record<string, string> = {};
+    fields.forEach((field, i) => {
+      const value = results[i]!.codes[0]!;
+      values[field.field] = value;
+      codes[field.field] = value;
+    });
+    validateFormValues(definition, values, true);
+    return codes;
+  }
   protected override async beforeAdd(
     data: Partial<FormSubmission>,
     tx: CrudTx,
@@ -400,23 +424,7 @@ export class FormSubmissionService extends BaseService<FormSubmission> {
             { field: `data.values.${key}`, messages: ['该字段当前不可填写'] },
           ]);
       }
-    const fields = definition.fields.filter((f) => f.generated);
-    const results = fields.length
-      ? await this.codesService.nextManyInTx(
-          tx.manager,
-          fields.map((f) => ({
-            usageKey: fieldUsageKey('form', definition.code, f.field),
-            count: 1,
-          })),
-        )
-      : [];
-    data.codes = {};
-    fields.forEach((field, i) => {
-      const value = results[i]!.codes[0]!;
-      data.values![field.field] = value;
-      data.codes![field.field] = value;
-    });
-    validateFormValues(definition, data.values, true);
+    data.codes = await this.generateCodes(definition, data.values, tx.manager);
     data.fieldTitles = Object.fromEntries(
       definition.fields.map((f) => [f.field, f.title]),
     );

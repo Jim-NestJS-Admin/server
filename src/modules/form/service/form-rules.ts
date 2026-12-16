@@ -571,11 +571,12 @@ export function validateFormValues(
   definition: { fields: FormFieldDto[]; designer: FormDesignerDto },
   data: unknown,
   generatedValues = false,
+  path = 'data',
 ): void {
   const values = object(data, 'data'),
     errors: { field: string; messages: string[] }[] = [];
   const add = (field: string, message: string) =>
-    errors.push({ field: `data.${field}`, messages: [message] });
+    errors.push({ field: `${path}.${field}`, messages: [message] });
   const known = new Set(definition.fields.map((f) => f.field));
   for (const key of Object.keys(values))
     if (!known.has(key) || DANGEROUS.has(key)) add(key, '未知字段，不允许提交');

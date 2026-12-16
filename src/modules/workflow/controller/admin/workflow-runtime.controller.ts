@@ -148,7 +148,12 @@ export class WorkflowInstanceController extends BaseController<WorkflowInstance>
   @ApiResult(WorkflowDocumentResult)
   @ApiErrors(400, 403, 404)
   preview(@Body() body: WorkflowPreviewBody) {
-    return this.runtime.documentView(body.id, body.taskId, body.values);
+    return this.runtime.documentView(
+      body.id,
+      body.taskId,
+      body.values,
+      body.taskValues,
+    );
   }
 
   @Post('withdraw')
