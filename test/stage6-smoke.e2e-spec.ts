@@ -234,13 +234,16 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       config.set('AUTH_ADMIN_ORIGINS', oldOrigins);
     }
   }, 40000);
-  it('OIDC 单点登录只授予身份，两套应用复用同一后台会话', async () => {
+  it('T100 OIDC 身份应用共享会话，退出后 A 和 B 失效且另一会话 C 仍可用', async () => {
     const agent = request.agent(app.getHttpServer());
     const verifier = 'sso-pkce-verifier-'.repeat(3);
     const challenge = createHash('sha256').update(verifier).digest('base64url');
     const secret = randomUUID().replaceAll('-', '');
     const subjects: string[] = [];
-    for (const name of ['独立测试应用 A', '独立测试应用 B']) {
+    const browserSession = await login(0);
+    const clients: string[] = [];
+    for (const name of ['独立测试应用 A', '独立测试应用 B', '独立测试应用 C']) {
+      const sourceSession = name.endsWith('C') ? tokens[0] : browserSession;
       const redirect = 'https://sso-test.example/callback';
       const created = await post('oauth/client/save', tokens[0], {
         name,
@@ -281,12 +284,12 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       const detail = await agent
         .get('/admin/oauth/interaction')
         .query({ uid })
-        .set('Authorization', `Bearer ${tokens[0]}`)
+        .set('Authorization', `Bearer ${sourceSession}`)
         .expect(200);
       expect(detail.body.data).toMatchObject({ sso: true, scopes: [] });
       const consent = await agent
         .post('/admin/oauth/interaction/complete')
-        .set('Authorization', `Bearer ${tokens[0]}`)
+        .set('Authorization', `Bearer ${sourceSession}`)
         .set('Idempotency-Key', randomUUID())
         .send({ uid, approve: true, scopes: [] })
         .expect(200);
@@ -313,9 +316,26 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         .get('/oauth/userinfo')
         .set('Authorization', `Bearer ${token.body.access_token}`)
         .expect(200);
+      clients.push(token.body.access_token);
       subjects.push(identity.body.sub);
     }
+    await http()
+      .post('/admin/auth/logout')
+      .set('Origin', 'http://localhost:8848')
+      .set('X-Tenant-Code', codes[0])
+      .set('Authorization', 'Bearer ' + browserSession)
+      .expect(200);
+    for (const value of clients.slice(0, 2))
+      await agent
+        .get('/oauth/userinfo')
+        .set('Authorization', 'Bearer ' + value)
+        .expect(401);
+    await agent
+      .get('/oauth/userinfo')
+      .set('Authorization', 'Bearer ' + clients[2])
+      .expect(200);
     expect(subjects).toEqual([
+      tenants[0] + ':' + users[0] + ':0',
       `${tenants[0]}:${users[0]}:0`,
       `${tenants[0]}:${users[0]}:0`,
     ]);

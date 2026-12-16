@@ -21,6 +21,8 @@ import { TenantSource } from '../../../core/tenant/tenant-source.js';
 import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.js';
 import { PermissionService } from '../../../core/permission/permission.service.js';
 import { PasswordHasher } from '../../../core/auth/password.js';
+import { readBearer } from '../../../core/auth/http.js';
+import { TokenService } from '../../../core/auth/token.service.js';
 import { SessionService } from '../../../core/auth/session.service.js';
 import { IdempotencyLedger } from '../../../core/security/idempotency.ledger.js';
 import { crudErrors } from '../../../core/crud/crud.errors.js';
@@ -54,6 +56,7 @@ export class OAuthRuntimeService {
     private readonly tenants: TenantSource,
     private readonly permissions: PermissionService,
     private readonly sessions: SessionService,
+    private readonly tokens: TokenService,
     private readonly system: SystemOAuthService,
     private readonly ledger: IdempotencyLedger,
     private readonly redis: RedisService,
@@ -185,7 +188,16 @@ export class OAuthRuntimeService {
               (principal.orgId !== null && grant.orgId !== principal.orgId)
             )
               return undefined;
-            await this.active(grant);
+            try {
+              await this.active(grant);
+            } catch (error) {
+              if (
+                error instanceof errors.InvalidGrant &&
+                _ctx.oidc.route === 'userinfo'
+              )
+                return undefined;
+              throw error;
+            }
           }
           return { accountId: id, claims: async () => ({ sub: id }) };
         });
@@ -236,14 +248,29 @@ export class OAuthRuntimeService {
         }
       : null;
   }
+  /** 身份应用只复用发起授权的后台会话。普通 OAuth 授权沿用独立有效期。 */
+  private async ssoBinding(req: Request) {
+    const bearer = readBearer(req);
+    const claims = bearer ? await this.tokens.verify(bearer) : null;
+    const principal = this.context.current();
+    if (
+      !claims ||
+      claims.userId !== principal.userId ||
+      claims.tenantId !== principal.tenantId ||
+      claims.orgId !== principal.orgId
+    )
+      throw new errors.InvalidGrant('后台会话已失效');
+    return claims.sessionId + ':' + claims.sessionVersion;
+  }
   private async active(grant: OAuthGrant) {
     const tenantId = this.context.current().tenantId,
       client = await this.clients.find(grant.clientId);
+    const live = await this.redis.call((r) =>
+      r.get(this.adapter.key('live', grant.grantId)),
+    );
     if (
       !grant.active ||
-      !(await this.redis.call((r) =>
-        r.exists(this.adapter.key('live', grant.grantId)),
-      )) ||
+      !live ||
       !client?.enabled ||
       client.version !== grant.clientVersion ||
       !(await this.tenants.byId(tenantId))?.enabled ||
@@ -252,6 +279,21 @@ export class OAuthRuntimeService {
       !(await this.system.identity(grant.ownerId))
     )
       throw new errors.InvalidGrant('授权已失效');
+    if (isSsoClient(client)) {
+      // 旧的通用标记不包含会话绑定，需重新登录。应用访问不能续期后台空闲会话。
+      const binding = /^([\da-f-]{36}):([1-9]\d*)$/.exec(live);
+      if (
+        !binding ||
+        !(await this.sessions.verify(
+          tenantId,
+          binding[1]!,
+          grant.ownerId,
+          Number(binding[2]),
+          false,
+        ))
+      )
+        throw new errors.InvalidGrant('后台会话已失效');
+    }
     await this.context.run(
       { tenantId, userId: grant.ownerId, orgId: grant.orgId },
       () => this.permissions.permissions(),
@@ -441,9 +483,10 @@ export class OAuthRuntimeService {
             detail.scopes.filter((scope) => !body.scopes.includes(scope)),
           );
         }
+        const binding = detail.sso ? await this.ssoBinding(req) : '1';
         const grantId = await grant.save();
         await this.redis.call((r) =>
-          r.set(this.adapter.key('live', grantId), '1', 'EX', 86400 * 7),
+          r.set(this.adapter.key('live', grantId), binding, 'EX', 86400 * 7),
         );
         await this.repos.for(OAuthGrant).insert(
           {
