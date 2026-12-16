@@ -222,6 +222,13 @@ export const DEFAULT_MENUS: DirectorySeed[] = [
         buttonPrefixes: ['platform:realtime'],
       },
       crud('套餐管理', 'platform/package'),
+      {
+        title: '运行监控',
+        path: '/platform/monitor',
+        component: 'platform/monitor',
+        permission: 'platform:monitor:info',
+        buttonPrefixes: [],
+      },
     ],
   },
   {

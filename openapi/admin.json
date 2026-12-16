@@ -11677,6 +11677,45 @@
         ],
         "type": "object"
       },
+      "RuntimeSnapshot": {
+        "properties": {
+          "database": {
+            "type": "boolean"
+          },
+          "elapsedMs": {
+            "type": "number"
+          },
+          "heapTotalBytes": {
+            "type": "number"
+          },
+          "heapUsedBytes": {
+            "type": "number"
+          },
+          "redis": {
+            "type": "boolean"
+          },
+          "rssBytes": {
+            "type": "number"
+          },
+          "sampledAt": {
+            "type": "string"
+          },
+          "uptimeSeconds": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "sampledAt",
+          "uptimeSeconds",
+          "rssBytes",
+          "heapUsedBytes",
+          "heapTotalBytes",
+          "database",
+          "redis",
+          "elapsedMs"
+        ],
+        "type": "object"
+      },
       "SaveBody": {
         "properties": {
           "config": {
@@ -32498,6 +32537,52 @@
         ],
         "x-permission": {
           "code": "order:test:update",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/platform/monitor/info": {
+      "get": {
+        "operationId": "platformMonitorInfo",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/RuntimeSnapshot"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "查看当前服务进程与依赖健康状态",
+        "tags": [
+          "RuntimeMonitor"
+        ],
+        "x-permission": {
+          "code": "platform:monitor:info",
           "risk": "normal"
         }
       }

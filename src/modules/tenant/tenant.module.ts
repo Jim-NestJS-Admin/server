@@ -1,3 +1,4 @@
+import { RuntimeMonitorController } from './controller/admin/monitor.controller.js';
 import { Module } from '@nestjs/common';
 import { TenantDirectoryModule } from './tenant-directory.module.js';
 import { TenantQuotaModule } from './tenant-quota.module.js';
@@ -26,7 +27,11 @@ import { TenantSeedService } from './service/tenant-seed.service.js';
     PlatformOnlyGuard,
     TenantSeedService,
   ],
-  controllers: [PlatformTenantController, PlatformPackageController],
+  controllers: [
+    RuntimeMonitorController,
+    PlatformTenantController,
+    PlatformPackageController,
+  ],
   exports: [TenantSeedService],
 })
 export class TenantModule {}

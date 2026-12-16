@@ -244,6 +244,22 @@ describe('T31 平台租户管理、初始化与事务配额', () => {
       ),
     );
   });
+  it('T98 只有平台可读进程快照，响应不包含主机和连接信息', async () => {
+    await get('platform/monitor/info', '1', tenantUser).expect(403);
+    const response = await get('platform/monitor/info').expect(200);
+    expect(response.headers['cache-control']).toContain('no-store');
+    expect(response.body.data).toEqual({
+      sampledAt: expect.any(String),
+      uptimeSeconds: expect.any(Number),
+      rssBytes: expect.any(Number),
+      heapUsedBytes: expect.any(Number),
+      heapTotalBytes: expect.any(Number),
+      database: true,
+      redis: true,
+      elapsedMs: expect.any(Number),
+    });
+    expect(response.body.data.rssBytes).toBeGreaterThan(0);
+  });
   it('schema和OpenAPI保留新增能力及固定operationId，套餐菜单树含按钮且无平台菜单', async () => {
     const schema = (await get('platform/tenant/schema').expect(200)).body.data;
     expect(schema.api).toContain('add');
