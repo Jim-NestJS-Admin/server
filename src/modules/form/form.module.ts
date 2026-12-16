@@ -1,3 +1,4 @@
+import { FileUsageModule } from '../file/file-usage.module.js';
 import { FormTaskService } from './service/form-task.service.js';
 import { FormTaskEntry } from './entity/form-task-entry.entity.js';
 import { FormReferences } from './service/form-references.js';
@@ -13,6 +14,7 @@ import { SystemModule } from '../system/system.module.js';
 
 @Module({
   imports: [
+    FileUsageModule,
     SystemModule,
     TypeOrmModule.forFeature([FormDefinition, FormSubmission, FormTaskEntry]),
   ],

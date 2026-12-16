@@ -28,6 +28,10 @@ export class FileAssetEntity extends BaseEntity {
   objectKey: string;
 
   @ApiHideProperty()
+  @Column({ type: 'boolean', default: false, select: false })
+  formAttachment: boolean;
+
+  @ApiHideProperty()
   @Column({ type: 'char', length: 64, select: false })
   sha256: string;
 }

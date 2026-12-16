@@ -354,7 +354,10 @@ export class FormSubmissionService extends BaseService<FormSubmission> {
     const values = { ...row.values, ...access.changes, ...patch };
     if (validateComplete) {
       validateFormValues(definition, values, true);
-      await this.references.validate(definition.fields, patch, manager);
+      await this.references.validate(definition.fields, patch, manager, {
+        ...row.values,
+        ...access.changes,
+      });
     }
     return Object.fromEntries(
       Object.entries(values).filter(

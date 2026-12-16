@@ -150,6 +150,14 @@ export class WorkflowDocumentBody {
   taskId?: string;
   @ApiProperty() @Matches(ID_PATTERN) id!: string;
 }
+export class FormAttachmentBody extends WorkflowDocumentBody {
+  @ApiPropertyOptional({ description: '办理表单记录编号，省略时查看主单' })
+  @IsOptional()
+  @Matches(ID_PATTERN)
+  entryId?: string;
+  @ApiProperty() @Matches(/^[a-z][a-zA-Z0-9_]{0,63}$/) field!: string;
+  @ApiProperty() @Matches(ID_PATTERN) fileId!: string;
+}
 export class WorkflowAttachmentBody extends WorkflowDocumentBody {
   @ApiProperty() @Matches(ID_PATTERN) recordId!: string;
   @ApiProperty() @Matches(ID_PATTERN) fileId!: string;

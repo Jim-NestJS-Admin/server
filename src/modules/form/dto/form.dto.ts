@@ -20,6 +20,8 @@ export const FORM_TYPES = [
   'radio',
   'checkbox',
   'datePicker',
+  'attachments',
+  'detailTable',
 ] as const;
 export const VALUE_TYPES = [
   'string',
@@ -41,7 +43,16 @@ export class FormValidationDto {
   @ApiPropertyOptional() max?: number;
   @ApiPropertyOptional({ enum: ['email', 'url'] }) format?: 'email' | 'url';
 }
+export class DetailColumnDto {
+  @ApiProperty() field!: string;
+  @ApiProperty() title!: string;
+  @ApiProperty({ enum: ['text', 'number', 'quantity', 'price'] }) kind!:
+    'text' | 'number' | 'quantity' | 'price';
+  @ApiProperty() required!: boolean;
+}
 export class FormFieldDto {
+  @ApiPropertyOptional({ type: [DetailColumnDto] }) columns?: DetailColumnDto[];
+
   @ApiPropertyOptional({ enum: ['cms/content'], description: '关联的业务资源' })
   reference?: 'cms/content';
   @ApiPropertyOptional({ description: '保存时由编码规则生成，不接受用户填写' })

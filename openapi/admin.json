@@ -4113,6 +4113,35 @@
         },
         "type": "object"
       },
+      "DetailColumnDto": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "text",
+              "number",
+              "quantity",
+              "price"
+            ],
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "title",
+          "kind",
+          "required"
+        ],
+        "type": "object"
+      },
       "DictionaryOption": {
         "properties": {
           "label": {
@@ -4718,6 +4747,33 @@
         ],
         "type": "object"
       },
+      "FormAttachmentBody": {
+        "properties": {
+          "entryId": {
+            "description": "办理表单记录编号，省略时查看主单",
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "fileId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "taskId": {
+            "description": "从本人待办打开时指定，编辑权限只按此待办计算；不传则只读查看",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "field",
+          "fileId"
+        ],
+        "type": "object"
+      },
       "FormDefinition": {
         "properties": {
           "archived": {
@@ -5249,6 +5305,12 @@
             ],
             "type": "string"
           },
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/DetailColumnDto"
+            },
+            "type": "array"
+          },
           "component": {
             "enum": [
               "input",
@@ -5257,7 +5319,9 @@
               "select",
               "radio",
               "checkbox",
-              "datePicker"
+              "datePicker",
+              "attachments",
+              "detailTable"
             ],
             "type": "string"
           },
@@ -26235,6 +26299,137 @@
         }
       }
     },
+    "/admin/file/asset/form-upload": {
+      "post": {
+        "operationId": "fileAssetFormUpload",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/FileReceipt"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4004：数据不存在或无权访问"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": ""
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "上传受保护的表单附件",
+        "tags": [
+          "文件"
+        ],
+        "x-permission": {
+          "code": "file:asset:upload",
+          "risk": "normal"
+        }
+      }
+    },
     "/admin/file/asset/info": {
       "post": {
         "operationId": "fileAssetInfo",
@@ -44169,6 +44364,73 @@
         ],
         "x-permission": {
           "code": "workflow:instance:add",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/workflow/instance/form-attachment": {
+      "post": {
+        "operationId": "workflowInstanceFormAttachment",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FormAttachmentBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          },
+          "403": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4003：没有权限"
+          },
+          "404": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4004：数据不存在或无权访问"
+          }
+        },
+        "summary": "按实例和字段权限下载主单或办理表单附件",
+        "tags": [
+          "workflow/instance 审批申请"
+        ],
+        "x-permission": {
+          "code": "workflow:instance:info",
           "risk": "normal"
         }
       }

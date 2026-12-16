@@ -1,3 +1,4 @@
+import { validateRows } from './detail-rows.js';
 import { BusinessException } from '../../../core/exceptions/business.exception.js';
 import { parseFormDesigner, validateFormValues } from './form-rules.js';
 
@@ -334,4 +335,70 @@ describe('T35 版本字段清单提交校验', () => {
     v2.linkages[2].whenTrue = [{ label: '外部值', value: 'x' }];
     expect(() => parseFormDesigner(v2)).toThrow();
   });
+});
+
+it('T84 逐行校验、数量上限、精确合计和配置白名单', () => {
+  const columns = [
+    { field: 'sku', title: '商品', kind: 'text', required: true },
+    { field: 'qty', title: '数量', kind: 'quantity', required: true },
+    { field: 'price', title: '单价', kind: 'price', required: true },
+  ] as const;
+  const def = (cols: readonly object[] = columns) =>
+    parseFormDesigner(
+      design([
+        {
+          type: 'detailTable',
+          field: 'rows',
+          title: '明细',
+          props: { columns: cols },
+          $required: true,
+        },
+        {
+          type: 'attachments',
+          field: 'proof',
+          title: '凭证',
+          props: { max: 2 },
+        },
+      ]),
+    );
+  const parsed = def();
+  for (const cols of [
+    [],
+    [...columns, columns[0]],
+    [{ ...columns[0], field: 'constructor' }],
+    [{ ...columns[0], kind: 'html' }],
+  ])
+    expect(() => def(cols)).toThrow();
+  const row = { sku: '椅子', qty: 3, price: 0.1 };
+  expect(
+    validateRows([row, { ...row, price: 0.2 }], [...columns], () => {
+      throw Error();
+    }),
+  ).toBe(90n);
+  for (const [field, value] of [
+    ['price', -1],
+    ['price', 1.001],
+    ['sku', ' '],
+    ['qty', 1.1],
+    ['qty', 0],
+  ] as const)
+    errorField(
+      () =>
+        validateFormValues(parsed, { rows: [row, { ...row, [field]: value }] }),
+      'data.rows.1.' + field,
+    );
+  for (const proof of [['1', '2', '3'], ['1', '1'], ['abc'], [{ url: 'x' }]])
+    errorField(
+      () => validateFormValues(parsed, { rows: [row], proof }),
+      'data.proof',
+    );
+  errorField(
+    () => validateFormValues(parsed, { rows: [{ ...row, total: 1 }] }),
+    'data.rows.0',
+  );
+  errorField(
+    () => validateFormValues(parsed, { rows: Array(101).fill(row) }),
+    'data.rows',
+  );
+  validateFormValues(parsed, { rows: Array(100).fill(row), proof: ['1', '2'] });
 });

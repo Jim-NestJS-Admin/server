@@ -652,207 +652,254 @@ export class WorkflowRuntimeService {
     previewValues?: Record<string, unknown>,
     taskValues?: Record<string, unknown>,
   ) {
-    return this.reading(async (manager) => {
-      await this.instances.available(id, manager);
-      const userId = this.currentUser();
-      if (
-        !(await this.directory.workflowEnabledUsers([userId], manager)).length
-      )
-        throw crudErrors.notFound();
-      const own = await this.repos
-        .for(WorkflowTask)
-        .query('t', manager)
-        .andWhere('t.instanceId = :id AND t.assigneeId = :userId', {
-          id,
-          userId,
-        })
-        .orderBy('t.id', 'ASC')
-        .setLock('pessimistic_read')
-        .getMany();
-      const instance = await this.instances.shared(id, manager);
-      const eligible = own.filter((t) =>
-        ['pending', 'approved', 'rejected', 'transferred', 'copied'].includes(
-          t.status,
-        ),
-      );
-      if (userId !== instance.applicantId && !eligible.length)
-        throw crudErrors.notFound();
-      const selected = taskId
-        ? eligible.find((task) => task.id === taskId)
+    return this.reading((manager) =>
+      this.readDocument(manager, id, taskId, previewValues, taskValues),
+    );
+  }
+
+  private async readDocument(
+    manager: EntityManager,
+    id: string,
+    taskId?: string,
+    previewValues?: Record<string, unknown>,
+    taskValues?: Record<string, unknown>,
+  ) {
+    await this.instances.available(id, manager);
+    const userId = this.currentUser();
+    if (!(await this.directory.workflowEnabledUsers([userId], manager)).length)
+      throw crudErrors.notFound();
+    const own = await this.repos
+      .for(WorkflowTask)
+      .query('t', manager)
+      .andWhere('t.instanceId = :id AND t.assigneeId = :userId', {
+        id,
+        userId,
+      })
+      .orderBy('t.id', 'ASC')
+      .setLock('pessimistic_read')
+      .getMany();
+    const instance = await this.instances.shared(id, manager);
+    const eligible = own.filter((t) =>
+      ['pending', 'approved', 'rejected', 'transferred', 'copied'].includes(
+        t.status,
+      ),
+    );
+    if (userId !== instance.applicantId && !eligible.length)
+      throw crudErrors.notFound();
+    const selected = taskId
+      ? eligible.find((task) => task.id === taskId)
+      : undefined;
+    if (taskId && !selected) throw crudErrors.notFound();
+    const cap = await this.fields.delegationLimit(
+      'form:submission',
+      'values',
+      manager,
+    );
+    const requested = Object.create(null) as Record<string, FieldState>;
+    for (const task of selected ? [selected] : eligible)
+      for (const [field, state] of Object.entries(task.fieldPermissions)) {
+        const effective =
+          state === 'editable' &&
+          (!selected ||
+            task.status !== 'pending' ||
+            task.round !== instance.round ||
+            instance.status !== 'running')
+            ? 'readonly'
+            : state;
+        if (
+          !requested[field] ||
+          STATE_RANK[effective] > STATE_RANK[requested[field]!]
+        )
+          requested[field] = effective;
+      }
+    const applicant = userId === instance.applicantId && !selected;
+    const access = {
+      fields: requested,
+      cap,
+      applicant,
+      changes: instance.formChanges,
+      editable:
+        instance.businessType === 'cms/content'
+          ? false
+          : applicant
+            ? instance.status === 'returned'
+            : Boolean(
+                selected &&
+                selected.status === 'pending' &&
+                selected.round === instance.round &&
+                instance.status === 'running',
+              ),
+    };
+    const nodes = runtimeNodes(instance.designer);
+    const bound =
+      selected &&
+      selected.kind === 'approve' &&
+      selected.status === 'pending' &&
+      selected.round === instance.round &&
+      instance.status === 'running'
+        ? nodes.find((n) => n.id === selected.nodeId)?.taskFormId
         : undefined;
-      if (taskId && !selected) throw crudErrors.notFound();
-      const cap = await this.fields.delegationLimit(
-        'form:submission',
-        'values',
-        manager,
-      );
-      const requested = Object.create(null) as Record<string, FieldState>;
-      for (const task of selected ? [selected] : eligible)
-        for (const [field, state] of Object.entries(task.fieldPermissions)) {
-          const effective =
-            state === 'editable' &&
-            (!selected ||
-              task.status !== 'pending' ||
-              task.round !== instance.round ||
-              instance.status !== 'running')
-              ? 'readonly'
-              : state;
-          if (
-            !requested[field] ||
-            STATE_RANK[effective] > STATE_RANK[requested[field]!]
+    if (taskValues && !bound)
+      throw crudErrors.badRequest('当前待办没有可填的办理表单');
+    const taskForm = bound
+      ? await this.taskForms.preview(bound, taskValues ?? {}, manager)
+      : undefined;
+    const review = (selected ? [selected] : eligible).some(
+      (task) =>
+        task.round === instance.round &&
+        task.kind === 'approve' &&
+        ['pending', 'approved'].includes(task.status) &&
+        nodes.some((node) => node.id === task.nodeId && node.reviewForms),
+    );
+    const history =
+      nodes.some((node) => node.taskFormId) && !previewValues
+        ? await this.taskForms.history(
+            id,
+            review ? instance.round : undefined,
+            manager,
           )
-            requested[field] = effective;
-        }
-      const applicant = userId === instance.applicantId && !selected;
-      const access = {
-        fields: requested,
-        cap,
-        applicant,
-        changes: instance.formChanges,
-        editable:
-          instance.businessType === 'cms/content'
-            ? false
-            : applicant
-              ? instance.status === 'returned'
-              : Boolean(
-                  selected &&
-                  selected.status === 'pending' &&
-                  selected.round === instance.round &&
-                  instance.status === 'running',
-                ),
-      };
-      const nodes = runtimeNodes(instance.designer);
-      const bound =
-        selected &&
-        selected.kind === 'approve' &&
-        selected.status === 'pending' &&
-        selected.round === instance.round &&
-        instance.status === 'running'
-          ? nodes.find((n) => n.id === selected.nodeId)?.taskFormId
-          : undefined;
-      if (taskValues && !bound)
-        throw crudErrors.badRequest('当前待办没有可填的办理表单');
-      const taskForm = bound
-        ? await this.taskForms.preview(bound, taskValues ?? {}, manager)
-        : undefined;
-      const review = (selected ? [selected] : eligible).some(
-        (task) =>
-          task.round === instance.round &&
-          task.kind === 'approve' &&
-          ['pending', 'approved'].includes(task.status) &&
-          nodes.some((node) => node.id === task.nodeId && node.reviewForms),
-      );
-      const history =
-        nodes.some((node) => node.taskFormId) && !previewValues
-          ? await this.taskForms.history(
-              id,
-              review ? instance.round : undefined,
-              manager,
-            )
-          : [];
-      if (
-        !instance.submissionId &&
-        previewValues &&
-        Object.keys(previewValues).length
-      )
-        throw crudErrors.badRequest('业务单据只读');
-      const form = !instance.submissionId
-        ? undefined
-        : await this.document(instance, async () => {
-            if (previewValues)
-              access.changes = await this.submissions.workflowPatch(
-                this.formSubmission(instance),
-                previewValues,
-                access,
-                manager,
-                false,
-              );
-            return this.submissions.workflowView(
+        : [];
+    if (
+      !instance.submissionId &&
+      previewValues &&
+      Object.keys(previewValues).length
+    )
+      throw crudErrors.badRequest('业务单据只读');
+    const form = !instance.submissionId
+      ? undefined
+      : await this.document(instance, async () => {
+          if (previewValues)
+            access.changes = await this.submissions.workflowPatch(
               this.formSubmission(instance),
+              previewValues,
               access,
               manager,
+              false,
             );
-          });
+          return this.submissions.workflowView(
+            this.formSubmission(instance),
+            access,
+            manager,
+          );
+        });
+    await this.audit.configuration(
+      manager,
+      'workflow.document.view',
+      'workflow/instance',
+      null,
+      { instanceId: id, submissionId: instance.submissionId },
+    );
+    const visible = await this.instances.result(id, manager);
+    const allTasks = await this.repos
+      .for(WorkflowTask)
+      .query('t', manager)
+      .andWhere('t.instanceId = :id AND t.round = :round', {
+        id,
+        round: instance.round,
+      })
+      .orderBy('t.id', 'ASC')
+      .getMany();
+    const members = await this.directory.workflowMemberSummaries(
+      [
+        ...new Set([
+          ...allTasks.map((task) => task.assigneeId),
+          ...history.map((item) => item.actorId),
+        ]),
+      ],
+      manager,
+    );
+    const progress = workflowProgress(instance.designer.nodes, (node) => {
+      const descendants = runtimeNodes({
+        schemaVersion: 1,
+        nodes: [node],
+      }).map((n) => n.id);
+      const related = allTasks.filter((t) => descendants.includes(t.nodeId));
+      const status = related.some((t) => t.status === 'pending')
+        ? 'pending'
+        : related.some((t) => t.status === 'rejected')
+          ? 'returned'
+          : related.some((t) => t.status === 'cancelled')
+            ? 'cancelled'
+            : node.type === 'condition' &&
+                Object.hasOwn(instance.decisions, node.id)
+              ? 'taken'
+              : node.type === 'copy' && Object.hasOwn(instance.actors, node.id)
+                ? 'copied'
+                : descendants.some((id) => Object.hasOwn(instance.actors, id))
+                  ? 'approved'
+                  : 'waiting';
+      const direct = related.filter((task) => task.nodeId === node.id);
+      return {
+        status,
+        chosenBranch: instance.decisions[node.id],
+        members:
+          node.actor &&
+          [...new Set(direct.map((task) => task.assigneeId))].map(
+            (id) => members.get(id) ?? { id, name: '成员不可用' },
+          ),
+      };
+    });
+    return {
+      instance: visible,
+      ...(taskForm ? { taskForm } : {}),
+      ...(!previewValues && history.length
+        ? {
+            taskForms: history.map(({ actorId, nodeId, ...item }) => ({
+              ...item,
+              actorName: members.get(actorId)?.name ?? '成员不可用',
+              nodeName:
+                nodes.find((node) => node.id === nodeId)?.name ?? nodeId,
+            })),
+          }
+        : {}),
+      ...(form
+        ? { form }
+        : {
+            businessVersionId: this.definitions.sources.version(
+              instance.businessId,
+            ),
+          }),
+      progress,
+    };
+  }
+
+  async formAttachment(
+    body: import('../dto/workflow-runtime.dto.js').FormAttachmentBody,
+  ) {
+    return this.reading(async (manager) => {
+      const { id, taskId, field, fileId, entryId } = body;
+      // 仅以数据库中已提交的值为准，重新核对待办、轮次和字段可见性。
+      const doc = await this.readDocument(manager, id, taskId);
+      const form = entryId
+        ? doc.taskForms?.find((item) => item.form.id === entryId)?.form
+        : 'form' in doc
+          ? doc.form
+          : undefined;
+      const ids = form?.values[field];
+      if (
+        !form ||
+        !['readonly', 'editable'].includes(form.fieldStates[field]) ||
+        !form.fields.some(
+          (f) => f.field === field && f.component === 'attachments',
+        ) ||
+        !Array.isArray(ids) ||
+        !ids.includes(fileId)
+      )
+        throw crudErrors.notFound();
+      const file = await withDocumentAccess(
+        this.context.current(),
+        'file:asset',
+        fileId,
+        () => this.files.workflowDownload(fileId, true),
+      );
       await this.audit.configuration(
         manager,
-        'workflow.document.view',
+        'workflow.form-attachment.read',
         'workflow/instance',
         null,
-        { instanceId: id, submissionId: instance.submissionId },
+        { instanceId: id, entryId: entryId ?? null, field, fileId },
       );
-      const visible = await this.instances.result(id, manager);
-      const allTasks = await this.repos
-        .for(WorkflowTask)
-        .query('t', manager)
-        .andWhere('t.instanceId = :id AND t.round = :round', {
-          id,
-          round: instance.round,
-        })
-        .orderBy('t.id', 'ASC')
-        .getMany();
-      const members = await this.directory.workflowMemberSummaries(
-        [
-          ...new Set([
-            ...allTasks.map((task) => task.assigneeId),
-            ...history.map((item) => item.actorId),
-          ]),
-        ],
-        manager,
-      );
-      const progress = workflowProgress(instance.designer.nodes, (node) => {
-        const descendants = runtimeNodes({
-          schemaVersion: 1,
-          nodes: [node],
-        }).map((n) => n.id);
-        const related = allTasks.filter((t) => descendants.includes(t.nodeId));
-        const status = related.some((t) => t.status === 'pending')
-          ? 'pending'
-          : related.some((t) => t.status === 'rejected')
-            ? 'returned'
-            : related.some((t) => t.status === 'cancelled')
-              ? 'cancelled'
-              : node.type === 'condition' &&
-                  Object.hasOwn(instance.decisions, node.id)
-                ? 'taken'
-                : node.type === 'copy' &&
-                    Object.hasOwn(instance.actors, node.id)
-                  ? 'copied'
-                  : descendants.some((id) => Object.hasOwn(instance.actors, id))
-                    ? 'approved'
-                    : 'waiting';
-        const direct = related.filter((task) => task.nodeId === node.id);
-        return {
-          status,
-          chosenBranch: instance.decisions[node.id],
-          members:
-            node.actor &&
-            [...new Set(direct.map((task) => task.assigneeId))].map(
-              (id) => members.get(id) ?? { id, name: '成员不可用' },
-            ),
-        };
-      });
-      return {
-        instance: visible,
-        ...(taskForm ? { taskForm } : {}),
-        ...(!previewValues && history.length
-          ? {
-              taskForms: history.map(({ actorId, nodeId, ...item }) => ({
-                ...item,
-                actorName: members.get(actorId)?.name ?? '成员不可用',
-                nodeName:
-                  nodes.find((node) => node.id === nodeId)?.name ?? nodeId,
-              })),
-            }
-          : {}),
-        ...(form
-          ? { form }
-          : {
-              businessVersionId: this.definitions.sources.version(
-                instance.businessId,
-              ),
-            }),
-        progress,
-      };
+      return file;
     });
   }
 

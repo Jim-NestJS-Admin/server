@@ -26,6 +26,7 @@ export class DenyFileAccess extends FileAccess {
 }
 export interface StoredFile {
   id: string;
+  formAttachment?: boolean;
   key: string;
   mime: string;
   bytes: number;
@@ -48,7 +49,10 @@ export class FileMetadataWriteFailure extends Error {
 export abstract class FileCatalog {
   abstract ready(): Promise<void>;
   abstract insert(file: Omit<StoredFile, 'id'>): Promise<StoredFile>;
-  abstract find(id: string): Promise<StoredFile | null>;
+  abstract find(
+    id: string,
+    formAttachment?: boolean,
+  ): Promise<StoredFile | null>;
 }
 export class UnconfiguredFileCatalog extends FileCatalog {
   async ready(): Promise<never> {
