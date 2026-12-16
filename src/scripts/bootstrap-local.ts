@@ -1,3 +1,4 @@
+import { OrderApproval1814906215539 } from '../database/migrations/1814906215539-OrderApproval.js';
 import { FormReference1814906215538 } from '../database/migrations/1814906215538-FormReference.js';
 import { FormAttachment1814906215537 } from '../database/migrations/1814906215537-FormAttachment.js';
 import { FormTaskEntry1814906215536 } from '../database/migrations/1814906215536-FormTaskEntry.js';
@@ -165,6 +166,7 @@ async function bootstrapLocal(): Promise<void> {
           FormTaskEntry1814906215536,
           FormAttachment1814906215537,
           FormReference1814906215538,
+          OrderApproval1814906215539,
           FileStorage1814906215530,
         ],
     namingStrategy: new SnakeNamingStrategy(),

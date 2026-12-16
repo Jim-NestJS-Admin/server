@@ -263,6 +263,11 @@ export class WorkflowDocumentResult {
   @ApiProperty({ type: WorkflowInstance }) instance!: WorkflowInstance;
   @ApiPropertyOptional({ type: WorkflowFormView }) form?: WorkflowFormView;
   @ApiPropertyOptional() businessVersionId?: string;
+  @ApiPropertyOptional({
+    type: 'object',
+    additionalProperties: { type: 'string' },
+  })
+  businessSnapshot?: Record<string, string>;
   @ApiProperty({ type: [WorkflowProgressNode] })
   progress!: WorkflowProgressNode[];
 }

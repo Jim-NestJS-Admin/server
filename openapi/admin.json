@@ -6067,7 +6067,8 @@
         "properties": {
           "businessType": {
             "enum": [
-              "cms/content"
+              "cms/content",
+              "order/test"
             ],
             "type": "string"
           },
@@ -9463,6 +9464,58 @@
         ],
         "type": "object"
       },
+      "OrderReviewBody": {
+        "properties": {
+          "definitionId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "definitionId"
+        ],
+        "type": "object"
+      },
+      "OrderReviewPlan": {
+        "properties": {
+          "definitionId": {
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "nullable": true,
+            "type": "string"
+          },
+          "revision": {
+            "nullable": true,
+            "type": "number"
+          }
+        },
+        "required": [
+          "definitionId",
+          "name",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "OrderReviewReceipt": {
+        "properties": {
+          "instanceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "instanceId"
+        ],
+        "type": "object"
+      },
       "OrderTestAddBody": {
         "properties": {
           "data": {
@@ -9479,12 +9532,12 @@
           "qty": {
             "description": "数量",
             "nullable": true,
-            "type": "object"
+            "type": "number"
           },
           "state": {
             "description": "当前状态",
             "nullable": true,
-            "type": "object"
+            "type": "string"
           },
           "unitPrice": {
             "description": "单价最多 12 位整数、2 位小数",
@@ -9657,12 +9710,12 @@
           "qty": {
             "description": "数量",
             "nullable": true,
-            "type": "object"
+            "type": "number"
           },
           "state": {
             "description": "当前状态",
             "nullable": true,
-            "type": "object"
+            "type": "string"
           },
           "unitPrice": {
             "description": "单价最多 12 位整数、2 位小数",
@@ -9756,6 +9809,15 @@
             "description": "这一行上不是「可编辑」的字段：readonly 只读、masked 值已打码、hidden 不返回（契约 field-perm.md 3.1）",
             "type": "object"
           },
+          "approvalId": {
+            "description": "最近审批",
+            "nullable": true,
+            "type": "string"
+          },
+          "approvalStatus": {
+            "description": "审批状态",
+            "type": "string"
+          },
           "createdAt": {
             "description": "创建时间",
             "format": "date-time",
@@ -9783,17 +9845,17 @@
           "qty": {
             "description": "数量",
             "nullable": true,
-            "type": "object"
+            "type": "number"
           },
           "state": {
             "description": "当前状态",
             "nullable": true,
-            "type": "object"
+            "type": "string"
           },
           "unitPrice": {
             "description": "单价",
             "nullable": true,
-            "type": "object"
+            "type": "string"
           },
           "updatedAt": {
             "description": "修改时间",
@@ -9853,12 +9915,12 @@
           "qty": {
             "description": "数量",
             "nullable": true,
-            "type": "object"
+            "type": "number"
           },
           "state": {
             "description": "当前状态",
             "nullable": true,
-            "type": "object"
+            "type": "string"
           },
           "unitPrice": {
             "description": "单价最多 12 位整数、2 位小数",
@@ -19364,7 +19426,8 @@
           "businessType": {
             "description": "业务单据",
             "enum": [
-              "cms/content"
+              "cms/content",
+              "order/test"
             ],
             "nullable": true,
             "type": "string"
@@ -19490,7 +19553,8 @@
         "properties": {
           "businessType": {
             "enum": [
-              "cms/content"
+              "cms/content",
+              "order/test"
             ],
             "type": "string"
           },
@@ -19668,7 +19732,8 @@
           "businessType": {
             "description": "业务单据",
             "enum": [
-              "cms/content"
+              "cms/content",
+              "order/test"
             ],
             "nullable": true,
             "type": "string"
@@ -19933,6 +19998,12 @@
       },
       "WorkflowDocumentResult": {
         "properties": {
+          "businessSnapshot": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
           "businessVersionId": {
             "type": "string"
           },
@@ -20960,7 +21031,8 @@
         "properties": {
           "businessType": {
             "enum": [
-              "cms/content"
+              "cms/content",
+              "order/test"
             ],
             "type": "string"
           },
@@ -32021,6 +32093,52 @@
         }
       }
     },
+    "/admin/order/test/review-plan": {
+      "post": {
+        "operationId": "orderTestReviewPlan",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrderReviewPlan"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "查询当前租户生效的订单审批流程",
+        "tags": [
+          "order/test 订单测试"
+        ],
+        "x-permission": {
+          "code": "order:test:submit",
+          "risk": "high"
+        }
+      }
+    },
     "/admin/order/test/schema": {
       "get": {
         "operationId": "orderTestSchema",
@@ -32064,6 +32182,62 @@
         "x-permission": {
           "code": "order:test:page",
           "risk": "normal"
+        }
+      }
+    },
+    "/admin/order/test/submit": {
+      "post": {
+        "operationId": "orderTestSubmit",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderReviewBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrderReviewReceipt"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "按当前订单和流程版本提交审批",
+        "tags": [
+          "order/test 订单测试"
+        ],
+        "x-permission": {
+          "code": "order:test:submit",
+          "risk": "high"
         }
       }
     },
@@ -46365,7 +46539,8 @@
     {
       "code": "order:risk",
       "permissions": [
-        "order:test:delete"
+        "order:test:delete",
+        "order:test:submit"
       ]
     },
     {

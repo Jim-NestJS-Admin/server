@@ -81,6 +81,19 @@ export class WorkflowRuntimeService {
   }
 
   /** 业务版本与审批单必须一起提交，业务标识只能由服务端生成。 */
+  async startDocument(
+    type: string,
+    definitionId: string,
+    id: string,
+    version: number,
+    manager: EntityManager,
+  ) {
+    const result = await this.startInTx({ definitionId }, manager, {
+      type,
+      id: id + ':' + version,
+    });
+    return String(result.id);
+  }
   async startContentReview(
     definitionId: string,
     editionId: string,
@@ -278,6 +291,12 @@ export class WorkflowRuntimeService {
       (business?.type !== definition.businessType || body.submissionId)
     )
       throw crudErrors.badRequest('请从对应业务单据发起审批');
+    if (
+      business &&
+      this.definitions.sources.keepsSnapshot(business.type) &&
+      definition.businessType !== business.type
+    )
+      throw crudErrors.badRequest('单据与流程不匹配');
     if (!definition.formDefinitionId && !definition.businessType)
       throw crudErrors.badRequest('审批对象无效');
     const submission = !definition.formDefinitionId
@@ -427,10 +446,10 @@ export class WorkflowRuntimeService {
       if (!(await this.attachments.owned(ids, userId, manager)))
         throw crudErrors.badRequest('附件必须是本人已上传且仍有效的文件');
       if (
-        instance.businessType === 'cms/content' &&
+        instance.businessType !== 'form/submission' &&
         Object.keys(body.values ?? {}).length
       )
-        throw crudErrors.badRequest('送审稿只读，请退回内容工作台修改');
+        throw crudErrors.badRequest('送审单据只读，请退回原业务页面修改');
       if (action !== 'approve' && Object.keys(body.values ?? {}).length)
         throw crudErrors.badRequest('只有同意办理时才能保存节点可编辑字段');
       if (!instance.submissionId && action !== 'approve')
@@ -519,6 +538,8 @@ export class WorkflowRuntimeService {
       const instance = await this.lockApplicant(body, manager);
       if (!['running', 'returned'].includes(instance.status))
         throw this.conflict('流程已结束，不能撤回');
+      if (instance.status === 'returned' && instance.businessSnapshot)
+        throw this.conflict('已退回，请从原单据重新送审');
       await this.cancelPending(instance, manager);
       instance.status = 'withdrawn';
       instance.endedAt = new Date();
@@ -551,8 +572,8 @@ export class WorkflowRuntimeService {
       const instance = await this.lockApplicant(body, manager);
       if (instance.status !== 'returned')
         throw this.conflict('只有退回申请人的申请可以重新提交');
-      if (instance.businessType === 'cms/content')
-        throw this.conflict('请从内容工作台重新送审');
+      if (instance.businessType !== 'form/submission')
+        throw this.conflict('请从原单据重新送审');
       if (instance.round >= 1000)
         throw crudErrors.badRequest('申请修改次数已达到上限，请联系管理员');
       const identity = await this.directory.workflowIdentity(
@@ -719,7 +740,7 @@ export class WorkflowRuntimeService {
       applicant,
       changes: instance.formChanges,
       editable:
-        instance.businessType === 'cms/content'
+        instance.businessType !== 'form/submission'
           ? false
           : applicant
             ? instance.status === 'returned'
@@ -855,6 +876,10 @@ export class WorkflowRuntimeService {
       ...(form
         ? { form }
         : {
+            businessSnapshot: await this.definitions.sources.history(
+              instance,
+              manager,
+            ),
             businessVersionId: this.definitions.sources.version(
               instance.businessId,
             ),
@@ -1147,6 +1172,22 @@ export class WorkflowRuntimeService {
           instance.businessId,
           manager,
         );
+    if (
+      !instance.id &&
+      !instance.submissionId &&
+      this.definitions.sources.keepsSnapshot(instance.businessType)
+    ) {
+      instance.businessSnapshot = Object.fromEntries(
+        Object.entries(values).map(([key, v]) => [
+          key,
+          typeof v === 'string' ||
+          typeof v === 'number' ||
+          typeof v === 'boolean'
+            ? String(v)
+            : '',
+        ]),
+      );
+    }
     const completed = await this.repos
       .for(WorkflowTask)
       .query('t', manager)
@@ -1573,6 +1614,7 @@ export class WorkflowRuntimeService {
         instance.version
     )
       throw crudErrors.versionConflict();
+    await this.definitions.sources.writeBack(instance, manager);
     await this.updateViewers(instance, manager);
     return this.repos.for(WorkflowInstance).update(
       [instance.id],
