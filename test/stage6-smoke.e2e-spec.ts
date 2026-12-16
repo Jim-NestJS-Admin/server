@@ -237,39 +237,39 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       config.set('AUTH_ADMIN_ORIGINS', oldOrigins);
     }
   }, 40000);
-  it('T100 OIDC 身份应用共享会话，退出后 A 和 B 失效且另一会话 C 仍可用', async () => {
-    const agent = request.agent(app.getHttpServer());
+  async function ssoCode(
+    name: string,
+    sourceSession: string,
+    agent: ReturnType<typeof request.agent>,
+    checkScope = false,
+  ) {
     const verifier = 'sso-pkce-verifier-'.repeat(3);
     const challenge = createHash('sha256').update(verifier).digest('base64url');
     const secret = randomUUID().replaceAll('-', '');
-    const subjects: string[] = [];
-    const browserSession = await login(0);
-    const clients: string[] = [];
-    for (const name of ['独立测试应用 A', '独立测试应用 B', '独立测试应用 C']) {
-      const sourceSession = name.endsWith('C') ? tokens[0] : browserSession;
-      const redirect = 'https://sso-test.example/callback';
-      const created = await post('oauth/client/save', tokens[0], {
-        name,
-        enabled: true,
-        authMethod: 'client_secret_basic',
-        redirectUris: [redirect],
-        scopes: [],
-        secret,
-      }).expect(200);
-      const client = await post('oauth/client/info', tokens[0], {
-        id: created.body.data.id,
-      }).expect(200);
-      const clientId: string = client.body.data.clientId;
-      const params = {
-        client_id: clientId,
-        redirect_uri: redirect,
-        response_type: 'code',
-        scope: 'openid',
-        state: randomUUID(),
-        nonce: randomUUID(),
-        code_challenge: challenge,
-        code_challenge_method: 'S256',
-      };
+    const redirect = 'https://sso-test.example/callback';
+    const created = await post('oauth/client/save', tokens[0], {
+      name,
+      enabled: true,
+      authMethod: 'client_secret_basic',
+      redirectUris: [redirect],
+      scopes: [],
+      secret,
+    }).expect(200);
+    const client = await post('oauth/client/info', tokens[0], {
+      id: created.body.data.id,
+    }).expect(200);
+    const clientId: string = client.body.data.clientId;
+    const params = {
+      client_id: clientId,
+      redirect_uri: redirect,
+      response_type: 'code',
+      scope: 'openid',
+      state: randomUUID(),
+      nonce: randomUUID(),
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+    };
+    if (checkScope) {
       const rejected = await agent.get('/oauth/authorize').query({
         ...params,
         resource: audience,
@@ -278,31 +278,30 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       expect(rejected.headers.location ?? rejected.body).toEqual(
         expect.not.stringMatching(/\/admin\/oauth\/interaction/),
       );
-      const begin = await agent
-        .get('/oauth/authorize')
-        .query(params)
-        .expect(303);
-      const uid = new URL(begin.headers.location).searchParams.get('redirect')!;
-      expect(uid).toBeTruthy();
-      const detail = await agent
-        .get('/admin/oauth/interaction')
-        .query({ uid })
-        .set('Authorization', `Bearer ${sourceSession}`)
-        .expect(200);
-      expect(detail.body.data).toMatchObject({ sso: true, scopes: [] });
-      const consent = await agent
-        .post('/admin/oauth/interaction/complete')
-        .set('Authorization', `Bearer ${sourceSession}`)
-        .set('Idempotency-Key', randomUUID())
-        .send({ uid, approve: true, scopes: [] })
-        .expect(200);
-      const resume = new URL(consent.body.data.redirectTo);
-      const callback = await agent
-        .get(resume.pathname + resume.search)
-        .expect(303);
-      const result = new URL(callback.headers.location);
-      expect(result.searchParams.get('state')).toBe(params.state);
-      const token = await agent
+    }
+    const begin = await agent.get('/oauth/authorize').query(params).expect(303);
+    const uid = new URL(begin.headers.location).searchParams.get('redirect')!;
+    expect(uid).toBeTruthy();
+    const detail = await agent
+      .get('/admin/oauth/interaction')
+      .query({ uid })
+      .set('Authorization', `Bearer ${sourceSession}`)
+      .expect(200);
+    expect(detail.body.data).toMatchObject({ sso: true, scopes: [] });
+    const consent = await agent
+      .post('/admin/oauth/interaction/complete')
+      .set('Authorization', `Bearer ${sourceSession}`)
+      .set('Idempotency-Key', randomUUID())
+      .send({ uid, approve: true, scopes: [] })
+      .expect(200);
+    const resume = new URL(consent.body.data.redirectTo);
+    const callback = await agent
+      .get(resume.pathname + resume.search)
+      .expect(303);
+    const result = new URL(callback.headers.location);
+    expect(result.searchParams.get('state')).toBe(params.state);
+    return () =>
+      agent
         .post('/oauth/token')
         .auth(clientId, secret)
         .type('form')
@@ -311,37 +310,92 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
           code: result.searchParams.get('code'),
           redirect_uri: redirect,
           code_verifier: verifier,
-        })
-        .expect(200);
+        });
+  }
+  const userInfo = (value: string) =>
+    http()
+      .get('/oauth/userinfo')
+      .set('Authorization', 'Bearer ' + value);
+  it('T100 后台退出仅影响同会话的 A、B，独立会话 C 续用至组织变更，未兑换的授权码随会话失效', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const otherBrowser = request.agent(app.getHttpServer());
+    const browserSession = await login(0);
+    const tenantId = tenants[0]!,
+      userId = users[0]!,
+      orgId = orgs[0]!;
+    const sessions = app.get(SessionService);
+    const created = await sessions.create({
+      tenantId,
+      userId,
+      orgId,
+      ip: '127.0.0.1',
+      userAgent: 'sso-test',
+      expectedEpoch: await sessions.userEpoch(tenantId, userId),
+    });
+    if (!created) throw Error('隔离测试会话未创建');
+    const { sessionId, version } = created.session;
+    const source = await app
+      .get(TokenService)
+      .sign({ tenantId, userId, orgId, sessionId, sessionVersion: version });
+    // A、B 共用后台会话，C 在独立浏览器登录同一账号。
+    const expectedSubject = tenantId + ':' + userId + ':0';
+    const signIn = async (name: string, independent = false) => {
+      const exchange = await ssoCode(
+        '独立测试应用 ' + name,
+        independent ? source : browserSession,
+        independent ? otherBrowser : agent,
+        name === 'A',
+      );
+      const token = await exchange().expect(200);
+      expect(token.body.refresh_token).toBeUndefined();
       expect(token.body.scope).toBe('openid');
       expect(token.body.id_token).toBeTruthy();
-      const identity = await agent
-        .get('/oauth/userinfo')
-        .set('Authorization', `Bearer ${token.body.access_token}`)
-        .expect(200);
-      clients.push(token.body.access_token);
-      subjects.push(identity.body.sub);
-    }
+      const identity = await userInfo(token.body.access_token).expect(200);
+      expect(identity.body.sub).toBe(expectedSubject);
+      return token.body.access_token as string;
+    };
+    const a = await signIn('A'),
+      b = await signIn('B'),
+      access = await signIn('C', true);
     await http()
       .post('/admin/auth/logout')
       .set('Origin', 'http://localhost:8848')
       .set('X-Tenant-Code', codes[0])
       .set('Authorization', 'Bearer ' + browserSession)
       .expect(200);
-    for (const value of clients.slice(0, 2))
-      await agent
-        .get('/oauth/userinfo')
-        .set('Authorization', 'Bearer ' + value)
-        .expect(401);
-    await agent
-      .get('/oauth/userinfo')
-      .set('Authorization', 'Bearer ' + clients[2])
+    await userInfo(a).expect(401);
+    await userInfo(b).expect(401);
+    const rotated = await sessions.rotate(tenantId, created.refreshToken);
+    expect(rotated.status).toBe('ok');
+    const key = 'jna-test:t:' + tenantId + ':auth:sess:' + sessionId;
+    const config = app.get(ConfigService);
+    const previous = config.get('AUTH_IDLE_MINUTES');
+    try {
+      config.set('AUTH_IDLE_MINUTES', 5);
+      expect(await redis.expire(key, 60)).toBe(1);
+      await userInfo(access).expect(200);
+      const left = await redis.ttl(key);
+      expect(left).toBeGreaterThan(0);
+      expect(left).toBeLessThanOrEqual(60);
+    } finally {
+      config.set('AUTH_IDLE_MINUTES', previous);
+    }
+    // 重新选择已授权组织也会变更会话版本。旧应用不能跟随进入新版本。
+    const switched = await http()
+      .post('/admin/session/switch-org')
+      .set('Origin', 'http://localhost:8848')
+      .set('X-Tenant-Code', codes[0])
+      .set('Authorization', 'Bearer ' + source)
+      .send({ orgId })
       .expect(200);
-    expect(subjects).toEqual([
-      tenants[0] + ':' + users[0] + ':0',
-      `${tenants[0]}:${users[0]}:0`,
-      `${tenants[0]}:${users[0]}:0`,
-    ]);
+    await userInfo(access).expect(401);
+    const next: string = switched.body.data.accessToken;
+    const pending = await ssoCode('回调尚未完成的应用', next, otherBrowser);
+    await sessions.revoke(tenantId, sessionId);
+    const refused = await pending().expect(400);
+    expect(refused.body.error).toBe('invalid_grant');
+    expect(refused.body.id_token).toBeUndefined();
+    expect(refused.body.access_token).toBeUndefined();
   }, 20000);
   async function authorizeOAuth(
     scopes = ['ai:read'],
