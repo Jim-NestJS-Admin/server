@@ -3182,6 +3182,100 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       spy.mockRestore();
     }
   });
+  it('T89 租户查询、认领和退避写入失败不阻塞其他计时器', async () => {
+    const scheduler = app.get(WorkflowTimerService);
+    const timers = repos.for(WorkflowTimer);
+    // 借助无对应待办的计时器验证真实认领和取消，不产生业务办理或通知。
+    const [first, second] = [tenants[0]!, tenants[1]!];
+    const create = (tenantId: string, taskId: string) =>
+      context.run({ tenantId }, async () => {
+        const id = await timers.insert({
+          instanceId: taskId,
+          taskId,
+          action: 'remind',
+          dueAt: new Date('2020-01-01T00:00:00Z'),
+        });
+        return {
+          id,
+          get: () =>
+            context.run({ tenantId }, () =>
+              timers.query('t').andWhere('t.id = :id', { id }).getOneOrFail(),
+            ),
+        };
+      });
+    const dir = scheduler['tenants'];
+    const list = vi
+      .spyOn(dir, 'activeTenantIds')
+      .mockResolvedValue([first, second]);
+    const lookup = vi.spyOn(dir, 'byId');
+    const tx = vi.spyOn(db, 'transaction');
+    const timeout = vi.spyOn(app.get(WorkflowRuntimeService), 'timeout');
+    const log = vi
+      .spyOn(scheduler['logger'], 'error')
+      .mockImplementation(() => {});
+    const failure = new Error('测试异常内容不应记入日志');
+    try {
+      const sharedTask = String(Date.now());
+      const a = await create(first, sharedTask);
+      const b = await create(second, sharedTask);
+      const platform = await create('0', sharedTask);
+      lookup.mockRejectedValueOnce(failure);
+      await scheduler['scan']();
+      expect(await a.get()).toMatchObject({ status: 'pending', attempts: 0 });
+      expect(await b.get()).toMatchObject({ status: 'cancelled', attempts: 1 });
+      expect(await platform.get()).toMatchObject({
+        status: 'cancelled',
+        attempts: 1,
+      });
+      const c = await create(second, sharedTask + '2');
+      tx.mockRejectedValueOnce(failure);
+      await scheduler['scan']();
+      expect(await a.get()).toMatchObject({ status: 'pending', attempts: 0 });
+      expect(await c.get()).toMatchObject({ status: 'cancelled', attempts: 1 });
+      expect(log).toHaveBeenCalledTimes(2);
+      expect(log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'workflow.timer.tenant_failed',
+          tenantId: first,
+        }),
+      );
+      const d = await create(first, sharedTask + '2');
+      const e = await create(second, sharedTask + '3');
+      timeout.mockImplementationOnce(async () => {
+        tx.mockRejectedValueOnce(failure);
+        throw failure;
+      });
+      await scheduler['scan']();
+      const lease = await a.get();
+      expect(lease).toMatchObject({ status: 'claimed', attempts: 1 });
+      expect(await d.get()).toMatchObject({ status: 'cancelled', attempts: 1 });
+      expect(await e.get()).toMatchObject({ status: 'cancelled', attempts: 1 });
+      expect(log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'workflow.timer.retry_failed',
+          tenantId: first,
+          timerId: a.id,
+        }),
+      );
+      expect(JSON.stringify(log.mock.calls)).not.toContain(failure.message);
+      await context.run({ tenantId: first }, () =>
+        timers.update([a.id], { claimedUntil: new Date(Date.now() - 1000) }),
+      );
+      await scheduler['scan']();
+      expect(await a.get()).toMatchObject({
+        status: 'cancelled',
+        attempts: 2,
+        claimToken: null,
+        claimedUntil: null,
+      });
+    } finally {
+      log.mockRestore();
+      timeout.mockRestore();
+      tx.mockRestore();
+      lookup.mockRestore();
+      list.mockRestore();
+    }
+  });
   it('T89 并发扫描只处理一次，超时转上级遵守候选范围，过期租约恢复后跳过错过的周期', async () => {
     const token = tokens[0]!;
     const owner = users[0]!;
