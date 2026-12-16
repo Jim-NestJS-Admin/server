@@ -50,6 +50,7 @@ import {
 import {
   WorkflowPlanner,
   runtimeNodes,
+  validateWorkflowSelections,
   workflowProgress,
 } from './workflow-plan.js';
 import { FormTaskService } from '../../form/service/form-task.service.js';
@@ -230,6 +231,11 @@ export class WorkflowRuntimeService {
       );
       if (definition.businessType)
         throw crudErrors.badRequest('请从业务单据发起审批');
+      validateWorkflowSelections(
+        runtimeNodes(definition.designer),
+        body.selections ?? {},
+        'draft',
+      );
       const repo = this.repos.for(WorkflowApplicationDraft);
       const data = {
         definitionId: definition.id,

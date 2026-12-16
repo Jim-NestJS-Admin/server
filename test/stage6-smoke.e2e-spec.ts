@@ -2737,6 +2737,35 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       expect(
         info.selections[0].candidates.map((item: { id: string }) => item.id),
       ).toEqual(expect.arrayContaining(pool));
+      // 可以分次填写，但不能把下次预览无法解析的选人数据存进草稿。
+      const save = (
+        selections: object,
+        draft?: { id: string; version: number },
+      ) =>
+        post('workflow/instance/draft-save', token, {
+          definitionId: flow.id,
+          values: { title: '会审草稿' },
+          selections,
+          ...(draft ? { draftId: draft.id, version: draft.version } : {}),
+        });
+      const draft = (await save({ review: [] }).expect(200)).body.data;
+      for (const invalid of [
+        { other: pool },
+        { review: peerId },
+        { review: [peerId, peerId] },
+        { review: ['0'] },
+        { review: [7] },
+        { review: Array.from({ length: 51 }, (_, i) => String(i + 1)) },
+      ])
+        await save(invalid, draft).expect(400);
+      const partial = (await save({ review: [peerId] }, draft).expect(200)).body
+        .data;
+      expect(partial.selections).toEqual({ review: [peerId] });
+      await save({ review: pool }, draft).expect(409);
+      await post('workflow/definition/available', token, {
+        id: flow.id,
+        selections: partial.selections,
+      }).expect(200);
       const start = (review: string[]) =>
         post('workflow/instance/start-application', token, {
           definitionId: flow.id,

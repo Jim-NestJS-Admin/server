@@ -18,6 +18,28 @@ export function runtimeNodes(designer: WorkflowDesignerDto): WorkflowNode[] {
   ]);
 }
 
+// 草稿和预览允许暂时不选人。成员可用性、候选范围与会签人数仍由正式发起和派单校验。
+export function validateWorkflowSelections(
+  nodes: WorkflowNode[],
+  selections: Record<string, string[]>,
+  mode: 'draft' | 'preview' | 'start',
+) {
+  const selectable = new Set(
+    nodes.filter((n) => n.actor?.type === 'self_select').map((n) => n.id),
+  );
+  if (Object.keys(selections).some((key) => !selectable.has(key)))
+    throw crudErrors.badRequest('自选审批人只能填写流程声明的自选节点');
+  for (const ids of Object.values(selections))
+    if (
+      !Array.isArray(ids) ||
+      (mode === 'start' && ids.length < 1) ||
+      ids.length > 50 ||
+      ids.some((id) => typeof id !== 'string' || !/^[1-9]\d{0,19}$/.test(id)) ||
+      new Set(ids).size !== ids.length
+    )
+      throw crudErrors.badRequest('每个自选节点请选择1–50名不重复的有效成员');
+}
+
 export function workflowProgress(
   nodes: WorkflowNode[],
   describe: (
@@ -150,22 +172,7 @@ export class WorkflowPlanner {
     mode: 'start' | 'preview' = 'start',
   ) {
     const nodes = runtimeNodes(input.designer);
-    const selectable = new Set(
-      nodes.filter((n) => n.actor?.type === 'self_select').map((n) => n.id),
-    );
-    if (Object.keys(input.selections).some((key) => !selectable.has(key)))
-      throw crudErrors.badRequest('自选审批人只能填写流程声明的自选节点');
-    for (const ids of Object.values(input.selections))
-      if (
-        !Array.isArray(ids) ||
-        (mode === 'start' && ids.length < 1) ||
-        ids.length > 50 ||
-        ids.some(
-          (id) => typeof id !== 'string' || !/^[1-9]\d{0,19}$/.test(id),
-        ) ||
-        new Set(ids).size !== ids.length
-      )
-        throw crudErrors.badRequest('每个自选节点请选择1–50名不重复的有效成员');
+    validateWorkflowSelections(nodes, input.selections, mode);
     const actors: Record<string, string[]> = structuredClone(input.actors);
     for (const node of nodes) {
       if (!node.actor || Object.hasOwn(actors, node.id)) continue;
