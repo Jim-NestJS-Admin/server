@@ -1,3 +1,5 @@
+import type { EntityManager } from 'typeorm';
+import type { CrudAction } from '../../../core/crud/crud.types.js';
 import { Injectable, Inject, Optional } from '@nestjs/common';
 import { TenantQuotaService } from '../../tenant/service/tenant-quota.service.js';
 import { BaseService } from '../../../core/crud/index.js';
@@ -49,6 +51,7 @@ export class FileAssetService
     )
       throw new BusinessException(ErrorCode.BadRequest, '文件元数据无效');
     const values = {
+      formAttachment: file.formAttachment === true,
       name: file.key.split('/').at(-1)!,
       objectKey: file.key,
       mime: file.mime,
@@ -88,9 +91,14 @@ export class FileAssetService
     };
   }
 
-  async find(id: string): Promise<StoredFile | null> {
+  protected override select(manager: EntityManager, action: CrudAction) {
+    return super.select(manager, action).andWhere('e.formAttachment = 0');
+  }
+  async find(id: string, formAttachment = false): Promise<StoredFile | null> {
     await this.ready();
-    const row = await this.select(this.crud.dataSource.manager, 'info')
+    const row = await super
+      .select(this.crud.dataSource.manager, 'info')
+      .andWhere('e.formAttachment = :formAttachment', { formAttachment })
       .addSelect(['e.objectKey', 'e.sha256'])
       .andWhere('e.id = :__fileId', { __fileId: id })
       .getOne();

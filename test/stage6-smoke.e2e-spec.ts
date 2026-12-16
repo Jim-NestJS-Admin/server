@@ -1,3 +1,4 @@
+import { BlobStore } from '../src/modules/file/storage/blob-store.js';
 import { CmsPublicationWorker } from '../src/modules/cms/service/publication.worker.js';
 import { CodeRuleService } from '../src/modules/code-rule/service/code-rule.service.js';
 import { Test } from '@nestjs/testing';
@@ -407,7 +408,18 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
   beforeAll(async () => {
     // 隔离上一轮 OAuth 请求的限流计数，保留本轮的真实限流校验。
     await clearTestRedis(redis);
+    const blobs = new Map<string, Buffer>();
     const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(BlobStore)
+      .useValue({
+        put: async (key: string, data: Buffer) => {
+          blobs.set(key, data);
+        },
+        get: async (key: string) => blobs.get(key),
+        discard: async (key: string) => {
+          blobs.delete(key);
+        },
+      })
       .overrideProvider(AiProvider)
       .useValue(provider)
       .overrideProvider(OAuthMetadataFetcher)
@@ -2174,6 +2186,161 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     });
   });
 
+  it('T84 主单和办理表单的附件及明细按权限查阅', async () => {
+    const token = tokens[0]!;
+    await context.run({ tenantId: tenants[0] }, () =>
+      app.get(CodeRuleService).ensureDocumentDefaults(),
+    );
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4VsAAAAASUVORK5CYII=',
+      'base64',
+    );
+    const upload = async (who: string, path = 'form-upload') =>
+      (
+        await http()
+          .post('/admin/file/asset/' + path)
+          .set('Authorization', 'Bearer ' + who)
+          .set('Idempotency-Key', randomUUID())
+          .attach('file', png, {
+            filename: 'quote.png',
+            contentType: 'image/png',
+          })
+          .expect(200)
+      ).body.data.id as string;
+    const quote = await upload(token),
+      receipt = await upload(peerToken);
+    await post('file/asset/download', token, { id: quote }).expect(404);
+    await post('file/asset/info', token, { id: quote }).expect(404);
+    const create = async (name: string, label: string) =>
+      (
+        await post('form/definition/add', token, {
+          data: {
+            name,
+            designer: {
+              schemaVersion: 1,
+              rule: [
+                {
+                  type: 'detailTable',
+                  field: 'items',
+                  title: '采购明细',
+                  $required: true,
+                  props: {
+                    columns: [
+                      { field: 'item', kind: 'text', title: '商品' },
+                      { field: 'qty', kind: 'quantity', title: '数量' },
+                      { field: 'price', kind: 'price', title: '单价' },
+                    ],
+                  },
+                },
+                {
+                  type: 'attachments',
+                  field: 'files',
+                  title: label,
+                  $required: true,
+                  props: { max: 2 },
+                },
+              ],
+            },
+          },
+        }).expect(200)
+      ).body.data.id as string;
+    const main = await create('采购报价', '报价单'),
+      finance = await create('凭证核验', '付款凭证');
+    const node = (id: string, name: string, user: string) => ({
+      id,
+      name,
+      type: 'approve',
+      actor: { type: 'users', ids: [user] },
+      mode: 'all',
+      empty: 'stop',
+      skipRepeated: false,
+      rejectTo: 'applicant',
+    });
+    const flow = (
+      await post('workflow/definition/add', token, {
+        data: {
+          name: '采购审批',
+          formDefinitionId: main,
+          designer: {
+            schemaVersion: 1,
+            nodes: [
+              { ...node('finance', '财务核验', peerId), taskFormId: finance },
+              { ...node('review', '复核', users[0]!), reviewForms: true },
+            ],
+          },
+        },
+      }).expect(200)
+    ).body.data;
+    await post('workflow/definition/publish', token, {
+      id: flow.id,
+      version: flow.version,
+    }).expect(200);
+    const items = [{ item: '办公椅', qty: 12, price: 99.99 }];
+    const start = (files: string[]) =>
+      post('workflow/instance/start-application', token, {
+        definitionId: flow.id,
+        values: { items, files },
+      });
+    for (const invalid of [
+      [],
+      [quote, quote],
+      [receipt],
+      [await upload(token, 'upload')],
+    ])
+      await start(invalid).expect(400);
+    const id = (await start([quote]).expect(200)).body.data.id;
+    const pending = async (who: string) =>
+      (
+        await post('workflow/task/page', who, {
+          eq: { instanceId: id, status: 'pending' },
+        }).expect(200)
+      ).body.data.list[0];
+    const fin = await pending(peerToken);
+    const file = (who: string, fileId: string, extra: object = {}) =>
+      post('workflow/instance/form-attachment', who, {
+        id,
+        fileId,
+        field: 'files',
+        ...extra,
+      });
+    await file(peerToken, quote, { taskId: fin.id })
+      .expect(200)
+      .expect('Content-Type', /image\/png/);
+    await file(peerToken, quote, { field: 'items' }).expect(404);
+    await file(tokens[1], quote).expect(404);
+    await file(token, receipt).expect(404);
+    const approve = (files: string[], rows: object[]) =>
+      post('workflow/task/approve', peerToken, {
+        id: fin.id,
+        version: fin.version,
+        taskValues: { items: rows, files },
+      });
+    await approve([quote], items).expect(400);
+    await approve([receipt], [...items, { ...items[0], price: 1.111 }]).expect(
+      400,
+    );
+    await approve([receipt], items).expect(200);
+    const review = await pending(token);
+    const doc = (
+      await post('workflow/instance/document', token, {
+        id,
+        taskId: review.id,
+      }).expect(200)
+    ).body.data;
+    const entry = doc.taskForms[0].form;
+    expect(entry.values).toEqual({ items, files: [receipt] });
+    await file(token, receipt, { taskId: review.id, entryId: entry.id }).expect(
+      200,
+    );
+    await file(token, quote, { taskId: review.id, entryId: entry.id }).expect(
+      404,
+    );
+    await post('workflow/task/approve', token, {
+      id: review.id,
+      version: review.version,
+    }).expect(200);
+    await file(peerToken, receipt, { entryId: entry.id }).expect(200);
+  });
   it('T83 并行办理各填一表，版本固定、权限隔离、重复提交和驳回重提', async () => {
     const token = tokens[0]!;
     await context.run({ tenantId: tenants[0] }, () =>

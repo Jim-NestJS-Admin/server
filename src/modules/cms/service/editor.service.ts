@@ -114,6 +114,12 @@ export class CmsEditor {
       throw bad('当前操作需要完整的自定义字段权限');
     if (row.fields.some((f) => f.reference))
       throw bad('公开内容模型不允许嵌入后台审批引用');
+    if (
+      row.fields.some(
+        (f) => f.component === 'attachments' || f.component === 'detailTable',
+      )
+    )
+      throw bad('审批附件和明细表格不能用于 CMS 内容模型');
     if (row.fields.some((f) => f.generated))
       throw bad('内容类型暂不支持自动编号字段');
     return row;
@@ -251,7 +257,7 @@ export class CmsEditor {
       const file = await this.repos
         .for(FileAssetEntity)
         .query('f', m)
-        .andWhere('f.id=:id AND f.createdBy=:uid', {
+        .andWhere('f.formAttachment = 0 AND f.id=:id AND f.createdBy=:uid', {
           id: b.fileId,
           uid: this.context.current().userId,
         })

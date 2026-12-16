@@ -40,7 +40,7 @@ export class FileService {
       bytes: file.bytes,
     };
   }
-  async upload(data: Buffer) {
+  async upload(data: Buffer, formAttachment = false) {
     const principal = await this.access.current('upload');
     assertPrincipal(principal);
     await this.catalog.ready();
@@ -62,6 +62,7 @@ export class FileService {
       try {
         const file = await this.catalog.insert({
           key,
+          ...(formAttachment ? { formAttachment } : {}),
           mime: detected.mime,
           bytes: data.length,
           sha256: digest(data),
@@ -98,11 +99,11 @@ export class FileService {
     return this.readStored(id, principal.tenantId);
   }
   /** workflow先核实记录/附件查看权限，再签发仅此文件、仅此回调内的授权。 */
-  async workflowDownload(id: string) {
+  async workflowDownload(id: string, formAttachment = false) {
     const ctx = this.context?.current();
     if (!ctx?.userId || documentAccess(ctx, 'file:asset') !== id)
       throw missing();
-    return this.readStored(id, ctx.tenantId);
+    return this.readStored(id, ctx.tenantId, formAttachment);
   }
   async publishedDownload(id: string) {
     const ctx = this.context?.current();
@@ -110,8 +111,12 @@ export class FileService {
       throw missing();
     return this.readStored(id, ctx.tenantId);
   }
-  private async readStored(id: string, tenantId: string) {
-    const file = await this.catalog.find(id);
+  private async readStored(
+    id: string,
+    tenantId: string,
+    formAttachment = false,
+  ) {
+    const file = await this.catalog.find(id, formAttachment);
     // 即使未来 Catalog 实现出错，也不能用别的租户的对象名去读取存储。
     if (!file || !file.key.startsWith(`tenants/${tenantId}/`)) throw missing();
     assertBlobKey(file.key);

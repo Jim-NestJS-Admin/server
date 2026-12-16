@@ -1,7 +1,10 @@
+import { ID_PATTERN } from '../../../core/crud/crud.dto.js';
+import { validateRows } from './detail-rows.js';
 import { isEmail, isURL } from 'class-validator';
 import { crudErrors } from '../../../core/crud/crud.errors.js';
 import {
   FORM_TYPES,
+  type DetailColumnDto,
   type FormDesignerDto,
   type FormFieldDto,
   type FormLinkageDto,
@@ -184,6 +187,7 @@ export function parseFormDesigner(input: unknown): {
       names.add(field);
       const title = text(rule.title, `${p}.title`, 100);
       if (!title.trim()) fail(`${p}.title`, '字段标题不能为空');
+      const complex = type === 'attachments' || type === 'detailTable';
       const propKeys: Record<string, string[]> = {
         input: [
           'type',
@@ -210,6 +214,8 @@ export function parseFormDesigner(input: unknown): {
           'clearable',
           'filterable',
         ],
+        attachments: ['max', 'disabled'],
+        detailTable: ['columns', 'max', 'disabled'],
         radio: ['disabled'],
         checkbox: ['disabled'],
         datePicker: [
@@ -222,6 +228,7 @@ export function parseFormDesigner(input: unknown): {
       };
       keys(props, propKeys[type], `${p}.props`);
       for (const [key, value] of Object.entries(props)) {
+        if (type === 'detailTable' && key === 'columns') continue;
         const pp = `${p}.props.${key}`;
         if (['placeholder', 'type', 'valueFormat'].includes(key))
           text(value, pp);
@@ -255,7 +262,9 @@ export function parseFormDesigner(input: unknown): {
       )
         fail(`${p}.props`, '日期组件只支持date和YYYY-MM-DD值格式');
       const multiple =
-        type === 'checkbox' || (type === 'select' && props.multiple === true);
+        complex ||
+        type === 'checkbox' ||
+        (type === 'select' && props.multiple === true);
       const choices =
         rule.options === undefined ? [] : options(rule.options, `${p}.options`);
       if (['select', 'radio', 'checkbox'].includes(type) !== choices.length > 0)
@@ -339,6 +348,66 @@ export function parseFormDesigner(input: unknown): {
         }
       if ((validation.min ?? -Infinity) > (validation.max ?? Infinity))
         fail(`${p}.validate`, '最小值不能大于最大值');
+      let columns: DetailColumnDto[] | undefined;
+      if (complex) {
+        const max = type === 'attachments' ? 5 : 100;
+        if (
+          props.max !== undefined &&
+          (!Number.isInteger(props.max) ||
+            Number(props.max) < 1 ||
+            Number(props.max) > max)
+        )
+          fail(p + '.props.max', '数量须为 1 至 ' + max + ' 的整数');
+        validation.max = Math.min(
+          Number(props.max ?? max),
+          validation.max ?? max,
+        );
+        if (validation.max < 1 || (validation.min ?? 0) > validation.max)
+          fail(p + '.validate', '数量范围无效');
+        if (
+          rule.value != null &&
+          !(Array.isArray(rule.value) && !rule.value.length)
+        )
+          fail(p + '.value', '不允许预填附件和明细');
+        if (type === 'detailTable') {
+          const seen = new Set<string>();
+          columns = list(props.columns, p + '.props.columns', 12).map(
+            (raw, index) => {
+              const at = p + '.props.columns.' + index,
+                c = object(raw, at);
+              keys(c, ['field', 'title', 'kind', 'required'], at);
+              const key = text(c.field, at + '.field', 40),
+                label = text(c.title, at + '.title', 60).trim();
+              if (
+                !label ||
+                !/^[a-z][a-zA-Z0-9_]*$/.test(key) ||
+                key in Object.prototype ||
+                seen.has(key)
+              )
+                fail(at, '列标题不能为空，列名须以小写字母开头且不能重复');
+              seen.add(key);
+              if (
+                typeof c.kind !== 'string' ||
+                !['text', 'number', 'quantity', 'price'].includes(c.kind)
+              )
+                fail(at + '.kind', '不支持的明细列类型');
+              return {
+                field: key,
+                title: label,
+                kind: c.kind as DetailColumnDto['kind'],
+                required: bool(c.required, true, at + '.required'),
+              };
+            },
+          );
+          if (
+            !columns.length ||
+            ['quantity', 'price'].some(
+              (k) => columns!.filter((c) => c.kind === k).length > 1,
+            )
+          )
+            fail(p + '.props.columns', '至少保留一列，数量和单价各最多一列');
+        }
+      }
       const meta =
         rule.meta === undefined ? {} : object(rule.meta, `${p}.meta`);
       keys(
@@ -400,7 +469,10 @@ export function parseFormDesigner(input: unknown): {
           `${p}.meta.reference`,
           '关联数据只支持已登记资源，不能指定默认值、自动编号或格式',
         );
+      if (complex && meta.queryable === true)
+        fail(p + '.meta.queryable', '附件和明细不能作为查询字段');
       fields.push({
+        ...(columns ? { columns } : {}),
         ...(meta.reference === 'cms/content'
           ? { reference: 'cms/content' as const }
           : {}),
@@ -661,6 +733,22 @@ export function validateFormValues(
             })))
     )
       add(field.field, '字段格式不正确');
+    if (field.component === 'attachments' && Array.isArray(value)) {
+      if (
+        new Set(value).size !== value.length ||
+        value.some((id) => typeof id !== 'string' || !ID_PATTERN.test(id))
+      )
+        add(field.field, '附件编号无效或重复');
+    }
+    if (
+      field.component === 'detailTable' &&
+      Array.isArray(value) &&
+      value.length <= 100
+    ) {
+      validateRows(value, field.columns!, (key, msg) =>
+        add(field.field + '.' + key, msg),
+      );
+    }
     if (field.options.length) {
       const items = field.multiple ? (value as unknown[]) : [value];
       if (

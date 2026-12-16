@@ -1,3 +1,4 @@
+import { FormAttachment1814906215537 } from '../../database/migrations/1814906215537-FormAttachment.js';
 import {
   DataSource,
   type EntityManager,
@@ -123,6 +124,7 @@ it('插入只取模块白名单，身份审计字段由实际 insertRow 填入',
     } as never);
     expect(result.id).toBe('9007199254740993');
     expect(inserted).toEqual({
+      formAttachment: false,
       name: key('2').split('/').at(-1),
       objectKey: key('2'),
       mime: 'image/png',
@@ -176,18 +178,24 @@ it('按编号查询复用真实范围构造器，附加内部列但不移除租�
     expect(query.sql).toMatch(/sha256/);
     expect(query.sql).toMatch(/deleted_at.*IS NULL/);
     expect(query.sql).toMatch(/AND.*tenant_id/);
-    expect(query.params).toEqual(['9007199254740993', String(i + 1)]);
+    expect(query.sql).toMatch(/form_attachment/);
+    expect(query.params).toEqual([false, '9007199254740993', String(i + 1)]);
   }
 });
 
 it('迁移列与实体一致，并包含软删除生成列和租户索引；不执行DDL', async () => {
   let table: Table | undefined;
   const runner = {
+    addColumn: async (name: string, column: import('typeorm').TableColumn) => {
+      expect(name).toBe('file_asset');
+      table!.addColumn(column);
+    },
     createTable: async (value: Table) => {
       table = value;
     },
   } as unknown as QueryRunner;
   await new CreateFileAsset1793923200000().up(runner);
+  await new FormAttachment1814906215537().up(runner);
   const entity = ds.getMetadata(FileAssetEntity);
   expect(table!.columns.map((c) => c.name).sort()).toEqual(
     entity.columns.map((c) => c.databaseName).sort(),

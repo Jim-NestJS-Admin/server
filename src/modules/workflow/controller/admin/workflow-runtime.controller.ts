@@ -26,6 +26,7 @@ import {
   ResubmitWorkflowBody,
   WorkflowDocumentBody,
   WorkflowDocumentResult,
+  FormAttachmentBody,
   WorkflowAttachmentBody,
   WorkflowPreviewBody,
 } from '../../dto/workflow-runtime.dto.js';
@@ -196,6 +197,29 @@ export class WorkflowInstanceController extends BaseController<WorkflowInstance>
   @ApiErrors(400, 403, 404, 409)
   urge(@Body() body: WorkflowInstanceActionBody) {
     return this.runtime.urge(body);
+  }
+
+  @Post('form-attachment')
+  @HttpCode(200)
+  @Perms('workflow:instance:info')
+  @ApiOperation({
+    operationId: 'workflowInstanceFormAttachment',
+    summary: '按实例和字段权限下载主单或办理表单附件',
+  })
+  @ApiBody({ type: FormAttachmentBody })
+  @ApiProduces('application/octet-stream')
+  @ApiResponse({ status: 200, schema: { type: 'string', format: 'binary' } })
+  @ApiErrors(400, 403, 404)
+  @RawResponse()
+  @Header('X-Content-Type-Options', 'nosniff')
+  @Header('Cache-Control', 'private, no-store')
+  async formAttachment(@Body() body: FormAttachmentBody) {
+    const file = await this.runtime.formAttachment(body);
+    return new StreamableFile(file.data, {
+      type: file.mime,
+      disposition: `attachment; filename="${file.name}"`,
+      length: file.data.length,
+    });
   }
 
   @Post('attachment')

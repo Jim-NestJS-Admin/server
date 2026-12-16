@@ -73,6 +73,33 @@ export class FileController {
     return this.files.upload(file.buffer);
   }
 
+  @Post('form-upload')
+  @HttpCode(200)
+  @FileOperation('upload')
+  @Perms('file:asset:upload')
+  @ApiOperation({
+    operationId: 'fileAssetFormUpload',
+    summary: '上传受保护的表单附件',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: { file: { type: 'string', format: 'binary' } },
+      additionalProperties: false,
+    },
+  })
+  @ApiResult(FileReceipt)
+  @FileErrors()
+  // 先解析文件，再按「请求体 + 文件内容」做幂等（T25）
+  @IdempotentUpload(FileInterceptor('file'))
+  formUpload(@UploadedFile() file: Express.Multer.File | undefined) {
+    if (!file?.buffer)
+      throw new BusinessException(ErrorCode.BadRequest, '请选择文件');
+    return this.files.upload(file.buffer, true);
+  }
+
   @Post('download')
   @HttpCode(200)
   @FileOperation('read')

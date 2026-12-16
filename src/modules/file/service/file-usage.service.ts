@@ -14,10 +14,41 @@ export class FileUsageService {
     const rows = await this.repos
       .for(FileAssetEntity)
       .query('f', manager)
-      .andWhere('f.id IN (:...ids) AND f.createdBy = :userId', { ids, userId })
+      .andWhere(
+        'f.formAttachment = 0 AND f.id IN (:...ids) AND f.createdBy = :userId',
+        { ids, userId },
+      )
       .setLock('pessimistic_read')
       .getMany();
     return rows.length === ids.length;
+  }
+  async formFiles(
+    ids: string[],
+    userId: string,
+    orgId: string | null | undefined,
+    manager: EntityManager,
+  ) {
+    if (!ids.length) return true;
+    const files = await this.repos
+      .for(FileAssetEntity)
+      .query('f', manager)
+      .andWhere(
+        'f.formAttachment = 1 AND f.id IN (:...ids) AND f.createdBy = :userId AND f.orgId <=> :orgId',
+        { ids, userId, orgId: orgId ?? null },
+      )
+      .setLock('pessimistic_read')
+      .getMany();
+    return (
+      files.length === ids.length &&
+      files.every(
+        (file) =>
+          file.bytes > 0 &&
+          file.bytes <= 10 * 1024 * 1024 &&
+          ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(
+            file.mime,
+          ),
+      )
+    );
   }
   async bytes(manager?: EntityManager): Promise<bigint> {
     const query = this.repos
