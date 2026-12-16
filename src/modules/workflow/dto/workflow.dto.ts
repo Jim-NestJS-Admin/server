@@ -114,6 +114,7 @@ export class WorkflowNode {
   reviewForms?: boolean;
   @ApiPropertyOptional() allowTransfer?: boolean;
   @ApiPropertyOptional() allowCollaboration?: boolean;
+  @ApiPropertyOptional() allowDelegation?: boolean;
   @ApiPropertyOptional() requireRejectComment?: boolean;
   @ApiPropertyOptional() skipRepeated?: boolean;
   @ApiPropertyOptional({ enum: ['applicant'] }) rejectTo?: 'applicant';

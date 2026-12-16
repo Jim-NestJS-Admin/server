@@ -285,6 +285,7 @@ export function parseWorkflow(
         'minApprovals',
         'mode',
         'empty',
+        'allowDelegation',
         'allowCollaboration',
         'allowTransfer',
         'requireRejectComment',
@@ -356,6 +357,30 @@ export function parseWorkflow(
             workflowInvalid(`${p}.empty`, '请选择审批人为空时的处理方式');
           if (typeof n.skipRepeated !== 'boolean' || n.rejectTo !== 'applicant')
             workflowInvalid(p, '须明确相邻重复审批策略，驳回仅支持回到申请人');
+          if (n.allowDelegation !== undefined) {
+            const who = n.actor as WorkflowActor;
+            if (
+              typeof n.allowDelegation !== 'boolean' ||
+              (n.allowDelegation &&
+                (depth > 0 ||
+                  who.type !== 'users' ||
+                  who.ids?.length !== 1 ||
+                  n.skipRepeated ||
+                  n.allowTransfer === false ||
+                  n.allowCollaboration ||
+                  n.empty !== 'stop' ||
+                  n.taskFormId ||
+                  n.reviewForms ||
+                  n.requiredFields !== undefined ||
+                  Object.values((n.fieldPermissions ?? {}) as object).includes(
+                    'editable',
+                  )))
+            )
+              workflowInvalid(
+                p + '.allowDelegation',
+                '自动委托仅适用于顶层允许转交且无人时停止的单人指定节点，不能跳过、协作、编辑或绑定办理表单',
+              );
+          }
           if (n.allowCollaboration !== undefined) {
             const who = n.actor as WorkflowActor;
             if (
@@ -432,6 +457,7 @@ export function parseWorkflow(
             'mode',
             'empty',
             'skipRepeated',
+            'allowDelegation',
             'allowCollaboration',
             'allowTransfer',
             'requireRejectComment',
@@ -514,6 +540,7 @@ export function parseWorkflow(
             'minApprovals',
             'mode',
             'empty',
+            'allowDelegation',
             'allowCollaboration',
             'allowTransfer',
             'requireRejectComment',

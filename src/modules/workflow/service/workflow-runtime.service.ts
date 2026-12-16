@@ -1,3 +1,5 @@
+import { WorkflowDelegationService } from './workflow-delegation.service.js';
+import type { DelegationBody } from '../dto/workflow-delegation.dto.js';
 import { nextReminder } from './workflow-deadline.js';
 import { Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
@@ -57,6 +59,7 @@ import { workflowFailure } from './workflow-failure.js';
 export class WorkflowRuntimeService {
   constructor(
     private readonly context: RequestContext,
+    private readonly delegations: WorkflowDelegationService,
     private readonly ledger: IdempotencyLedger,
     private readonly repos: TenantRepositoryFactory,
     private readonly definitions: WorkflowDefinitionService,
@@ -394,6 +397,12 @@ export class WorkflowRuntimeService {
   }
   reject(body: ApproveWorkflowBody) {
     return this.taskAction('reject', body);
+  }
+  delegation() {
+    return this.delegations.mine();
+  }
+  saveDelegation(body: DelegationBody) {
+    return this.transaction((m) => this.delegations.save(body, m));
   }
   transfer(body: TransferWorkflowBody) {
     return this.taskAction('transfer', body);
@@ -1427,15 +1436,38 @@ export class WorkflowRuntimeService {
           throw this.conflict('引擎出现已处理待办');
         continue;
       }
-      await this.createTask(
+      const owner = instance.actors[wait.nodeId]![wait.index]!;
+      const delegate = instance.designer.nodes.find((n) => n.id === wait.nodeId)
+        ?.allowDelegation
+        ? await this.delegations.resolve(
+            owner,
+            instance.applicantOrgId,
+            instance.applicantId,
+            manager,
+          )
+        : undefined;
+      if (delegate) instance.actors[wait.nodeId]![wait.index] = delegate;
+      const assigned = await this.createTask(
         instance,
         wait.nodeId,
-        instance.actors[wait.nodeId]![wait.index]!,
+        delegate ?? owner,
         wait.index,
         key,
         'pending',
         manager,
       );
+      if (delegate)
+        await this.record(
+          instance,
+          'delegate',
+          owner,
+          assigned,
+          '',
+          [],
+          manager,
+          undefined,
+          delegate,
+        );
     }
     for (const automatic of advanced.automatic) {
       let task: WorkflowTask | null = null;

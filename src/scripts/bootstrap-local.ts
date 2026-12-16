@@ -1,3 +1,4 @@
+import { WorkflowDelegation1814906215542 } from '../database/migrations/1814906215542-WorkflowDelegation.js';
 import { WorkflowDeadline1814906215540 } from '../database/migrations/1814906215540-WorkflowDeadline.js';
 import { AttendanceLeave1814906215541 } from '../database/migrations/1814906215541-AttendanceLeave.js';
 import { OrderApproval1814906215539 } from '../database/migrations/1814906215539-OrderApproval.js';
@@ -171,6 +172,7 @@ async function bootstrapLocal(): Promise<void> {
           OrderApproval1814906215539,
           WorkflowDeadline1814906215540,
           AttendanceLeave1814906215541,
+          WorkflowDelegation1814906215542,
           FileStorage1814906215530,
         ],
     namingStrategy: new SnakeNamingStrategy(),

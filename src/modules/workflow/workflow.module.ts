@@ -1,3 +1,5 @@
+import { WorkflowDelegation } from './entity/workflow-delegation.entity.js';
+import { WorkflowDelegationService } from './service/workflow-delegation.service.js';
 import { BusinessSources } from './service/business-sources.js';
 import { Module } from '@nestjs/common';
 import { WorkflowOutboxService } from './service/workflow-outbox.service.js';
@@ -35,6 +37,7 @@ import {
       WorkflowDefinition,
       WorkflowApplicationDraft,
       WorkflowTimer,
+      WorkflowDelegation,
       ...WORKFLOW_RUNTIME_ENTITIES,
     ]),
   ],
@@ -43,6 +46,7 @@ import {
     WorkflowOutboxService,
     WorkflowDefinitionService,
     WorkflowPlanner,
+    WorkflowDelegationService,
     WorkflowTimerService,
     WorkflowRuntimeService,
     WorkflowInstanceService,

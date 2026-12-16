@@ -1,3 +1,7 @@
+import {
+  DelegationBody,
+  DelegationView,
+} from '../../dto/workflow-delegation.dto.js';
 import { Body, HttpCode, Post, StreamableFile, Header } from '@nestjs/common';
 import {
   ApiBody,
@@ -294,6 +298,31 @@ export class WorkflowTaskController extends BaseController<WorkflowTask> {
     return this.runtime.reject(body);
   }
 
+  @Post('delegation')
+  @HttpCode(200)
+  @Perms('workflow:task:page')
+  @ApiOperation({
+    operationId: 'workflowTaskDelegation',
+    summary: '我的当前组织休假委托',
+  })
+  @ApiResult(DelegationView)
+  @ApiErrors(403)
+  delegation() {
+    return this.runtime.delegation();
+  }
+  @Post('save-delegation')
+  @HttpCode(200)
+  @Perms('workflow:task:transfer', { risk: 'high' })
+  @ApiOperation({
+    operationId: 'workflowTaskSaveDelegation',
+    summary: '设置或停止本人当前组织休假委托',
+  })
+  @ApiBody({ type: DelegationBody })
+  @ApiResult(DelegationView)
+  @ApiErrors(400, 403, 409)
+  saveDelegation(@Body() body: DelegationBody) {
+    return this.runtime.saveDelegation(body);
+  }
   @Post('transfer')
   @HttpCode(200)
   @Perms('workflow:task:transfer', { risk: 'high' })

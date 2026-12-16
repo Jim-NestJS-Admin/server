@@ -4113,6 +4113,50 @@
         },
         "type": "object"
       },
+      "DelegationBody": {
+        "properties": {
+          "delegateId": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "endsAt": {
+            "type": "number"
+          },
+          "startsAt": {
+            "type": "number"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "version",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "DelegationView": {
+        "properties": {
+          "delegateId": {
+            "type": "string"
+          },
+          "endsAt": {
+            "type": "number"
+          },
+          "startsAt": {
+            "type": "number"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
       "DetailColumnDto": {
         "properties": {
           "field": {
@@ -20606,6 +20650,9 @@
           "allowCollaboration": {
             "type": "boolean"
           },
+          "allowDelegation": {
+            "type": "boolean"
+          },
           "allowTransfer": {
             "type": "boolean"
           },
@@ -20890,6 +20937,7 @@
               "repeat_pass",
               "reject",
               "transfer",
+              "delegate",
               "pre_sign",
               "consult",
               "sign_ok",
@@ -21003,6 +21051,7 @@
               "repeat_pass",
               "reject",
               "transfer",
+              "delegate",
               "pre_sign",
               "consult",
               "sign_ok",
@@ -46077,6 +46126,62 @@
         }
       }
     },
+    "/admin/workflow/task/delegation": {
+      "post": {
+        "operationId": "workflowTaskDelegation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/DelegationView"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4003：没有权限"
+          }
+        },
+        "summary": "我的当前组织休假委托",
+        "tags": [
+          "workflow/task 我的审批任务"
+        ],
+        "x-permission": {
+          "code": "workflow:task:page",
+          "risk": "normal"
+        }
+      }
+    },
     "/admin/workflow/task/info": {
       "post": {
         "operationId": "workflowTaskInfo",
@@ -46311,6 +46416,92 @@
         ],
         "x-permission": {
           "code": "workflow:task:reject",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/workflow/task/save-delegation": {
+      "post": {
+        "operationId": "workflowTaskSaveDelegation",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DelegationBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/DelegationView"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4003：没有权限"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4009：数据已被他人修改，请刷新后重试"
+          }
+        },
+        "summary": "设置或停止本人当前组织休假委托",
+        "tags": [
+          "workflow/task 我的审批任务"
+        ],
+        "x-permission": {
+          "code": "workflow:task:transfer",
           "risk": "high"
         }
       }

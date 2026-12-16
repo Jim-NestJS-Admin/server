@@ -239,6 +239,8 @@ export class WorkflowDefinitionService
         )
       : await this.parseForm(formDefinitionId!, designer, manager);
     const nodes = runtimeNodes(parsed.designer);
+    if (businessType && nodes.some((n) => n.allowDelegation))
+      workflowInvalid('data.designer.nodes', '业务单据不支持自动委托');
     if (businessType && nodes.some((n) => n.allowCollaboration))
       workflowInvalid('data.designer.nodes', '业务单据不支持加签和征询');
     if (businessType && parsed.designer.resumeRejected)
