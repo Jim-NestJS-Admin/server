@@ -1246,10 +1246,12 @@ export class WorkflowRuntimeService {
       ) {
         const now = Date.now();
         const deadline = task.deadline?.getTime() ?? timer.dueAt.getTime();
-        const config = runtimeNodes(instance.designer).find(
+        const node = runtimeNodes(instance.designer).find(
           (n) => n.id === task.nodeId,
-        )?.timeout;
+        );
+        let outcome = '超时提醒';
         if (now < deadline) {
+          outcome = '截止前提醒';
           next = new Date(deadline);
           await this.event(
             instance,
@@ -1268,11 +1270,27 @@ export class WorkflowRuntimeService {
             1,
             manager,
           );
-          const target = supervisors.find(
-            (id) =>
-              id !== task.assigneeId &&
-              !instance.actors[task.nodeId]?.includes(id),
-          );
+          // 先按当前候选范围筛选，避免把无法派单的上级当成临时故障无限重试。
+          const candidates =
+            node && supervisors.length
+              ? await this.planner.candidates(
+                  node,
+                  instance.applicantId,
+                  instance.applicantOrgId,
+                  manager,
+                )
+              : undefined;
+          const target =
+            node &&
+            supervisors.find(
+              (id) =>
+                id !== task.assigneeId &&
+                !instance.actors[task.nodeId]?.includes(id) &&
+                (!candidates || candidates.includes(id)),
+            );
+          outcome = target
+            ? '超时转交上级'
+            : '无符合条件的上级，已提醒原办理人';
           if (target)
             await this.reassign(
               instance,
@@ -1293,7 +1311,7 @@ export class WorkflowRuntimeService {
               `timer:${timer.id}`,
             );
         } else {
-          if (config) next = nextReminder(config, deadline, now);
+          if (node?.timeout) next = nextReminder(node.timeout, deadline, now);
           await this.event(
             instance,
             'task.reminder',
@@ -1308,11 +1326,7 @@ export class WorkflowRuntimeService {
           'timeout',
           null,
           task,
-          now < deadline
-            ? '截止前提醒'
-            : timer.action === 'supervisor'
-              ? '超时转上级；无可用上级时保留原待办并提醒'
-              : '超时提醒',
+          outcome,
           [],
           manager,
         );

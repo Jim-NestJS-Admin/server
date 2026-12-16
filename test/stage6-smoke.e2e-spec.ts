@@ -1,6 +1,7 @@
 import { AttendanceResult } from '../src/modules/attendance/service/attendance-result.js';
 import { AttendanceLeave } from '../src/modules/attendance/entity/leave.entity.js';
 import { WorkflowRuntimeService } from '../src/modules/workflow/service/workflow-runtime.service.js';
+import { WorkflowTimerService } from '../src/modules/workflow/service/workflow-timer.service.js';
 import { WorkflowTimer } from '../src/modules/workflow/entity/workflow-timer.entity.js';
 import { WorkflowTask } from '../src/modules/workflow/entity/workflow-runtime.entity.js';
 import type { EntityManager } from 'typeorm';
@@ -2920,6 +2921,167 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+  it('T89 并发扫描只处理一次，超时转上级遵守候选范围，过期租约恢复后跳过错过的周期', async () => {
+    const token = tokens[0]!;
+    const owner = users[0]!;
+    const run = <T>(fn: () => Promise<T>) =>
+      context.run({ tenantId: tenants[0] }, fn);
+    await run(async () => {
+      await app.get(CodeRuleService).ensureDocumentDefaults();
+      // 单独运行时也准备好本租户的上级关系。
+      const links = repos.for(SystemUserSupervisor);
+      if (
+        !(await links
+          .query('s')
+          .andWhere('s.userId = :owner AND s.supervisorId = :peerId', {
+            owner,
+            peerId,
+          })
+          .getOne())
+      )
+        await links.insert({ userId: owner, supervisorId: peerId });
+    });
+    const form = (
+      await post('form/definition/add', token, {
+        data: {
+          name: '超时提醒验证',
+          designer: {
+            schemaVersion: 1,
+            rule: [{ type: 'input', field: 'reason', title: '申请事项' }],
+          },
+        },
+      }).expect(200)
+    ).body.data;
+    const tasks = repos.for(WorkflowTask);
+    const timers = repos.for(WorkflowTimer);
+    const pending = (instanceId: string) =>
+      tasks
+        .query('t')
+        .andWhere('t.instanceId = :instanceId AND t.status = :status', {
+          instanceId,
+          status: 'pending',
+        });
+    const timerFor = (taskId: string) =>
+      timers
+        .query('r')
+        .andWhere('r.taskId = :taskId', { taskId })
+        .getOneOrFail();
+    const reminders = (taskId: string) =>
+      repos
+        .for(WorkflowOutbox)
+        .query('o')
+        .andWhere('o.taskId = :taskId AND o.event = :event', {
+          taskId,
+          event: 'task.reminder',
+        })
+        .getMany();
+    const start = async (name: string, ids: string[], repeat = false) => {
+      const flow = (
+        await post('workflow/definition/add', token, {
+          data: {
+            name,
+            category: '人事',
+            formDefinitionId: form.id,
+            designer: {
+              schemaVersion: 1,
+              nodes: [
+                {
+                  id: 'review',
+                  name: '审核',
+                  type: 'approve',
+                  actor: { type: 'self_select', candidateType: 'users', ids },
+                  mode: 'all',
+                  skipRepeated: false,
+                  empty: 'stop',
+                  rejectTo: 'applicant',
+                  allowTransfer: false,
+                  timeout: repeat
+                    ? {
+                        minutes: 60,
+                        action: 'remind',
+                        repeatMinutes: 15,
+                        repeatCount: 2,
+                      }
+                    : { minutes: 60, action: 'supervisor' },
+                },
+              ],
+            },
+          },
+        }).expect(200)
+      ).body.data;
+      await post('workflow/definition/publish', token, {
+        id: flow.id,
+        version: flow.version,
+      }).expect(200);
+      const instanceId = (
+        await post('workflow/instance/start-application', token, {
+          definitionId: flow.id,
+          values: { reason: name },
+          selections: { review: [owner] },
+        }).expect(200)
+      ).body.data.id as string;
+      return run(async () => {
+        const task = await pending(instanceId).getOneOrFail();
+        const timer = await timerFor(task.id);
+        const deadline = new Date(Date.now() - (repeat ? 16 * 60000 : 1000));
+        await tasks.update([task.id], { deadline });
+        await timers.update([timer.id], {
+          dueAt: deadline,
+          ...(repeat
+            ? {
+                status: 'claimed' as const,
+                claimedUntil: deadline,
+                claimToken: randomUUID(),
+              }
+            : {}),
+        });
+        return { taskId: task.id, instanceId, deadline };
+      });
+    };
+    const blocked = await start('上级不在候选组', [owner]);
+    const allowed = await start('上级在候选组', [owner, peerId]);
+    const late = await start('重复提醒恢复', [owner], true);
+    const scheduler = app.get(WorkflowTimerService);
+    // 模拟两个调度实例竞争同一批任务，再跑一次检查重复投递。
+    await Promise.all([scheduler['scan'](), scheduler['scan']()]);
+    await scheduler['scan']();
+    for (const [item, assignee, outcome] of [
+      [blocked, owner, '无符合条件的上级，已提醒原办理人'],
+      [allowed, peerId, '超时转交上级'],
+    ] as const) {
+      const records = (
+        await post('workflow/record/page', token, {
+          eq: { instanceId: item.instanceId },
+        }).expect(200)
+      ).body.data.list as { action: string; comment: string }[];
+      expect(
+        records.filter((r) => r.action === 'timeout').map((r) => r.comment),
+      ).toEqual([outcome]);
+      await run(async () => {
+        expect(await timerFor(item.taskId)).toMatchObject({
+          status: 'done',
+          claimToken: null,
+          claimedUntil: null,
+          lastError: null,
+        });
+        const current = await pending(item.instanceId).getMany();
+        expect(current.map((t) => t.assigneeId)).toEqual([assignee]);
+        expect(
+          (await reminders(item.taskId)).map((e) => e.recipientId),
+        ).toEqual(item === blocked ? [owner] : []);
+      });
+    }
+    await run(async () => {
+      expect(await timerFor(late.taskId)).toMatchObject({
+        status: 'pending',
+        attempts: 0,
+        claimToken: null,
+        claimedUntil: null,
+        dueAt: new Date(late.deadline.getTime() + 30 * 60000),
+      });
+      expect((await reminders(late.taskId)).length).toBe(1);
+    });
   });
   it('T87 T89 主单仅本节点必填，空提交、权限收回和并行分支互不绕过', async () => {
     const token = tokens[0]!;
