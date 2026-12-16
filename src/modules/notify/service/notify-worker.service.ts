@@ -90,11 +90,28 @@ export class NotifyWorkerService
     ]);
     for (const tenantId of tenantIds) {
       if (this.stopping) break;
-      if (!(await this.tenants.byId(tenantId))?.enabled) continue;
-      await this.context.run({ tenantId }, async () => {
-        await this.consume();
-        if (this.channel) await this.deliver();
-      });
+      try {
+        if (!(await this.tenants.byId(tenantId))?.enabled) continue;
+        await this.context.run({ tenantId }, async () => {
+          // 在消费事务外隔离故障，已提交的渠道任务仍可继续投递。
+          try {
+            await this.consume();
+          } catch {
+            this.logger.error({
+              event: 'notify.consume.failed',
+              tenantId,
+              detail: '消息消费异常，下轮重试未完成的事件',
+            });
+          }
+          if (this.channel) await this.deliver();
+        });
+      } catch {
+        this.logger.error({
+          event: 'notify.tenant.failed',
+          tenantId,
+          detail: '租户检查或渠道投递异常，继续处理其他租户',
+        });
+      }
     }
   }
 

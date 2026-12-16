@@ -3094,6 +3094,10 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     expect((await show(id)).attendanceStatus).toBe('pending');
     const worker = app.get(NotifyWorkerService) as unknown as {
       consume(): Promise<void>;
+      scan(): Promise<void>;
+      deliver(): Promise<void>;
+      tenants: { activeTenantIds(): Promise<string[]> };
+      logger: { error(event: object): void };
     };
     const drain = async () => {
       for (let i = 0; i < 12; i++) await run(() => worker.consume());
@@ -3102,7 +3106,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     const original = consumer.approved.bind(consumer);
     const spy = vi
       .spyOn(consumer, 'approved')
-      .mockImplementationOnce(async (input, m) => {
+      .mockImplementation(async (input, m) => {
         await original(input, m);
         throw new Error('模拟写入失败');
       });
@@ -3110,9 +3114,59 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       run(() =>
         db.getRepository(AttendanceLeave).findBy({ tenantId: tenants[0]! }),
       );
+    // A 的考勤回调连续失败时，不能拖住 B 的站内信或已入队的渠道任务。
+    const otherKey = 'other-' + randomUUID();
+    const directory = vi
+      .spyOn(worker.tenants, 'activeTenantIds')
+      .mockResolvedValue([...tenants]);
+    const delivered: string[] = [];
+    const delivery = vi
+      .spyOn(worker, 'deliver')
+      .mockImplementation(async () => {
+        delivered.push(context.current().tenantId);
+      });
+    const failures = vi
+      .spyOn(worker.logger, 'error')
+      .mockImplementation(() => {});
     try {
       await expect(drain()).rejects.toThrow('模拟写入失败');
       expect(await records()).toHaveLength(0);
+      await context.run({ tenantId: tenants[1] }, () =>
+        repos.for(WorkflowOutbox).insert({
+          eventKey: otherKey,
+          event: 'task.created',
+          instanceId: '1',
+          taskId: null,
+          recipientId: users[1],
+          status: 'pending',
+        }),
+      );
+      await worker.scan();
+      expect(await records()).toHaveLength(0);
+      expect((await show(id)).attendanceStatus).toBe('pending');
+      expect(delivered).toEqual(expect.arrayContaining(tenants));
+      expect(failures).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'notify.consume.failed',
+          tenantId: tenants[0],
+        }),
+      );
+      expect(JSON.stringify(failures.mock.calls)).not.toContain('模拟写入失败');
+      const otherMessages = () =>
+        db.getRepository(NotifyMessage).findBy({ eventKey: otherKey });
+      expect(await otherMessages()).toMatchObject([
+        { tenantId: tenants[1], recipientId: users[1] },
+      ]);
+      spy.mockImplementation(original);
+      delivered.length = 0;
+      delivery.mockImplementation(async () => {
+        const tenantId = context.current().tenantId;
+        if (tenantId === tenants[0]) throw new Error('模拟渠道异常');
+        delivered.push(tenantId);
+      });
+      await worker.scan();
+      expect(delivered).toContain(tenants[1]);
+      expect(await otherMessages()).toHaveLength(1);
       await drain();
       expect((await show(id)).attendanceStatus).toBe('recorded');
       await run(() =>
@@ -3122,6 +3176,9 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         { instanceId: id, date, applicantId: users[0] },
       ]);
     } finally {
+      failures.mockRestore();
+      delivery.mockRestore();
+      directory.mockRestore();
       spy.mockRestore();
     }
   });
