@@ -67,6 +67,7 @@ import { DictionaryTags1794614400000 } from '../src/database/migrations/17946144
 import { CommonCodeRuleStatus1794618000000 } from '../src/database/migrations/1794618000000-CommonCodeRuleStatus.js';
 import { NotifyWorkerService } from '../src/modules/notify/service/notify-worker.service.js';
 import { clearTestRedis, rawRedis } from './support/test-redis.js';
+import { verifyWorkflowMigrations } from './support/workflow-migrations.js';
 import { assertTestDatabase } from './support/test-database.js';
 import {
   AiProvider,
@@ -624,6 +625,9 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     peerToken = await login(0, 'peer');
     app.get(ConfigService).set('OAUTH_DCR_TENANT_ID', tenants[0]);
   }, 120000);
+  it('T89 T90 T95 旧审批数据迁移、租户隔离与回退保护', () =>
+    verifyWorkflowMigrations(db));
+
   afterAll(async () => {
     await redis.quit();
     await app?.close();
@@ -2312,6 +2316,8 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
           { delegateId: peerId },
           { delegateId: users[1] },
           { endsAt: now - 1000 },
+          { startsAt: now + 3600001 },
+          { endsAt: now + 91 * 86400000 },
         ])
           await save({ ...grant, ...patch }).expect(400);
         const saved = (await save(grant).expect(200)).body.data;
@@ -2337,7 +2343,67 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         const first = await start();
         expect(await pending(first, peerToken)).toBeUndefined();
         const assigned = await pending(first, helper);
-        await save({ enabled: false, version: saved.version }).expect(200);
+        // 只调整本用例独立创建的受托人，复核派发时已停用或仅在别的组织有权限的情况。
+        const setMembership = async (enabled: boolean, scopeOrgId: string) => {
+          await context.run({ tenantId: tenants[0] }, () =>
+            db.transaction(async (m) => {
+              const link = await repos
+                .for(SystemUserRole)
+                .query('r', m)
+                .andWhere('r.userId=:id', { id: other })
+                .getOneOrFail();
+              await repos
+                .for(SystemUserRole)
+                .update([link.id], { scopeOrgId }, m);
+              await repos
+                .for(SystemUser)
+                .update([other], { enabled, defaultOrgId: scopeOrgId }, m);
+            }),
+          );
+          await app.get(PermissionService).bumpVersion(tenants[0]);
+        };
+        const child = await context.run({ tenantId: tenants[0] }, () =>
+          db.transaction((m) =>
+            repos
+              .for(SystemOrg)
+              .insert(
+                { name: '委托范围测试组', parentId: orgs[0], enabled: true },
+                m,
+              ),
+          ),
+        );
+        await setMembership(false, orgs[0]!);
+        const disabled = await start();
+        expect((await pending(disabled, peerToken)).nodeId).toBe('review');
+        await setMembership(true, child);
+        const childSession = await login(0, username);
+        expect(
+          (await post('workflow/task/delegation', childSession, {}).expect(200))
+            .body.data.version,
+        ).toBe(0);
+        await save({ ...grant, version: saved.version }).expect(400);
+        const moved = await start();
+        expect((await pending(moved, peerToken)).nodeId).toBe('review');
+        await setMembership(true, orgs[0]!);
+        const restored = await start();
+        expect((await pending(restored, helper)).nodeId).toBe('review');
+        const future = (
+          await save({
+            ...grant,
+            version: saved.version,
+            startsAt: now + 1800000,
+          }).expect(200)
+        ).body.data;
+        expect((await pending(await start(), peerToken)).nodeId).toBe('review');
+        const self = (
+          await save({
+            ...grant,
+            version: future.version,
+            delegateId: users[0],
+          }).expect(200)
+        ).body.data;
+        expect((await pending(await start(), peerToken)).nodeId).toBe('review');
+        await save({ enabled: false, version: self.version }).expect(200);
         await post('workflow/task/approve', helper, {
           id: assigned.id,
           version: assigned.version,
@@ -2820,7 +2886,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       spy.mockRestore();
     }
   });
-  it('T87 主单仅本节点必填，空提交、权限收回和并行分支互不绕过', async () => {
+  it('T87 T89 主单仅本节点必填，空提交、权限收回和并行分支互不绕过', async () => {
     const token = tokens[0]!;
     await context.run({ tenantId: tenants[0] }, () =>
       app.get(CodeRuleService).ensureDocumentDefaults(),
@@ -2964,6 +3030,14 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       ).toBe(2);
       return timer;
     });
+    const staleClaim = randomUUID();
+    await context.run({ tenantId: tenants[0] }, () =>
+      timerRepo.update(timer.id, {
+        status: 'claimed',
+        claimToken: staleClaim,
+        claimedUntil: new Date(Date.now() + 60000),
+      }),
+    );
     fin.version = (await pending(id, peerToken)).version;
     const document = async (who: string, taskId: string) =>
       (
@@ -3029,6 +3103,15 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       receipt: 'BANK-873',
     }).expect(200);
     expect(result.body.data.status).toBe('approved');
+    // 工作者拿到租约后办理人先完成，迟到回调不能再产生提醒。
+    await context.run({ tenantId: tenants[0] }, async () => {
+      await app.get(WorkflowRuntimeService).timeout(timer.id, staleClaim);
+      expect(
+        await db
+          .getRepository(WorkflowOutbox)
+          .countBy({ taskId: fin.id, event: 'task.reminder' }),
+      ).toBe(2);
+    });
     expect((await timerRepo.findOneByOrFail({ id: timer.id })).status).toBe(
       'cancelled',
     );
