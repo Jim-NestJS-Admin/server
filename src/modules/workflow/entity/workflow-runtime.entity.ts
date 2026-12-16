@@ -55,6 +55,10 @@ export class WorkflowInstance extends BaseEntity {
   @IsString({ message: '业务编号必须是文本' })
   @MaxLength(64, { message: '业务编号最多64个字符' })
   businessId!: string;
+  /** 仅经单据来源重新授权后投影到审批详情，不进入通用列表和导出。 */
+  @ApiHideProperty()
+  @Column({ name: 'business_snapshot', type: 'json', nullable: true })
+  businessSnapshot!: Record<string, string> | null;
   @ApiHideProperty() @Column({ type: 'json' }) selections!: Record<
     string,
     string[]

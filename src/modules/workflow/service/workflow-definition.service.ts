@@ -413,6 +413,23 @@ export class WorkflowDefinitionService
       return this.toRow(updated);
     });
   }
+  /** 提交时再次解析当前发布版本，避免调用方选择旧流程绕过新规则。 */
+  async publishedDocument(
+    type: NonNullable<WorkflowDefinition['businessType']>,
+    manager: EntityManager,
+    lock = false,
+  ) {
+    const q = this.select(manager, 'info')
+      .andWhere('e.businessType=:type AND e.status=:published', {
+        type,
+        published: 'published',
+      })
+      .orderBy('e.publishedAt', 'DESC')
+      .addOrderBy('e.id', 'DESC')
+      .limit(1);
+    if (lock) q.setLock('pessimistic_read');
+    return q.getOne();
+  }
   /** T38只可固定引用已发布快照，不能每次按编码重新读取最新版替换实例定义。 */
   async publishedVersion(id: string, manager: EntityManager) {
     const row = await this.select(manager, 'info')

@@ -8,6 +8,10 @@
   },
   "buttons": [
     {
+      "title": "提交审批",
+      "permission": "order:test:submit"
+    },
+    {
       "title": "详情",
       "permission": "order:test:info"
     },

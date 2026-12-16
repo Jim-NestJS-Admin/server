@@ -46,12 +46,16 @@ export class WorkflowDefinition extends BaseEntity {
   @IsInt({ message: '流程版本必须是整数' })
   @Min(1, { message: '流程版本至少为1' })
   revision!: number;
-  @ApiProperty({ type: String, enum: ['cms/content'], nullable: true })
+  @ApiProperty({
+    type: String,
+    enum: ['cms/content', 'order/test'],
+    nullable: true,
+  })
   @CrudField({ label: '业务单据', edit: 'add', list: false, nullable: true })
   @IsOptional()
-  @IsIn(['cms/content'])
+  @IsIn(['cms/content', 'order/test'])
   @Column({ type: 'varchar', length: 64, nullable: true })
-  businessType!: 'cms/content' | null;
+  businessType!: 'cms/content' | 'order/test' | null;
   @ApiProperty({ type: String, nullable: true })
   @CrudField({ label: '审批对象', edit: 'add', nullable: true })
   @IsOptional()

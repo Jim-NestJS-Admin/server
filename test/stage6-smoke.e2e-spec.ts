@@ -1,3 +1,5 @@
+import { vi } from 'vitest';
+import { BusinessSources } from '../src/modules/workflow/service/business-sources.js';
 import { TestEntity } from '../src/modules/order/entity/test.entity.js';
 import { BlobStore } from '../src/modules/file/storage/blob-store.js';
 import { CmsPublicationWorker } from '../src/modules/cms/service/publication.worker.js';
@@ -2185,6 +2187,159 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       online: true,
       status: 'published',
     });
+  });
+
+  it('T86 送审锁单、驳回再送、撤回、审批回写失败回滚和历史快照', async () => {
+    const token = tokens[0]!;
+    await context.run({ tenantId: tenants[0] }, () =>
+      app.get(CodeRuleService).ensureDocumentDefaults(),
+    );
+    const order = async (orderNo: string, qty: number, unitPrice: string) =>
+      context.run(
+        { tenantId: tenants[0], userId: users[0], orgId: orgs[0] },
+        () =>
+          db.transaction(async (manager) => ({
+            id: await repos
+              .for(TestEntity)
+              .insert({ orderNo, unitPrice, qty, state: '1' }, manager),
+            version: 1,
+          })),
+      );
+    const row = await order('T86-001', 3, '12.50');
+    const flow = (
+      await post('workflow/definition/add', token, {
+        data: {
+          name: '订单核价审批',
+          category: '采购',
+          description: '核对单价与数量',
+          businessType: 'order/test',
+          designer: {
+            schemaVersion: 1,
+            nodes: [
+              {
+                id: 'review',
+                name: '订单复核',
+                type: 'approve',
+                actor: { type: 'users', ids: [users[0]!] },
+                mode: 'all',
+                empty: 'stop',
+                skipRepeated: false,
+                rejectTo: 'applicant',
+              },
+            ],
+          },
+        },
+      }).expect(200)
+    ).body.data;
+    await post('workflow/definition/publish', token, {
+      id: flow.id,
+      version: flow.version,
+    }).expect(200);
+    const submit = (version: number, auth = token) =>
+      post('order/test/submit', auth, {
+        id: row.id,
+        version,
+        definitionId: flow.id,
+      });
+    const pending = async (instanceId: string) =>
+      (
+        await post('workflow/task/page', token, {
+          eq: { instanceId, status: 'pending', kind: 'approve' },
+        }).expect(200)
+      ).body.data.list[0];
+    const info = async () =>
+      (await post('order/test/info', token, { id: row.id }).expect(200)).body
+        .data;
+    const update = (version: number) =>
+      post('order/test/update', token, {
+        id: row.id,
+        version,
+        data: { qty: 9 },
+      });
+    const read = async (id: string) =>
+      (await post('workflow/instance/document', token, { id }).expect(200)).body
+        .data;
+    expect(
+      (await post('order/test/review-plan', token, {}).expect(200)).body.data
+        .definitionId,
+    ).toBe(flow.id);
+    await submit(1, tokens[1]!).expect(404);
+    const first = (await submit(1).expect(200)).body.data.instanceId;
+    expect(await info()).toMatchObject({
+      approvalStatus: 'running',
+      approvalId: first,
+      version: 2,
+    });
+    await submit(1).expect(409);
+    await update(2).expect(400);
+    await post('order/test/delete', token, { ids: [row.id] }).expect(400);
+    const task = await pending(first);
+    await post('workflow/task/reject', token, {
+      id: task.id,
+      version: task.version,
+      comment: '请调整数量',
+    }).expect(200);
+    expect(await info()).toMatchObject({
+      approvalStatus: 'returned',
+      version: 3,
+    });
+    await update(3).expect(200);
+    expect((await read(first)).businessSnapshot.qty).toBe('3');
+    const second = (await submit(4).expect(200)).body.data.instanceId;
+    const doc = await read(second);
+    expect(doc.businessSnapshot.qty).toBe('9');
+    await post('workflow/instance/withdraw', token, {
+      id: second,
+      version: doc.instance.version,
+    }).expect(200);
+    expect(await info()).toMatchObject({
+      approvalStatus: 'withdrawn',
+      version: 6,
+    });
+    const third = (await submit(6).expect(200)).body.data.instanceId;
+    const last = await pending(third);
+    const approve = () =>
+      post('workflow/task/approve', token, {
+        id: last.id,
+        version: last.version,
+      });
+    const fault = vi
+      .spyOn(app.get(BusinessSources), 'writeBack')
+      .mockRejectedValueOnce(new Error('T86 rollback'));
+    try {
+      await approve().expect(500);
+    } finally {
+      fault.mockRestore();
+    }
+    expect((await pending(third)).id).toBe(last.id);
+    expect((await info()).approvalStatus).toBe('running');
+    await approve().expect(200);
+    const replay = (id: string, version: number) =>
+      context.run(
+        { tenantId: tenants[0], userId: users[0], orgId: orgs[0] },
+        () =>
+          db.transaction((manager) =>
+            app.get(BusinessSources).writeBack(
+              {
+                id,
+                status: 'approved',
+                businessType: 'order/test',
+                businessId: row.id + ':' + version,
+              },
+              manager,
+            ),
+          ),
+      );
+    await replay(third, 6);
+    await expect(replay(first, 1)).rejects.toThrow();
+    await approve().expect(409);
+    expect(await info()).toMatchObject({
+      approvalStatus: 'approved',
+      approvalId: third,
+      version: 8,
+    });
+    await update(8).expect(400);
+    await submit(8).expect(400);
   });
 
   it('T85 业务引用复用订单分页、版本、停用和当前权限，快照与实时字段分离', async () => {
