@@ -67,6 +67,7 @@ import { DictionaryTags1794614400000 } from '../src/database/migrations/17946144
 import { CommonCodeRuleStatus1794618000000 } from '../src/database/migrations/1794618000000-CommonCodeRuleStatus.js';
 import { NotifyWorkerService } from '../src/modules/notify/service/notify-worker.service.js';
 import { clearTestRedis, rawRedis } from './support/test-redis.js';
+import { verifyRealtimePeers } from './support/realtime-peers.js';
 import { verifyWorkflowMigrations } from './support/workflow-migrations.js';
 import { assertTestDatabase } from './support/test-database.js';
 import {
@@ -821,7 +822,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       tokens[0],
       new RealtimeConfig(),
     ).expect(403);
-    await app.listen(0, '127.0.0.1');
+    if (!server.listening) await app.listen(0, '127.0.0.1');
     const address = server.address();
     if (!address || typeof address === 'string') throw Error('测试地址无效');
     const connect = () =>
@@ -899,6 +900,11 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     expect(server.listenerCount('upgrade')).toBe(initial);
     await http().get('/health').expect(200);
   }, 15000);
+  it(
+    'T64 双节点共享单次票据、定向推送、会话撤销与开关同步',
+    () => verifyRealtimePeers(app, users[0]!, redis),
+    15000,
+  );
   it('审批选人按默认组织和有效组织角色筛选，包含子组织时仍隔离租户', async () => {
     const passwordHash = await app
       .get(SystemTenantService)
