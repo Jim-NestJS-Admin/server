@@ -258,6 +258,8 @@ export class TaskFormRecord {
   @ApiProperty({ type: WorkflowFormView }) form!: WorkflowFormView;
 }
 export class WorkflowDocumentResult {
+  @ApiPropertyOptional() allowTransfer?: boolean;
+  @ApiPropertyOptional() requireRejectComment?: boolean;
   @ApiPropertyOptional({ type: WorkflowFormView }) taskForm?: WorkflowFormView;
   @ApiPropertyOptional({ type: [TaskFormRecord] }) taskForms?: TaskFormRecord[];
   @ApiProperty({ type: WorkflowInstance }) instance!: WorkflowInstance;

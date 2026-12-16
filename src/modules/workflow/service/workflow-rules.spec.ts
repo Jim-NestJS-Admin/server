@@ -159,3 +159,40 @@ it('未绑定办理表单时，启用主单必填同样禁止并行分支修改�
     }),
   ).toThrow();
 });
+
+it('T88 操作开关仅接受审批节点上的布尔值', () => {
+  for (const key of ['allowTransfer', 'requireRejectComment']) {
+    expect(() => parse({ ...step, [key]: false })).not.toThrow();
+    expect(() => parse({ ...step, [key]: 'false' })).toThrow();
+    expect(() =>
+      parse({
+        id: 'copy',
+        name: '抄送',
+        type: 'copy',
+        actor: step.actor,
+        [key]: true,
+      }),
+    ).toThrow();
+  }
+});
+
+it('T89 提前量和重复次数受限，转上级不能反复转交', () => {
+  const timeout = {
+    minutes: 60,
+    advanceMinutes: 15,
+    repeatMinutes: 10,
+    repeatCount: 3,
+    action: 'remind',
+  };
+  expect(() => parse({ ...step, timeout })).not.toThrow();
+  for (const change of [
+    { advanceMinutes: 60 },
+    { advanceMinutes: 0 },
+    { repeatMinutes: 0 },
+    { repeatCount: 6 },
+    { action: 'supervisor' },
+  ])
+    expect(() =>
+      parse({ ...step, timeout: { ...timeout, ...change } }),
+    ).toThrow();
+});

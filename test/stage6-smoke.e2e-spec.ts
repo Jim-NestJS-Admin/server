@@ -1,3 +1,6 @@
+import { WorkflowRuntimeService } from '../src/modules/workflow/service/workflow-runtime.service.js';
+import { WorkflowTimer } from '../src/modules/workflow/entity/workflow-timer.entity.js';
+import { WorkflowTask } from '../src/modules/workflow/entity/workflow-runtime.entity.js';
 import type { EntityManager } from 'typeorm';
 import { SystemField } from '../src/modules/system/entity/system-field.entity.js';
 import { dynamicFieldResource } from '../src/core/field-perm/dynamic-fields.js';
@@ -2245,6 +2248,15 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     });
     const finance = {
       ...step('finance', '财务核验', peerId),
+      allowTransfer: false,
+      requireRejectComment: true,
+      timeout: {
+        minutes: 60,
+        action: 'remind',
+        advanceMinutes: 10,
+        repeatMinutes: 15,
+        repeatCount: 2,
+      },
       fieldPermissions: { receipt: 'editable' },
       requiredFields: ['receipt'],
     };
@@ -2293,6 +2305,41 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     const id = await start();
     const fin = await pending(id, peerToken),
       wh = await pending(id, token);
+    const timerRepo = db.getRepository(WorkflowTimer);
+    const timer = await context.run({ tenantId: tenants[0] }, async () => {
+      const timer = await timerRepo.findOneByOrFail({ taskId: fin.id });
+      const deadline = (
+        await db.getRepository(WorkflowTask).findOneByOrFail({ id: fin.id })
+      ).deadline!;
+      expect(deadline.getTime() - timer.dueAt.getTime()).toBe(600000);
+      const fire = async () => {
+        const claim = crypto.randomUUID();
+        await timerRepo.update(timer.id, {
+          status: 'claimed',
+          claimToken: claim,
+          claimedUntil: new Date(Date.now() + 60000),
+        });
+        const handle = () =>
+          context.run({ tenantId: tenants[0] }, () =>
+            app.get(WorkflowRuntimeService).timeout(timer.id, claim),
+          );
+        await handle();
+        await handle();
+        return timerRepo.findOneByOrFail({ id: timer.id });
+      };
+      expect((await fire()).dueAt).toEqual(deadline);
+      const past = new Date(Date.now() - 1000);
+      await db.getRepository(WorkflowTask).update(fin.id, { deadline: past });
+      await timerRepo.update(timer.id, { dueAt: past });
+      expect((await fire()).dueAt.getTime()).toEqual(past.getTime() + 900000);
+      expect(
+        await db
+          .getRepository(WorkflowOutbox)
+          .countBy({ taskId: fin.id, event: 'task.reminder' }),
+      ).toBe(2);
+      return timer;
+    });
+    fin.version = (await pending(id, peerToken)).version;
     const document = async (who: string, taskId: string) =>
       (
         await post('workflow/instance/document', who, { id, taskId }).expect(
@@ -2357,6 +2404,9 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       receipt: 'BANK-873',
     }).expect(200);
     expect(result.body.data.status).toBe('approved');
+    expect((await timerRepo.findOneByOrFail({ id: timer.id })).status).toBe(
+      'cancelled',
+    );
     const done = await document(peerToken, fin.id);
     expect(done.values.receipt).toBe('BANK-873');
     expect(done.fieldStates.receipt).toBe('readonly');
@@ -2364,6 +2414,24 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     await approve(peerToken, await pending(cash, peerToken)).expect(200);
     const again = await start();
     const back = await pending(again, peerToken);
+    const op = { id: back.id, version: back.version };
+    expect(
+      (
+        await post('workflow/instance/document', peerToken, {
+          id: again,
+          taskId: back.id,
+        }).expect(200)
+      ).body.data,
+    ).toMatchObject({ allowTransfer: false, requireRejectComment: true });
+    await post('workflow/task/transfer', peerToken, {
+      ...op,
+      targetUserId: users[0],
+    }).expect(400);
+    await post('workflow/task/reject', peerToken, {
+      ...op,
+      comment: '  ',
+    }).expect(400);
+    await post('workflow/task/reject', peerToken, op).expect(400);
     await post('workflow/task/reject', peerToken, {
       id: back.id,
       version: back.version,

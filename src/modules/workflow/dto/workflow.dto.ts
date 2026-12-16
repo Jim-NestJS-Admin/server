@@ -88,6 +88,9 @@ export class WorkflowBranch {
   @ApiProperty({ type: () => [WorkflowNode] }) nodes!: WorkflowNode[];
 }
 export class WorkflowTimeout {
+  @ApiPropertyOptional() advanceMinutes?: number;
+  @ApiPropertyOptional() repeatMinutes?: number;
+  @ApiPropertyOptional() repeatCount?: number;
   @ApiProperty() minutes!: number;
   @ApiProperty({ enum: ['remind', 'supervisor'] }) action!:
     'remind' | 'supervisor';
@@ -106,6 +109,8 @@ export class WorkflowNode {
   taskFormId?: string;
   @ApiPropertyOptional({ description: '可查看本轮已提交且有权限的办理表单' })
   reviewForms?: boolean;
+  @ApiPropertyOptional() allowTransfer?: boolean;
+  @ApiPropertyOptional() requireRejectComment?: boolean;
   @ApiPropertyOptional() skipRepeated?: boolean;
   @ApiPropertyOptional({ enum: ['applicant'] }) rejectTo?: 'applicant';
   @ApiPropertyOptional({ type: () => WorkflowTimeout })

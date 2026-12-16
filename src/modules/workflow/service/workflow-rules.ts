@@ -274,6 +274,8 @@ export function parseWorkflow(
         'actor',
         'mode',
         'empty',
+        'allowTransfer',
+        'requireRejectComment',
         'skipRepeated',
         'rejectTo',
         'timeout',
@@ -322,11 +324,42 @@ export function parseWorkflow(
             workflowInvalid(`${p}.empty`, '请选择审批人为空时的处理方式');
           if (typeof n.skipRepeated !== 'boolean' || n.rejectTo !== 'applicant')
             workflowInvalid(p, '须明确相邻重复审批策略，驳回仅支持回到申请人');
+          for (const flag of ['allowTransfer', 'requireRejectComment'])
+            if (n[flag] !== undefined && typeof n[flag] !== 'boolean')
+              workflowInvalid(p + '.' + flag, '审批操作开关须为布尔值');
           if (n.timeout !== undefined) {
             const timeout = object(n.timeout, `${p}.timeout`, [
+              'advanceMinutes',
+              'repeatMinutes',
+              'repeatCount',
               'minutes',
               'action',
             ]);
+            const { advanceMinutes, repeatMinutes, repeatCount } = timeout;
+            if (
+              advanceMinutes !== undefined &&
+              (!Number.isInteger(advanceMinutes) ||
+                Number(advanceMinutes) < 1 ||
+                Number(advanceMinutes) >= Number(timeout.minutes))
+            )
+              workflowInvalid(
+                p + '.timeout.advanceMinutes',
+                '提前提醒应早于截止时间，且不少于一分钟',
+              );
+            if (
+              (repeatCount !== undefined || repeatMinutes !== undefined) &&
+              (timeout.action !== 'remind' ||
+                !Number.isInteger(repeatCount) ||
+                Number(repeatCount) < 1 ||
+                Number(repeatCount) > 5 ||
+                !Number.isInteger(repeatMinutes) ||
+                Number(repeatMinutes) < 1 ||
+                Number(repeatMinutes) > 525600)
+            )
+              workflowInvalid(
+                p + '.timeout.repeatCount',
+                '仅提醒模式允许重复1至5次，并须填写有效间隔',
+              );
             if (
               !Number.isInteger(timeout.minutes) ||
               Number(timeout.minutes) < 1 ||
@@ -339,9 +372,15 @@ export function parseWorkflow(
               );
           }
         } else if (
-          ['mode', 'empty', 'skipRepeated', 'rejectTo', 'timeout'].some(
-            (k) => n[k] !== undefined,
-          )
+          [
+            'mode',
+            'empty',
+            'skipRepeated',
+            'allowTransfer',
+            'requireRejectComment',
+            'rejectTo',
+            'timeout',
+          ].some((k) => n[k] !== undefined)
         )
           workflowInvalid(p, '抄送节点不能配置审批行为');
         if (n.fieldPermissions !== undefined) {
@@ -417,6 +456,8 @@ export function parseWorkflow(
             'actor',
             'mode',
             'empty',
+            'allowTransfer',
+            'requireRejectComment',
             'skipRepeated',
             'rejectTo',
             'timeout',

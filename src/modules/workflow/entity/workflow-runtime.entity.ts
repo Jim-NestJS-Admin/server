@@ -139,6 +139,10 @@ export class WorkflowInstance extends BaseEntity {
 )
 @Index('idx_wf_task_inbox', ['tenantId', 'assigneeId', 'status'])
 export class WorkflowTask extends BaseEntity {
+  @ApiProperty({ type: Date, nullable: true })
+  @CrudField({ label: '办理截止', edit: 'none', nullable: true })
+  @Column({ type: 'datetime', precision: 3, nullable: true })
+  deadline!: Date | null;
   @ApiHideProperty() @Column({ type: 'json' }) viewerIds!: string[];
   @CrudField({ label: '申请轮次', edit: 'none' })
   @Column({ type: 'int', unsigned: true, default: 1 })

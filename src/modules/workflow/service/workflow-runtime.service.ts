@@ -1,3 +1,4 @@
+import { nextReminder } from './workflow-deadline.js';
 import { Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
 import { RequestContext } from '../../../core/tenant/request-context.js';
@@ -422,7 +423,17 @@ export class WorkflowRuntimeService {
       const currentNode = runtimeNodes(instance.designer).find(
         (node) => node.id === task.nodeId,
       );
-      const { taskFormId, requiredFields } = currentNode ?? {};
+      if (!currentNode || currentNode.type !== 'approve')
+        throw this.conflict('当前审批节点不存在');
+      if (action === 'transfer' && currentNode.allowTransfer === false)
+        throw crudErrors.badRequest('当前节点不允许手动转交');
+      if (
+        action === 'reject' &&
+        currentNode.requireRejectComment &&
+        !body.comment?.trim()
+      )
+        throw crudErrors.badRequest('驳回时请填写意见');
+      const { taskFormId, requiredFields } = currentNode;
       if (
         body.taskValues !== undefined &&
         (!taskFormId || action !== 'approve')
@@ -871,6 +882,12 @@ export class WorkflowRuntimeService {
     });
     return {
       instance: visible,
+      ...(activeNode
+        ? {
+            allowTransfer: activeNode.allowTransfer !== false,
+            requireRejectComment: activeNode.requireRejectComment === true,
+          }
+        : {}),
       ...(taskForm ? { taskForm } : {}),
       ...(!previewValues && history.length
         ? {
@@ -1086,12 +1103,28 @@ export class WorkflowRuntimeService {
         timer.claimedUntil.getTime() <= Date.now()
       )
         return;
+      let next: Date | null = null;
       if (
         task.status === 'pending' &&
         instance.status === 'running' &&
         task.round === instance.round
       ) {
-        if (timer.action === 'supervisor') {
+        const now = Date.now();
+        const deadline = task.deadline?.getTime() ?? timer.dueAt.getTime();
+        const config = runtimeNodes(instance.designer).find(
+          (n) => n.id === task.nodeId,
+        )?.timeout;
+        if (now < deadline) {
+          next = new Date(deadline);
+          await this.event(
+            instance,
+            'task.reminder',
+            task.id,
+            task.assigneeId,
+            manager,
+            'advance:' + timer.id,
+          );
+        } else if (timer.action === 'supervisor') {
           const supervisors = await this.directory.workflowActors(
             'supervisor',
             task.assigneeId,
@@ -1124,23 +1157,27 @@ export class WorkflowRuntimeService {
               manager,
               `timer:${timer.id}`,
             );
-        } else
+        } else {
+          if (config) next = nextReminder(config, deadline, now);
           await this.event(
             instance,
             'task.reminder',
             task.id,
             task.assigneeId,
             manager,
-            `timer:${timer.id}`,
+            'timer:' + timer.id + ':' + timer.dueAt.getTime(),
           );
+        }
         await this.record(
           instance,
           'timeout',
           null,
           task,
-          timer.action === 'supervisor'
-            ? '超时转上级；无可用上级时保留原待办并提醒'
-            : '超时提醒',
+          now < deadline
+            ? '截止前提醒'
+            : timer.action === 'supervisor'
+              ? '超时转上级；无可用上级时保留原待办并提醒'
+              : '超时提醒',
           [],
           manager,
         );
@@ -1149,7 +1186,8 @@ export class WorkflowRuntimeService {
       await this.repos.for(WorkflowTimer).update(
         [timer.id],
         {
-          status: 'done',
+          status: next ? 'pending' : 'done',
+          ...(next ? { dueAt: next, attempts: 0 } : {}),
           claimToken: null,
           claimedUntil: null,
           lastError: null,
@@ -1347,7 +1385,12 @@ export class WorkflowRuntimeService {
       !(await this.directory.workflowEnabledUsers([userId], manager)).length
     )
       throw crudErrors.badRequest('办理人已停用或删除，请联系管理员调整流程');
+    const deadline =
+      status === 'pending' && node.timeout
+        ? new Date(Date.now() + node.timeout.minutes * 60000)
+        : null;
     const values: Partial<WorkflowTask> = {
+      deadline,
       instanceId: instance.id,
       round: instance.round,
       nodeId,
@@ -1367,12 +1410,14 @@ export class WorkflowRuntimeService {
     if (!instance.viewerIds.includes(userId)) instance.viewerIds.push(userId);
     if (status === 'pending') {
       await this.event(instance, 'task.created', id, userId, manager);
-      if (node.timeout)
+      if (node.timeout && deadline)
         await this.repos.for(WorkflowTimer).insert(
           {
             instanceId: instance.id,
             taskId: id,
-            dueAt: new Date(Date.now() + node.timeout.minutes * 60000),
+            dueAt: new Date(
+              deadline.getTime() - (node.timeout.advanceMinutes ?? 0) * 60000,
+            ),
             action: node.timeout.action,
             status: 'pending',
             claimToken: null,
