@@ -126,7 +126,7 @@ export function parseWorkflow(
   let nodeCount = 0,
     approvals = 0;
   function actor(value: unknown, path: string): WorkflowActor {
-    const a = object(value, path, ['type', 'ids', 'level']);
+    const a = object(value, path, ['type', 'ids', 'level', 'candidateType']);
     if (
       ![
         'users',
@@ -138,7 +138,15 @@ export function parseWorkflow(
       ].includes(String(a.type))
     )
       workflowInvalid(`${path}.type`, '请选择有效的审批人或抄送人来源');
-    if (a.type === 'users' || a.type === 'roles') {
+    if (a.candidateType !== undefined) {
+      if (
+        a.type !== 'self_select' ||
+        (a.candidateType !== 'users' && a.candidateType !== 'roles') ||
+        a.level !== undefined
+      )
+        workflowInvalid(path, '仅发起人自选可限制候选成员或角色');
+      for (const id of ids(a.ids, path + '.ids')) refs[a.candidateType].add(id);
+    } else if (a.type === 'users' || a.type === 'roles') {
       if (a.level !== undefined)
         workflowInvalid(path, '指定成员或角色不能配置上级层数');
       for (const id of ids(a.ids, `${path}.ids`)) refs[a.type].add(id);
@@ -273,6 +281,7 @@ export function parseWorkflow(
         'name',
         'type',
         'actor',
+        'minApprovals',
         'mode',
         'empty',
         'allowTransfer',
@@ -319,6 +328,26 @@ export function parseWorkflow(
         actor(n.actor, `${p}.actor`);
         if (n.type === 'approve') {
           approvals++;
+          if (n.minApprovals !== undefined) {
+            const who = n.actor as WorkflowActor;
+            if (
+              n.mode !== 'all' ||
+              n.skipRepeated ||
+              n.empty !== 'stop' ||
+              !Number.isInteger(n.minApprovals) ||
+              Number(n.minApprovals) < 2 ||
+              Number(n.minApprovals) > 50 ||
+              ['applicant', 'department_leader', 'supervisor'].includes(
+                who.type,
+              ) ||
+              ((who.type === 'users' || who.candidateType === 'users') &&
+                who.ids!.length < Number(n.minApprovals))
+            )
+              workflowInvalid(
+                p + '.minApprovals',
+                '人数会签须有 2–50 名可用审批人，空人停止且不能跳过重复审批',
+              );
+          }
           if (!['sequential', 'all', 'any'].includes(String(n.mode)))
             workflowInvalid(`${p}.mode`, '请选择依次审批、会签或或签');
           if (!['pass', 'administrator', 'stop'].includes(String(n.empty)))
@@ -374,6 +403,7 @@ export function parseWorkflow(
           }
         } else if (
           [
+            'minApprovals',
             'mode',
             'empty',
             'skipRepeated',
@@ -455,6 +485,7 @@ export function parseWorkflow(
         if (
           [
             'actor',
+            'minApprovals',
             'mode',
             'empty',
             'allowTransfer',
@@ -672,7 +703,7 @@ export function compileWorkflow(
         const count = `\${environment.services.workflowApproverCount("${n.id}")}`;
         const completion = `\${environment.services.workflowAnyApproved("${n.id}", content)}`;
         elements.push(
-          `<userTask id="${id}" name="${xml(n.name)}"><multiInstanceLoopCharacteristics isSequential="${n.mode === 'sequential'}"><loopCardinality xsi:type="tFormalExpression">${xml(count)}</loopCardinality>${n.mode === 'any' ? `<completionCondition xsi:type="tFormalExpression">${xml(completion)}</completionCondition>` : ''}</multiInstanceLoopCharacteristics></userTask>`,
+          `<userTask id="${id}" name="${xml(n.name)}"><multiInstanceLoopCharacteristics isSequential="${n.mode === 'sequential'}"><loopCardinality xsi:type="tFormalExpression">${xml(count)}</loopCardinality>${n.mode === 'any' || n.minApprovals ? `<completionCondition xsi:type="tFormalExpression">${xml(completion)}</completionCondition>` : ''}</multiInstanceLoopCharacteristics></userTask>`,
         );
         last = id;
       } else if (n.type === 'copy') {

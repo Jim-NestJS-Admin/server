@@ -20,6 +20,8 @@ import { Type } from 'class-transformer';
 import { ID_PATTERN } from '../../../core/crud/crud.dto.js';
 
 export class WorkflowActor {
+  @ApiPropertyOptional({ enum: ['users', 'roles'] }) candidateType?:
+    'users' | 'roles';
   @ApiProperty({
     enum: [
       'users',
@@ -101,6 +103,7 @@ export class WorkflowNode {
   @ApiProperty({ enum: ['approve', 'copy', 'condition', 'parallel'] }) type!:
     'approve' | 'copy' | 'condition' | 'parallel';
   @ApiPropertyOptional({ type: WorkflowActor }) actor?: WorkflowActor;
+  @ApiPropertyOptional({ minimum: 2, maximum: 50 }) minApprovals?: number;
   @ApiPropertyOptional({ enum: ['sequential', 'all', 'any'] }) mode?:
     'sequential' | 'all' | 'any';
   @ApiPropertyOptional({ enum: ['pass', 'administrator', 'stop'] }) empty?:

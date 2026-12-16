@@ -101,15 +101,26 @@ export class WorkflowDefinitionService
         rows.map(async (row) => {
           if (!row.formDefinitionId) throw crudErrors.notFound();
           const visible = this.toRow(row);
-          const selections = (
-            nodes: typeof row.designer.nodes,
-          ): { id: string; name: string }[] =>
-            nodes.flatMap((node) => [
-              ...(node.actor?.type === 'self_select'
-                ? [{ id: node.id, name: node.name }]
-                : []),
-              ...selections(node.branches?.flatMap((b) => b.nodes) ?? []),
-            ]);
+          const selections = runtimeNodes(row.designer).filter(
+            (n) => n.actor?.type === 'self_select',
+          );
+          const candidates = new Map<string, string[]>();
+          const { userId, orgId } = this.crud.context.current();
+          if (body.id && userId) {
+            for (const node of selections) {
+              const ids = await this.planner.candidates(
+                node,
+                userId,
+                orgId,
+                manager,
+              );
+              if (ids) candidates.set(node.id, ids);
+            }
+          }
+          const names = await this.directory.workflowMemberSummaries(
+            [...new Set([...candidates.values()].flat())],
+            manager,
+          );
           return {
             id: row.id,
             name: visible.name,
@@ -117,7 +128,15 @@ export class WorkflowDefinitionService
             code: visible.code,
             revision: visible.revision,
             formDefinitionId: row.formDefinitionId,
-            selections: selections(row.designer.nodes),
+            selections: selections.map(({ id, name, minApprovals }) => ({
+              minApprovals,
+              id,
+              name,
+              candidates: candidates.get(id)?.flatMap((id) => {
+                const user = names.get(id);
+                return user ? [{ id, name: user.name }] : [];
+              }),
+            })),
             ...(body.id
               ? {
                   form: await this.forms.forStartView(

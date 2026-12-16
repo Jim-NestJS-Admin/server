@@ -133,3 +133,55 @@ it('条件连线使用白名单表达式，按首个匹配选路并保留已选�
   });
   expect(fallback.waits.map((wait) => wait.nodeId)).toEqual(['defaultStep']);
 });
+
+it('T92 真实引擎三人会签两票通过，恢复后保留计票且余下待办失效', async () => {
+  const designer: WorkflowDesignerDto = {
+    schemaVersion: 1,
+    nodes: [
+      {
+        id: 'one',
+        name: '审批',
+        type: 'approve',
+        actor: { type: 'users', ids: ['1', '2', '3'] },
+        mode: 'all',
+        minApprovals: 2,
+        empty: 'stop',
+        skipRepeated: false,
+        rejectTo: 'applicant',
+      },
+    ],
+  };
+  const input = {
+    code: 'test',
+    revision: 1,
+    designer,
+    ...compileWorkflow(designer, 'wf_test_v1'),
+    compilerVersion: 2,
+    actors: { one: ['1', '2', '3'] },
+    values: {},
+    applicantOrgId: null,
+    applicantRoles: [],
+    approvedBy: {},
+    decisions: {},
+  };
+  await expect(
+    advanceWorkflow({ ...input, actors: { one: ['1'] } }),
+  ).rejects.toThrow();
+  const first = await advanceWorkflow(input);
+  expect(first.waits).toHaveLength(3);
+  const second = await advanceWorkflow({
+    ...input,
+    state: first.state,
+    signal: first.waits[0],
+    approvedBy: { one: ['1', '1'] },
+  });
+  expect(second.waits).toHaveLength(2);
+  const third = await advanceWorkflow({
+    ...input,
+    state: second.state,
+    signal: second.waits[0],
+    approvedBy: { one: ['1', '2'] },
+  });
+  expect(third.ended).toBe(true);
+  expect(third.waits).toHaveLength(0);
+}, 10000);

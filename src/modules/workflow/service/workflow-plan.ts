@@ -119,6 +119,25 @@ export function previousApprovals(
 @Injectable()
 export class WorkflowPlanner {
   constructor(private readonly directory: SystemDirectory) {}
+  async candidates(
+    node: WorkflowNode,
+    applicantId: string,
+    orgId: string | null,
+    manager: EntityManager,
+  ) {
+    const actor = node.actor;
+    if (actor?.type !== 'self_select' || !actor.candidateType) return;
+    return actor.candidateType === 'roles'
+      ? this.directory.workflowActors(
+          'roles',
+          applicantId,
+          orgId,
+          actor.ids!,
+          1,
+          manager,
+        )
+      : this.directory.workflowEnabledUsers(actor.ids!, manager);
+  }
   async plan(
     input: {
       designer: WorkflowDesignerDto;
@@ -166,7 +185,21 @@ export class WorkflowPlanner {
         if (mode === 'preview' && !selected?.length) continue;
         if (!selected)
           throw crudErrors.badRequest(`请为“${node.name}”选择办理人`);
-        ids = await this.directory.workflowEnabledUsers(selected, manager);
+        const allowed = await this.candidates(
+          node,
+          input.applicantId,
+          input.applicantOrgId,
+          manager,
+        );
+        if (
+          mode === 'start' &&
+          allowed &&
+          selected.some((id) => !allowed.includes(id))
+        )
+          throw crudErrors.badRequest('请选择当前节点允许的候选成员');
+        ids = allowed
+          ? selected.filter((id) => allowed.includes(id))
+          : await this.directory.workflowEnabledUsers(selected, manager);
         if (
           mode === 'start' &&
           actor.type === 'self_select' &&

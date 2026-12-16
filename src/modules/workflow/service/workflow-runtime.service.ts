@@ -859,16 +859,24 @@ export class WorkflowRuntimeService {
         ? 'pending'
         : related.some((t) => t.status === 'rejected')
           ? 'returned'
-          : related.some((t) => t.status === 'cancelled')
-            ? 'cancelled'
-            : node.type === 'condition' &&
-                Object.hasOwn(instance.decisions, node.id)
-              ? 'taken'
-              : node.type === 'copy' && Object.hasOwn(instance.actors, node.id)
-                ? 'copied'
-                : descendants.some((id) => Object.hasOwn(instance.actors, id))
-                  ? 'approved'
-                  : 'waiting';
+          : node.minApprovals &&
+              new Set(
+                related
+                  .filter((t) => t.status === 'approved')
+                  .map((t) => t.assigneeId),
+              ).size >= node.minApprovals
+            ? 'approved'
+            : related.some((t) => t.status === 'cancelled')
+              ? 'cancelled'
+              : node.type === 'condition' &&
+                  Object.hasOwn(instance.decisions, node.id)
+                ? 'taken'
+                : node.type === 'copy' &&
+                    Object.hasOwn(instance.actors, node.id)
+                  ? 'copied'
+                  : descendants.some((id) => Object.hasOwn(instance.actors, id))
+                    ? 'approved'
+                    : 'waiting';
       const direct = related.filter((task) => task.nodeId === node.id);
       return {
         status,
@@ -1431,6 +1439,14 @@ export class WorkflowRuntimeService {
       !(await this.directory.workflowEnabledUsers([userId], manager)).length
     )
       throw crudErrors.badRequest('办理人已停用或删除，请联系管理员调整流程');
+    const candidates = await this.planner.candidates(
+      node,
+      instance.applicantId,
+      instance.applicantOrgId,
+      manager,
+    );
+    if (candidates && !candidates.includes(userId))
+      throw crudErrors.badRequest('办理人不在当前节点候选范围内');
     const deadline =
       status === 'pending' && node.timeout
         ? new Date(Date.now() + node.timeout.minutes * 60000)

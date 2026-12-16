@@ -19149,6 +19149,13 @@
       },
       "WorkflowActor": {
         "properties": {
+          "candidateType": {
+            "enum": [
+              "users",
+              "roles"
+            ],
+            "type": "string"
+          },
           "ids": {
             "items": {
               "type": "string"
@@ -19322,6 +19329,21 @@
           "id",
           "name",
           "nodes"
+        ],
+        "type": "object"
+      },
+      "WorkflowCandidate": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ],
         "type": "object"
       },
@@ -20590,6 +20612,11 @@
           "id": {
             "type": "string"
           },
+          "minApprovals": {
+            "maximum": 50,
+            "minimum": 2,
+            "type": "number"
+          },
           "mode": {
             "enum": [
               "sequential",
@@ -21045,8 +21072,19 @@
       },
       "WorkflowSelection": {
         "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowCandidate"
+            },
+            "type": "array"
+          },
           "id": {
             "type": "string"
+          },
+          "minApprovals": {
+            "maximum": 50,
+            "minimum": 2,
+            "type": "number"
           },
           "name": {
             "type": "string"

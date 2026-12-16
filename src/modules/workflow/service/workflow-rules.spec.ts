@@ -196,3 +196,32 @@ it('T89 提前量和重复次数受限，转上级不能反复转交', () => {
       parse({ ...step, timeout: { ...timeout, ...change } }),
     ).toThrow();
 });
+
+it('T91 自选范围须声明来源和非空的候选池', () => {
+  for (const candidateType of ['users', 'roles']) {
+    const actor = { type: 'self_select', candidateType, ids: ['12'] };
+    expect(parse({ ...step, actor }).nodes[0]?.actor).toEqual(actor);
+    for (const ids of [[], ['1', '1'], ['0']])
+      expect(() => parse({ ...step, actor: { ...actor, ids } })).toThrow();
+    expect(() =>
+      parse({ ...step, actor: { ...actor, type: 'roles' } }),
+    ).toThrow();
+  }
+});
+it('T92 会签人数不能超过指定人数，或被跳过', () => {
+  const node = {
+    ...step,
+    actor: { type: 'users', ids: ['1', '2', '3'] },
+    minApprovals: 2,
+  };
+  expect(parse(node).nodes[0]?.minApprovals).toBe(2);
+  for (const patch of [
+    { mode: 'any' },
+    { skipRepeated: true },
+    { minApprovals: 1 },
+    { minApprovals: 4 },
+    { minApprovals: 2.5 },
+    { type: 'copy' },
+  ])
+    expect(() => parse({ ...node, ...patch })).toThrow();
+});

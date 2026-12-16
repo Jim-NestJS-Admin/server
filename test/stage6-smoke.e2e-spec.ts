@@ -2197,6 +2197,105 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     });
   });
 
+  it('T91 T92 自选范围与会签人数按发布版本校验，拒绝越界、重复和不足人数', async () => {
+    const token = tokens[0]!;
+    await context.run({ tenantId: tenants[0] }, () =>
+      app.get(CodeRuleService).ensureDocumentDefaults(),
+    );
+    const form = (
+      await post('form/definition/add', token, {
+        data: {
+          name: '会审意见',
+          designer: {
+            schemaVersion: 1,
+            rule: [
+              {
+                type: 'input',
+                field: 'title',
+                title: '申请事项',
+                $required: true,
+              },
+            ],
+          },
+        },
+      }).expect(200)
+    ).body.data;
+    const pool = [users[0]!, peerId];
+    const role = await context.run({ tenantId: tenants[0] }, () =>
+      db.getRepository(SystemUserRole).findOneByOrFail({ userId: peerId }),
+    );
+    for (const candidateType of ['users', 'roles']) {
+      const node = {
+        id: 'review',
+        name: '方案会审',
+        type: 'approve',
+        actor: {
+          type: 'self_select',
+          candidateType,
+          ids: candidateType === 'users' ? pool : [role.roleId],
+        },
+        mode: 'all',
+        minApprovals: 2,
+        empty: 'stop',
+        skipRepeated: false,
+        rejectTo: 'applicant',
+      };
+      const flow = (
+        await post('workflow/definition/add', token, {
+          data: {
+            name: '联合会审' + candidateType,
+            category: '行政',
+            description: '两人联合会审',
+            formDefinitionId: form.id,
+            designer: { schemaVersion: 1, nodes: [node] },
+          },
+        }).expect(200)
+      ).body.data;
+      await post('workflow/definition/publish', token, {
+        id: flow.id,
+        version: flow.version,
+      }).expect(200);
+      const info = (
+        await post('workflow/definition/available', token, {
+          id: flow.id,
+        }).expect(200)
+      ).body.data.list[0];
+      expect(info.selections[0].minApprovals).toBe(2);
+      expect(
+        info.selections[0].candidates.map((item: { id: string }) => item.id),
+      ).toEqual(expect.arrayContaining(pool));
+      const start = (review: string[]) =>
+        post('workflow/instance/start-application', token, {
+          definitionId: flow.id,
+          values: { title: '年度计划' },
+          selections: { review },
+        });
+      for (const invalid of [[peerId], [peerId, peerId], [peerId, users[1]!]])
+        await start(invalid).expect(400);
+      const id = (await start(pool).expect(200)).body.data.id;
+      const act = async (who: string, action: string) => {
+        const task = (
+          await post('workflow/task/page', who, {
+            eq: { instanceId: id, status: 'pending', kind: 'approve' },
+          }).expect(200)
+        ).body.data.list[0];
+        await post('workflow/task/' + action, who, {
+          id: task.id,
+          version: task.version,
+          comment: '已复核',
+        }).expect(200);
+      };
+      const status = async () =>
+        (await post('workflow/instance/document', token, { id }).expect(200))
+          .body.data.instance.status;
+      await act(peerToken, 'approve');
+      expect(await status()).toBe('running');
+      await act(token, candidateType === 'users' ? 'approve' : 'reject');
+      expect(await status()).toBe(
+        candidateType === 'users' ? 'approved' : 'returned',
+      );
+    }
+  });
   it('T90 审批通过才写考勤，写入失败整体回滚且重复消费幂等', async () => {
     const token = tokens[0]!;
     const run = <T>(fn: () => Promise<T>) =>

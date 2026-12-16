@@ -90,6 +90,12 @@ export async function advanceWorkflow(input: {
             throw policyFailure;
           }
           if (!actors) throw new Error('缺少固定办理人快照');
+          const minimum = nodeMap.get(count[1]!)?.minApprovals;
+          if (minimum && new Set(actors).size < minimum) {
+            policyFailure =
+              crudErrors.badRequest('当前可用审批人数少于会签要求');
+            throw policyFailure;
+          }
           // 引擎不接受零基数顺序循环，空人通过用一项内部信号完成，不创建人工待办。
           return Math.max(actors.length, 1);
         }
@@ -97,11 +103,15 @@ export async function advanceWorkflow(input: {
           /^\$\{environment\.services\.workflowAnyApproved\("([A-Za-z][A-Za-z0-9_]{0,47})", content\)\}$/.exec(
             expression,
           );
-        if (any && nodeMap.get(any[1]!)?.mode === 'any') {
+        const minimum = any && nodeMap.get(any[1]!)?.minApprovals;
+        if (any && (minimum || nodeMap.get(any[1]!)?.mode === 'any')) {
           const message = context as {
             content?: { output?: { approved?: unknown } };
           };
-          return message.content?.output?.approved === true;
+          return (
+            message.content?.output?.approved === true &&
+            (!minimum || new Set(input.approvedBy[any[1]!]).size >= minimum)
+          );
         }
         const branch =
           /^\$\{environment\.services\.workflowBranch\("([A-Za-z][A-Za-z0-9_]{0,47})","([A-Za-z][A-Za-z0-9_]{0,47})"\)\}$/.exec(
