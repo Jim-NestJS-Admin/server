@@ -11878,6 +11878,10 @@
           "id": {
             "type": "string"
           },
+          "retireCurrent": {
+            "description": "明确归档唯一可用的最新版，不回退到旧版本",
+            "type": "boolean"
+          },
           "version": {
             "type": "number"
           }
@@ -27858,7 +27862,7 @@
             "description": "4009：数据已被他人修改，请刷新后重试"
           }
         },
-        "summary": "归档未使用的旧表单版本，或恢复归档版本",
+        "summary": "归档未使用的表单版本或恢复已归档版本",
         "tags": [
           "form/definition 表单定义"
         ],

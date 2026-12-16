@@ -5,6 +5,7 @@ import {
   IsBoolean,
   IsInt,
   IsObject,
+  IsOptional,
   IsString,
   Matches,
   Max,
@@ -199,4 +200,10 @@ export class SetFormVersionArchivedBody {
   @ApiProperty() @Matches(/^[1-9]\d{0,19}$/) id!: string;
   @ApiProperty() @IsInt() @Min(1) version!: number;
   @ApiProperty() @IsBoolean() archived!: boolean;
+  @ApiPropertyOptional({
+    description: '明确归档唯一可用的最新版，不回退到旧版本',
+  })
+  @IsOptional()
+  @IsBoolean()
+  retireCurrent?: boolean;
 }

@@ -54,7 +54,15 @@ describe('T35 表单版本、校验与租户边界', () => {
   });
   async function clearFormFixtures() {
     assertTestDatabase(ds.options.database, process.env.DB_NAME);
-    await ds.query('DELETE FROM form_definition');
+    // 其他套件的提交和流程会残留同编号的表单引用。只在已校验的隔离测试库清理。
+    for (const table of [
+      'form_submission',
+      'wf_instance',
+      'wf_definition',
+      'cms_content_type',
+      'form_definition',
+    ])
+      await ds.query('DELETE FROM ' + table);
     for (const table of [
       'sys_code_allocation',
       'sys_code_sequence',
@@ -252,6 +260,74 @@ describe('T35 表单版本、校验与租户边界', () => {
     expect((await post('page', {}).expect(200)).body.data.total).toBe(3);
   });
 
+  it('T97 显式归档未使用的唯一版本，隔离租户并可从归档列表恢复', async () => {
+    const { id } = await add();
+    const retire = { id, version: 1, archived: true, retireCurrent: true };
+    await post('set-archived', retire, '2').expect(404);
+    await post('set-archived', retire, '1', '3').expect(403);
+    await post('set-archived', retire).expect(200);
+    expect((await post('current-page', {}).expect(200)).body.data.list).toEqual(
+      [],
+    );
+    expect(
+      (await post('page', { eq: { archived: true } }).expect(200)).body.data
+        .list,
+    ).toMatchObject([{ id, version: 2 }]);
+    await post('validate', { definitionId: id, data: {} }).expect(404);
+    await post('set-archived', { id, version: 2, archived: false }).expect(200);
+    expect(
+      (await post('current-page', {}).expect(200)).body.data.list,
+    ).toMatchObject([{ id, version: 3 }]);
+  });
+  it('T97 归档和恢复不得使旧版意外生效', async () => {
+    const first = await add();
+    const second = (
+      await post('revise', { data: data(), baseRevision: 1 }).expect(200)
+    ).body.data;
+    const retire = {
+      id: second.id,
+      version: 1,
+      archived: true,
+      retireCurrent: true,
+    };
+    await post('set-archived', retire).expect(400);
+    await post('set-archived', {
+      id: first.id,
+      version: 1,
+      archived: true,
+    }).expect(200);
+    await post('set-archived', retire).expect(200);
+    await post('set-archived', {
+      id: first.id,
+      version: 2,
+      archived: false,
+    }).expect(400);
+    await post('set-archived', {
+      id: second.id,
+      version: 2,
+      archived: false,
+    }).expect(200);
+    await post('revise', {
+      definitionId: second.id,
+      data: data(),
+      baseRevision: 2,
+    }).expect(200);
+  });
+  it('T97 已有提交时不允许停用唯一版本', async () => {
+    const { id } = await add();
+    await request(app.getHttpServer())
+      .post('/admin/form/submission/add')
+      .set('x-test-user', '1')
+      .set('x-test-tenant', '1')
+      .send({ data: { definitionId: id, values: { reason: '测试' } } })
+      .expect(200);
+    await post('set-archived', {
+      id,
+      version: 1,
+      archived: true,
+      retireCurrent: true,
+    }).expect(400);
+  });
   it('已有提交记录的旧版本不能归档', async () => {
     const first = await add();
     await post('revise', { data: data(), baseRevision: 1 }).expect(200);
