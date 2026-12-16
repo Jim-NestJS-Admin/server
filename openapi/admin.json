@@ -5296,6 +5296,9 @@
       },
       "FormFieldDto": {
         "properties": {
+          "business": {
+            "$ref": "#/components/schemas/ReferenceConfig"
+          },
           "codeCharset": {
             "enum": [
               "upper_alnum",
@@ -11274,6 +11277,169 @@
           "running",
           "subscribed",
           "connections"
+        ],
+        "type": "object"
+      },
+      "ReferenceColumn": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "live": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "live"
+        ],
+        "type": "object"
+      },
+      "ReferenceConfig": {
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "ReferenceRead": {
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "source": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "fields",
+          "value"
+        ],
+        "type": "object"
+      },
+      "ReferenceResult": {
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceRow"
+            },
+            "type": "array"
+          },
+          "size": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "list",
+          "total",
+          "size"
+        ],
+        "type": "object"
+      },
+      "ReferenceRow": {
+        "properties": {
+          "cells": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "changed": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "changed",
+          "cells"
+        ],
+        "type": "object"
+      },
+      "ReferenceSearch": {
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "page": {
+            "type": "number"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "ReferenceSource": {
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceColumn"
+            },
+            "type": "array"
+          },
+          "label": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "label",
+          "columns"
+        ],
+        "type": "object"
+      },
+      "ReferenceSources": {
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceSource"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "list"
         ],
         "type": "object"
       },
@@ -27543,6 +27709,152 @@
           "code": "form:definition:validate",
           "risk": "normal"
         }
+      }
+    },
+    "/admin/form/reference/read": {
+      "post": {
+        "operationId": "formReferenceRead",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenceRead"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ReferenceRow"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "按当前权限读取业务引用快照和实时字段",
+        "tags": [
+          "BusinessReference"
+        ]
+      }
+    },
+    "/admin/form/reference/search": {
+      "post": {
+        "operationId": "formReferenceSearch",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferenceSearch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ReferenceResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "按来源权限分页选择业务数据",
+        "tags": [
+          "BusinessReference"
+        ]
+      }
+    },
+    "/admin/form/reference/sources": {
+      "post": {
+        "operationId": "formReferenceSources",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ReferenceSources"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "列出有列表权限的业务引用来源与字段",
+        "tags": [
+          "BusinessReference"
+        ]
       }
     },
     "/admin/form/submission/add": {

@@ -1,3 +1,5 @@
+import type { BaseService } from './base.service.js';
+import type { BaseEntity } from './base.entity.js';
 import type { CrudDictionarySource } from './crud-dictionary.js';
 import { Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
@@ -61,11 +63,24 @@ export class CrudRuntime {
     return this.displaySource;
   }
 
-  register(meta: CrudResourceMeta): void {
+  private readonly readers = new Map<
+    string,
+    Pick<BaseService<BaseEntity>, 'page' | 'referenceRows'>
+  >();
+  reader(prefix: string) {
+    return this.readers.get(prefix);
+  }
+
+  register(
+    meta: CrudResourceMeta,
+    reader?: Pick<BaseService<BaseEntity>, 'page' | 'referenceRows'>,
+  ): void {
     const existing = this.resources.get(meta.prefix);
     if (existing && existing.entity !== meta.entity)
       throw new Error(`资源 ${meta.prefix} 重复定义`);
     this.resources.set(meta.prefix, meta);
+    if (reader && meta.api.includes('page'))
+      this.readers.set(meta.prefix, reader);
     this.checkChildOwnership();
   }
 

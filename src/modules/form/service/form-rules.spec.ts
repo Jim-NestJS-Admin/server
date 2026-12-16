@@ -402,3 +402,29 @@ it('T84 逐行校验、数量上限、精确合计和配置白名单', () => {
   );
   validateFormValues(parsed, { rows: Array(100).fill(row), proof: ['1', '2'] });
 });
+
+it('只接受已登记的业务来源、标识与字段，不允许注入默认值或查询', () => {
+  const business = { source: 'order/test', fields: ['orderNo', 'qty'] };
+  const parse = (config: object, extra: object = {}) =>
+    parseFormDesigner(
+      design([input({ meta: { business: config }, ...extra })]),
+    );
+  expect(parse(business).fields[0]).toMatchObject({
+    business,
+    queryable: false,
+  });
+  for (const invalid of [
+    { source: 'system/user' },
+    { fields: ['qty'] },
+    { fields: ['orderNo', 'orderNo'] },
+    { fields: ['orderNo', 'constructor'] },
+    { table: 'test' },
+  ])
+    expect(() => parse({ ...business, ...invalid })).toThrow(BusinessException);
+  for (const extra of [
+    { value: '1@1' },
+    { meta: { business, queryable: true } },
+    { props: { maxlength: 6 } },
+  ])
+    expect(() => parse(business, extra)).toThrow(BusinessException);
+});

@@ -1,3 +1,4 @@
+import { TestEntity } from '../src/modules/order/entity/test.entity.js';
 import { BlobStore } from '../src/modules/file/storage/blob-store.js';
 import { CmsPublicationWorker } from '../src/modules/cms/service/publication.worker.js';
 import { CodeRuleService } from '../src/modules/code-rule/service/code-rule.service.js';
@@ -2186,6 +2187,138 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     });
   });
 
+  it('T85 业务引用复用订单分页、版本、停用和当前权限，快照与实时字段分离', async () => {
+    const token = tokens[0]!;
+    await context.run({ tenantId: tenants[0] }, () =>
+      app.get(CodeRuleService).ensureDocumentDefaults(),
+    );
+    const config = {
+      source: 'order/test',
+      fields: ['orderNo', 'unitPrice', 'qty'],
+    };
+    const create = (business: object) =>
+      post('form/definition/add', token, {
+        data: {
+          name: '订单复核',
+          designer: {
+            schemaVersion: 1,
+            rule: [
+              {
+                type: 'input',
+                field: 'order',
+                title: '关联订单',
+                $required: true,
+                meta: { business, queryable: false },
+              },
+            ],
+          },
+        },
+      });
+    await create({ ...config, fields: ['orderNo', 'createdBy'] }).expect(400);
+    const form = (await create(config).expect(200)).body.data;
+    const submit = (value: string) =>
+      post('form/submission/add', token, {
+        data: { definitionId: form.id, values: { order: value } },
+      });
+    const search = (who: string) =>
+      post('form/reference/search', who, { ...config, keyword: 'T85' });
+    const read = (who: string, value: string) =>
+      post('form/reference/read', who, { ...config, value });
+    await search(limitedToken).expect(403);
+    await post('form/reference/search', token, {
+      ...config,
+      source: 'system/user',
+    }).expect(400);
+    const order = async (orderNo: string, qty: number, unitPrice: string) =>
+      context.run(
+        { tenantId: tenants[0], userId: users[0], orgId: orgs[0] },
+        () =>
+          db.transaction(async (manager) => ({
+            id: await repos
+              .for(TestEntity)
+              .insert({ orderNo, unitPrice, qty, state: '1' }, manager),
+            version: 1,
+          })),
+      );
+    const row = await order('T85-001', 3, '12.50');
+    expect((await search(tokens[1]).expect(200)).body.data.list).toEqual([]);
+    const first = (await search(token).expect(200)).body.data.list[0];
+    expect(first.cells).toEqual({
+      orderNo: 'T85-001',
+      qty: '3',
+      unitPrice: '12.50',
+    });
+    await submit('123').expect(400);
+    const answer = (await submit(first.value).expect(200)).body.data;
+    const saved = (
+      await post('form/submission/info', token, { id: answer.id }).expect(200)
+    ).body.data.values.order;
+    expect(saved).toMatch(/^ref:/);
+    await read(tokens[1], saved).expect(400);
+    await read(limitedToken, saved).expect(403);
+    const { role, hidden, bump } = await context.run(
+      { tenantId: tenants[0] },
+      async () => {
+        const role = await repos
+          .for(SystemRole)
+          .query('r')
+          .andWhere('r.code=:code', { code: 'limited' })
+          .getOneOrFail();
+        const bump = () => app.get(PermissionService).bumpVersion(tenants[0]);
+        const hidden = await repos.for(SystemRoleField).insert({
+          roleId: role.id,
+          resource: 'order:test',
+          field: 'unitPrice',
+          state: 'hidden',
+          mask: null,
+        });
+
+        await repos.for(SystemRole).update([role.id], {
+          permissions: ['order:test:page'],
+          dataScope: 'self',
+        });
+        await bump();
+        return { role, hidden, bump };
+      },
+    );
+    try {
+      expect((await search(limitedToken).expect(200)).body.data.list).toEqual(
+        [],
+      );
+      await read(limitedToken, saved).expect(404);
+      await context.run({ tenantId: tenants[0] }, () =>
+        repos.for(SystemRole).update([role.id], { dataScope: 'all' }),
+      );
+      await bump();
+      expect(
+        (await read(limitedToken, saved).expect(200)).body.data.cells,
+      ).toEqual({ orderNo: 'T85-001', qty: '3' });
+    } finally {
+      await context.run({ tenantId: tenants[0] }, async () => {
+        await repos.for(SystemRoleField).remove([hidden]);
+        await repos.for(SystemRole).update([role.id], {
+          permissions: role.permissions,
+          dataScope: role.dataScope,
+        });
+        await bump();
+      });
+    }
+    await read(limitedToken, saved).expect(403);
+    const update = (version: number, data: object) =>
+      post('order/test/update', token, { id: row.id, version, data });
+    await update(row.version, { qty: 5, unitPrice: '29.00' }).expect(200);
+    await submit(first.value).expect(400);
+    expect((await read(token, saved).expect(200)).body.data).toMatchObject({
+      changed: true,
+      cells: { orderNo: 'T85-001', qty: '5', unitPrice: '12.50' },
+    });
+    const current = (await search(token).expect(200)).body.data.list[0];
+    expect(current.cells.unitPrice).toBe('29.00');
+    await update(row.version + 1, { state: '0' }).expect(200);
+    expect((await search(token).expect(200)).body.data.list).toEqual([]);
+    await read(token, saved).expect(404);
+    await submit(current.value).expect(400);
+  });
   it('T84 主单和办理表单的附件及明细按权限查阅', async () => {
     const token = tokens[0]!;
     await context.run({ tenantId: tenants[0] }, () =>
