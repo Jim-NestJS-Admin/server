@@ -6,6 +6,7 @@ import { TestEntity } from '../../entity/test.entity.js';
   prefix: 'order/test',
   label: '订单测试',
   entity: TestEntity,
+  dataScope: true,
   api: ['page', 'info', 'add', 'update', 'delete', 'export'],
   delete: 'hard',
   pageQuery: {

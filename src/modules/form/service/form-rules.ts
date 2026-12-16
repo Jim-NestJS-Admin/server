@@ -1,3 +1,4 @@
+import { validConfig } from './business-sources.js';
 import { ID_PATTERN } from '../../../core/crud/crud.dto.js';
 import { validateRows } from './detail-rows.js';
 import { isEmail, isURL } from 'class-validator';
@@ -412,7 +413,14 @@ export function parseFormDesigner(input: unknown): {
         rule.meta === undefined ? {} : object(rule.meta, `${p}.meta`);
       keys(
         meta,
-        ['multilingual', 'queryable', 'generated', 'codeCharset', 'reference'],
+        [
+          'multilingual',
+          'queryable',
+          'generated',
+          'codeCharset',
+          'reference',
+          'business',
+        ],
         `${p}.meta`,
       );
       const multilingual = bool(
@@ -469,9 +477,37 @@ export function parseFormDesigner(input: unknown): {
           `${p}.meta.reference`,
           '关联数据只支持已登记资源，不能指定默认值、自动编号或格式',
         );
+      let business: FormFieldDto['business'];
+      if (meta.business !== undefined) {
+        const path = p + '.meta.business',
+          config = object(meta.business, path);
+        keys(config, ['source', 'fields'], path);
+        business = {
+          source: text(config.source, path + '.source', 96),
+          fields: list(config.fields, path + '.fields', 8).map((v) =>
+            text(v, path + '.fields', 64),
+          ),
+        };
+        if (
+          !validConfig(business) ||
+          type !== 'input' ||
+          meta.reference !== undefined ||
+          generated ||
+          multilingual ||
+          meta.queryable === true ||
+          Object.keys(validation).length ||
+          (props.type && props.type !== 'text') ||
+          (rule.value != null && rule.value !== '')
+        )
+          fail(
+            path,
+            '请选择已登记的业务来源与展示字段，引用不能设置默认值、格式、查询或自动编号',
+          );
+      }
       if (complex && meta.queryable === true)
         fail(p + '.meta.queryable', '附件和明细不能作为查询字段');
       fields.push({
+        ...(business ? { business } : {}),
         ...(columns ? { columns } : {}),
         ...(meta.reference === 'cms/content'
           ? { reference: 'cms/content' as const }
@@ -495,7 +531,7 @@ export function parseFormDesigner(input: unknown): {
         multilingual,
         queryable: bool(
           meta.queryable,
-          valueType !== 'array',
+          !business && valueType !== 'array',
           `${p}.meta.queryable`,
         ),
         options: choices,
@@ -559,6 +595,7 @@ export function parseFormDesigner(input: unknown): {
       );
       const source = fields.findIndex((f) => f.field === v.source),
         target = fields.findIndex((f) => f.field === v.target);
+      if (fields[source]?.business) fail(p, '业务引用不能作为联动条件');
       if (fields[source]?.generated || fields[target]?.generated)
         fail(p, '自动编号在保存时产生，不能参与条件联动');
       if (source < 0 || target <= source || fields[source].multiple)

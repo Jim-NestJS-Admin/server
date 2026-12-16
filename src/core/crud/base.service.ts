@@ -385,6 +385,16 @@ export class BaseService<T extends BaseEntity> {
     return { list, total, page, size };
   }
 
+  /** 仅供已授权的内部批量引用读取，与列表使用同一数据范围和逐行字段投影。 */
+  async referenceRows(manager: EntityManager, ids: string[], lock: boolean) {
+    if (!ids.length) return [];
+    const qb = this.select(manager, 'page')
+      .andWhere('e.id IN (:...refIds)', { refIds: ids })
+      .orderBy('e.id', 'ASC');
+    if (lock) qb.setLock('pessimistic_read');
+    return (await qb.getMany()).map((row) => this.toRow(row));
+  }
+
   async info(id: string): Promise<CrudRow<T>> {
     const manager = this.crud.dataSource.manager;
     const row = await this.findOne(manager, id, 'info');

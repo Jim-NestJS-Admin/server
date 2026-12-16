@@ -1,3 +1,5 @@
+import { BusinessException } from '../../../core/exceptions/business.exception.js';
+import { BusinessReferences } from './business-references.js';
 import { FileUsageService } from '../../file/service/file-usage.service.js';
 import { RequestContext } from '../../../core/tenant/request-context.js';
 import { Injectable } from '@nestjs/common';
@@ -12,6 +14,7 @@ type Resolver = (ids: string[], manager: EntityManager) => Promise<void>;
 @Injectable()
 export class FormReferences {
   constructor(
+    private readonly business: BusinessReferences,
     private readonly files: FileUsageService,
     private readonly context: RequestContext,
   ) {}
@@ -22,12 +25,34 @@ export class FormReferences {
     this.sources.set(source, resolve);
   }
 
+  async display(config: NonNullable<FormFieldDto['business']>, value: string) {
+    try {
+      const { cells } = await this.business.read({
+        source: config.source,
+        fields: config.fields,
+        value,
+      });
+      return config.fields
+        .map((key) => cells[key])
+        .filter(Boolean)
+        .join(' · ');
+    } catch (error) {
+      if (
+        error instanceof BusinessException &&
+        [400, 403, 404].includes(error.getStatus())
+      )
+        return '—';
+      throw error;
+    }
+  }
+
   async validate(
     fields: FormFieldDto[],
     values: Record<string, unknown>,
     manager: EntityManager,
     previous: Record<string, unknown> = {},
   ) {
+    await this.business.bind(fields, values, manager);
     const ids = new Set<string>();
     for (const f of fields) {
       if (f.component !== 'attachments' || !Array.isArray(values[f.field]))

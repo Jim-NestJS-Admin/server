@@ -1,3 +1,6 @@
+import { FormReference } from './entity/form-reference.entity.js';
+import { BusinessReferences } from './service/business-references.js';
+import { BusinessReferenceController } from './controller/admin/business-reference.controller.js';
 import { FileUsageModule } from '../file/file-usage.module.js';
 import { FormTaskService } from './service/form-task.service.js';
 import { FormTaskEntry } from './entity/form-task-entry.entity.js';
@@ -16,15 +19,25 @@ import { SystemModule } from '../system/system.module.js';
   imports: [
     FileUsageModule,
     SystemModule,
-    TypeOrmModule.forFeature([FormDefinition, FormSubmission, FormTaskEntry]),
+    TypeOrmModule.forFeature([
+      FormDefinition,
+      FormSubmission,
+      FormTaskEntry,
+      FormReference,
+    ]),
   ],
   providers: [
+    BusinessReferences,
     FormTaskService,
     FormReferences,
     FormDefinitionService,
     FormSubmissionService,
   ],
-  controllers: [FormDefinitionController, FormSubmissionController],
+  controllers: [
+    BusinessReferenceController,
+    FormDefinitionController,
+    FormSubmissionController,
+  ],
   exports: [
     FormTaskService,
     FormReferences,

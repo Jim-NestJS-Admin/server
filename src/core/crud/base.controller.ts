@@ -127,7 +127,7 @@ export class BaseController<T extends BaseEntity> implements OnModuleInit {
       display: () => this.crudRuntime.display,
       dictionary: () => this.crudRuntime.dictionary,
     });
-    this.crudRuntime.register(meta);
+    this.crudRuntime.register(meta, service);
     this.service = service;
   }
 

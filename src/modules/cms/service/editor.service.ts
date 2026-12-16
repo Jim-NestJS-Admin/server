@@ -112,7 +112,7 @@ export class CmsEditor {
       })
     )
       throw bad('当前操作需要完整的自定义字段权限');
-    if (row.fields.some((f) => f.reference))
+    if (row.fields.some((f) => f.reference || f.business))
       throw bad('公开内容模型不允许嵌入后台审批引用');
     if (
       row.fields.some(

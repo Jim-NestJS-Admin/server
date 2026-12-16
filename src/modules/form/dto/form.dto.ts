@@ -1,3 +1,4 @@
+import { ReferenceConfig } from './business-reference.dto.js';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -51,6 +52,7 @@ export class DetailColumnDto {
   @ApiProperty() required!: boolean;
 }
 export class FormFieldDto {
+  @ApiPropertyOptional({ type: ReferenceConfig }) business?: ReferenceConfig;
   @ApiPropertyOptional({ type: [DetailColumnDto] }) columns?: DetailColumnDto[];
 
   @ApiPropertyOptional({ enum: ['cms/content'], description: '关联的业务资源' })

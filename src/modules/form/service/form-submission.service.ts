@@ -149,9 +149,18 @@ export class FormSubmissionService extends BaseService<FormSubmission> {
       if (!remaining.has(base.field)) continue;
       ordered.set(base.field, remaining.get(base.field));
       remaining.delete(base.field);
-      if (!base.options.length) continue;
+      if (!base.options.length && !base.business) continue;
       const { state } = this.valueAccess(row, base.field);
       if (state !== 'editable' && state !== 'readonly') continue;
+      if (base.business) {
+        const value = row.values[base.field];
+        if (typeof value === 'string' && value)
+          labels['values.' + base.field] = await this.references.display(
+            base.business,
+            value,
+          );
+        continue;
+      }
       const field = linkedFormField(
         base,
         definition.designer.linkages ?? [],
@@ -358,6 +367,7 @@ export class FormSubmissionService extends BaseService<FormSubmission> {
         ...row.values,
         ...access.changes,
       });
+      Object.assign(values, patch);
     }
     return Object.fromEntries(
       Object.entries(values).filter(
