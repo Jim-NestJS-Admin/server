@@ -121,7 +121,7 @@ export function parseWorkflow(
     roles: new Set<string>(),
     orgs: new Set<string>(),
   };
-  let hasTaskForm = false;
+  let requiresManualInput = false;
   let nodeCount = 0,
     approvals = 0;
   function actor(value: unknown, path: string): WorkflowActor {
@@ -278,6 +278,7 @@ export function parseWorkflow(
         'rejectTo',
         'timeout',
         'fieldPermissions',
+        'requiredFields',
         'taskFormId',
         'reviewForms',
         'branches',
@@ -295,7 +296,7 @@ export function parseWorkflow(
       if (n.reviewForms !== undefined && typeof n.reviewForms !== 'boolean')
         workflowInvalid(p + '.reviewForms', '办理记录可见性须为布尔值');
       if (n.taskFormId !== undefined) {
-        hasTaskForm = true;
+        requiresManualInput = true;
         if (typeof n.taskFormId !== 'string' || !DB_ID.test(n.taskFormId))
           workflowInvalid(p + '.taskFormId', '请选择办理表单版本');
         if (n.empty === 'pass' || n.skipRepeated)
@@ -378,6 +379,38 @@ export function parseWorkflow(
               );
           }
         }
+        if (n.requiredFields !== undefined) {
+          const names = n.requiredFields;
+          const path = p + '.requiredFields';
+          if (
+            n.type !== 'approve' ||
+            !Array.isArray(names) ||
+            names.length > fieldMap.size ||
+            new Set(names).size !== names.length
+          )
+            workflowInvalid(
+              path,
+              '本节点必填须为审批节点上不重复的主单字段列表',
+            );
+          const permissions = n.fieldPermissions as
+            Record<string, unknown> | undefined;
+          for (const key of names) {
+            if (
+              typeof key !== 'string' ||
+              !fieldMap.has(key) ||
+              permissions?.[key] !== 'editable'
+            )
+              workflowInvalid(path, '仅允许将本节点可编辑的主单字段设为必填');
+          }
+          if (names.length) {
+            requiresManualInput = true;
+            if (n.empty === 'pass' || n.skipRepeated)
+              workflowInvalid(
+                path,
+                '有必填字段的节点不能自动通过或跳过重复审批人',
+              );
+          }
+        }
       } else if (n.type === 'condition' || n.type === 'parallel') {
         if (
           [
@@ -388,6 +421,7 @@ export function parseWorkflow(
             'rejectTo',
             'timeout',
             'fieldPermissions',
+            'requiredFields',
           ].some((k) => n[k] !== undefined)
         )
           workflowInvalid(p, '分支节点不能配置审批人或字段权限');
@@ -507,7 +541,7 @@ export function parseWorkflow(
     }
     return result;
   }
-  if (hasTaskForm) writes(designer.nodes);
+  if (requiresManualInput) writes(designer.nodes);
   if (!approvals)
     workflowInvalid('data.designer.nodes', '流程至少包含一个审批节点');
   return {

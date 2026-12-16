@@ -121,6 +121,12 @@ export class WorkflowNode {
     string,
     'editable' | 'readonly' | 'masked' | 'hidden'
   >;
+  @ApiPropertyOptional({
+    type: [String],
+    uniqueItems: true,
+    description: '同意时必须填写的主单可编辑字段',
+  })
+  requiredFields?: string[];
   @ApiPropertyOptional({ type: () => [WorkflowBranch] })
   branches?: WorkflowBranch[];
 }
