@@ -1,3 +1,4 @@
+import { AttendanceModule } from './modules/attendance/attendance.module.js';
 import { MemberModule } from './modules/member/member.module.js';
 import { CmsModule } from './modules/cms/cms.module.js';
 import { TestModule as OrderTestModule } from './modules/order/test.module.js';
@@ -50,6 +51,7 @@ import {
     FormModule,
     WorkflowModule,
     NotifyModule,
+    AttendanceModule,
     AiModule,
     OAuthModule,
     McpModule,

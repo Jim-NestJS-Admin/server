@@ -309,6 +309,7 @@ export class FormDefinitionService
       code: row.code,
       revision: row.revision,
       fields: structuredClone(row.fields),
+      linkageTargets: row.designer.linkages?.map((l) => l.target) ?? [],
     };
   }
 

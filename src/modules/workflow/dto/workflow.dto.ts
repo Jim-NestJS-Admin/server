@@ -144,6 +144,8 @@ export class WorkflowNode {
   WorkflowTimeout,
 )
 export class WorkflowDesignerDto {
+  @ApiPropertyOptional({ description: '请假考勤对应的主单日期字段' })
+  attendanceDateField?: string;
   @ApiProperty({ enum: [1] }) schemaVersion!: 1;
   @ApiProperty({
     type: () => [WorkflowNode],

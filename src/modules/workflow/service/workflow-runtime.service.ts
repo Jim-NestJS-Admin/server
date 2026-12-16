@@ -899,6 +899,21 @@ export class WorkflowRuntimeService {
             })),
           }
         : {}),
+      ...(instance.designer.attendanceDateField &&
+      instance.status === 'approved'
+        ? {
+            attendanceStatus: (await this.repos
+              .for(WorkflowOutbox)
+              .query('o', manager)
+              .andWhere(
+                'o.instanceId = :id AND o.event = :event AND o.recipientId IS NULL AND o.status = :status',
+                { id, event: 'instance.approved', status: 'sent' },
+              )
+              .getExists())
+              ? ('recorded' as const)
+              : ('pending' as const),
+          }
+        : {}),
       ...(form
         ? { form }
         : {
@@ -1357,7 +1372,38 @@ export class WorkflowRuntimeService {
       }
     }
     if (advanced.ended) {
-      await this.event(instance, 'instance.approved', null, null, manager);
+      let attendance: WorkflowOutbox['attendance'] = null;
+      const key = instance.designer.attendanceDateField;
+      if (key) {
+        const submissionId = this.formSubmission(instance);
+        const { row } = await this.document(instance, () =>
+          this.submissions.workflowSnapshot(submissionId, manager),
+        );
+        const date = { ...row.values, ...instance.formChanges }[key];
+        if (
+          typeof date !== 'string' ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+          !Number.isFinite(Date.parse(date)) ||
+          new Date(date).toISOString().slice(0, 10) !== date ||
+          date < '1000-01-01'
+        )
+          throw crudErrors.badRequest('请填写有效的考勤日期');
+        attendance = {
+          date,
+          applicantId: instance.applicantId,
+          submissionId,
+          orgId: instance.applicantOrgId,
+        };
+      }
+      await this.event(
+        instance,
+        'instance.approved',
+        null,
+        null,
+        manager,
+        '',
+        attendance,
+      );
       await this.event(
         instance,
         'instance.approved',
@@ -1621,9 +1667,11 @@ export class WorkflowRuntimeService {
     recipientId: string | null,
     manager: EntityManager,
     suffix = '',
+    attendance: WorkflowOutbox['attendance'] = null,
   ) {
     return this.repos.for(WorkflowOutbox).insert(
       {
+        attendance,
         eventKey: `${event}:${taskId ?? instance.id}:r${instance.round}:${suffix}`,
         event,
         instanceId: instance.id,

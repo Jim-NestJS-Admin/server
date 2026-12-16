@@ -119,6 +119,9 @@ export class NotifyWorkerService
               reference.id,
               event.eventKey,
               manager,
+              event.attendance
+                ? { ...event.attendance, instanceId: event.instanceId }
+                : undefined,
             );
             await this.repos.for(NotifyReceipt).insert(
               {

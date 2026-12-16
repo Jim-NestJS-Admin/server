@@ -1,3 +1,5 @@
+import { WorkflowDeadline1814906215540 } from '../database/migrations/1814906215540-WorkflowDeadline.js';
+import { AttendanceLeave1814906215541 } from '../database/migrations/1814906215541-AttendanceLeave.js';
 import { OrderApproval1814906215539 } from '../database/migrations/1814906215539-OrderApproval.js';
 import { FormReference1814906215538 } from '../database/migrations/1814906215538-FormReference.js';
 import { FormAttachment1814906215537 } from '../database/migrations/1814906215537-FormAttachment.js';
@@ -167,6 +169,8 @@ async function bootstrapLocal(): Promise<void> {
           FormAttachment1814906215537,
           FormReference1814906215538,
           OrderApproval1814906215539,
+          WorkflowDeadline1814906215540,
+          AttendanceLeave1814906215541,
           FileStorage1814906215530,
         ],
     namingStrategy: new SnakeNamingStrategy(),

@@ -220,6 +220,18 @@ export class WorkflowDefinitionService
         )
       : await this.parseForm(formDefinitionId!, designer, manager);
     const nodes = runtimeNodes(parsed.designer);
+    if (
+      parsed.designer.attendanceDateField &&
+      (businessType ||
+        !requiresApproval(parsed.designer.nodes) ||
+        nodes.some(
+          (n) => n.type === 'approve' && (n.empty === 'pass' || n.skipRepeated),
+        ))
+    )
+      workflowInvalid(
+        'data.designer.attendanceDateField',
+        '请假考勤仅适用于每条路径均需人工审批的主表单流程',
+      );
     const versions = new Set(
       nodes.flatMap((node) => (node.taskFormId ? [node.taskFormId] : [])),
     );
@@ -288,7 +300,7 @@ export class WorkflowDefinitionService
       form.fieldResource,
       manager,
     );
-    return parseWorkflow(
+    const result = parseWorkflow(
       designer,
       form.fields,
       cap,
@@ -296,6 +308,13 @@ export class WorkflowDefinitionService
         Object.entries(limits).map(([field, policy]) => [field, policy.cap]),
       ),
     );
+    const date = result.designer.attendanceDateField;
+    if (date && form.linkageTargets.includes(date))
+      workflowInvalid(
+        'data.designer.attendanceDateField',
+        '考勤日期不能是联动规则的目标',
+      );
+    return result;
   }
   protected override async beforeAdd(
     data: Partial<WorkflowDefinition>,

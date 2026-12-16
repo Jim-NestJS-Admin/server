@@ -1,3 +1,5 @@
+import { AttendanceResult } from '../src/modules/attendance/service/attendance-result.js';
+import { AttendanceLeave } from '../src/modules/attendance/entity/leave.entity.js';
 import { WorkflowRuntimeService } from '../src/modules/workflow/service/workflow-runtime.service.js';
 import { WorkflowTimer } from '../src/modules/workflow/entity/workflow-timer.entity.js';
 import { WorkflowTask } from '../src/modules/workflow/entity/workflow-runtime.entity.js';
@@ -2195,6 +2197,129 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     });
   });
 
+  it('T90 审批通过才写考勤，写入失败整体回滚且重复消费幂等', async () => {
+    const token = tokens[0]!;
+    const run = <T>(fn: () => Promise<T>) =>
+      context.run({ tenantId: tenants[0] }, fn);
+    await run(() => app.get(CodeRuleService).ensureDocumentDefaults());
+    const form = (
+      await post('form/definition/add', token, {
+        data: {
+          name: '单日请假',
+          designer: {
+            schemaVersion: 1,
+            rule: [
+              {
+                type: 'datePicker',
+                field: 'leaveDay',
+                title: '请假日期',
+                props: { valueFormat: 'YYYY-MM-DD' },
+                $required: true,
+              },
+            ],
+          },
+        },
+      }).expect(200)
+    ).body.data;
+    const review = {
+      id: 'review',
+      name: '请假确认',
+      type: 'approve',
+      actor: { type: 'users', ids: [peerId] },
+      mode: 'all',
+      empty: 'stop',
+      skipRepeated: false,
+      rejectTo: 'applicant',
+    };
+    const data = {
+      name: '考勤审批',
+      category: '人事',
+      description: '请假通过后登记考勤',
+      formDefinitionId: form.id,
+      designer: {
+        schemaVersion: 1,
+        attendanceDateField: 'leaveDay',
+        nodes: [review],
+      },
+    };
+    await post('workflow/definition/add', token, {
+      data: {
+        ...data,
+        designer: { ...data.designer, attendanceDateField: 'missing' },
+      },
+    }).expect(400);
+    const flow = (
+      await post('workflow/definition/add', token, { data }).expect(200)
+    ).body.data;
+    await post('workflow/definition/publish', token, {
+      id: flow.id,
+      version: flow.version,
+    }).expect(200);
+    const date = '2026-12-17';
+    const start = async () =>
+      (
+        await post('workflow/instance/start-application', token, {
+          definitionId: flow.id,
+          values: { leaveDay: date },
+        }).expect(200)
+      ).body.data.id as string;
+    const show = async (id: string) =>
+      (await post('workflow/instance/document', token, { id }).expect(200)).body
+        .data;
+    const process = async (id: string, action: string) => {
+      const task = (
+        await post('workflow/task/page', peerToken, {
+          eq: { instanceId: id, status: 'pending', kind: 'approve' },
+        }).expect(200)
+      ).body.data.list[0];
+      await post('workflow/task/' + action, peerToken, {
+        id: task.id,
+        version: task.version,
+        comment: '已核对',
+      }).expect(200);
+    };
+    const cancelled = await start();
+    await post('workflow/instance/withdraw', token, {
+      id: cancelled,
+      version: (await show(cancelled)).instance.version,
+    }).expect(200);
+    await process(await start(), 'reject');
+    const id = await start();
+    await process(id, 'approve');
+    expect((await show(id)).attendanceStatus).toBe('pending');
+    const worker = app.get(NotifyWorkerService) as unknown as {
+      consume(): Promise<void>;
+    };
+    const drain = async () => {
+      for (let i = 0; i < 12; i++) await run(() => worker.consume());
+    };
+    const consumer = app.get(AttendanceResult);
+    const original = consumer.approved.bind(consumer);
+    const spy = vi
+      .spyOn(consumer, 'approved')
+      .mockImplementationOnce(async (input, m) => {
+        await original(input, m);
+        throw new Error('模拟写入失败');
+      });
+    const records = () =>
+      run(() =>
+        db.getRepository(AttendanceLeave).findBy({ tenantId: tenants[0]! }),
+      );
+    try {
+      await expect(drain()).rejects.toThrow('模拟写入失败');
+      expect(await records()).toHaveLength(0);
+      await drain();
+      expect((await show(id)).attendanceStatus).toBe('recorded');
+      await run(() =>
+        db.transaction((m) => original(spy.mock.calls[0]![0], m)),
+      );
+      expect(await records()).toMatchObject([
+        { instanceId: id, date, applicantId: users[0] },
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
   it('T87 主单仅本节点必填，空提交、权限收回和并行分支互不绕过', async () => {
     const token = tokens[0]!;
     await context.run({ tenantId: tenants[0] }, () =>

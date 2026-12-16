@@ -316,6 +316,12 @@ export class WorkflowRecord extends BaseEntity {
 })
 @Index('idx_wf_outbox_pending', ['tenantId', 'status', 'createdAt'])
 export class WorkflowOutbox extends BaseEntity {
+  @Column({ type: 'json', nullable: true }) attendance!: {
+    date: string;
+    applicantId: string;
+    submissionId: string;
+    orgId: string | null;
+  } | null;
   @Column({ type: 'varchar', length: 120 }) eventKey!: string;
   @Column({ type: 'varchar', length: 32 }) event!:
     | 'task.created'

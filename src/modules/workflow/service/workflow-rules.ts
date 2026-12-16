@@ -110,6 +110,7 @@ export function parseWorkflow(
     workflowInvalid('data.designer', '流程配置不能超过64KiB');
   const root = object(structuredClone(input), 'data.designer', [
     'schemaVersion',
+    'attendanceDateField',
     'nodes',
   ]);
   if (root.schemaVersion !== 1)
@@ -543,6 +544,25 @@ export function parseWorkflow(
     schemaVersion: 1,
     nodes: nodes(root.nodes, 'data.designer.nodes', 0),
   };
+  if (root.attendanceDateField !== undefined) {
+    const key = root.attendanceDateField;
+    const field = typeof key === 'string' ? fieldMap.get(key) : undefined;
+    if (
+      !field ||
+      field.type !== 'date' ||
+      STATE_RANK[delegable] < STATE_RANK.readonly ||
+      STATE_RANK[fieldLimits?.[field.field] ?? 'editable'] <
+        STATE_RANK.readonly ||
+      !field.visible ||
+      !field.required ||
+      field.generated
+    )
+      workflowInvalid(
+        'data.designer.attendanceDateField',
+        '请为请假考勤选择主表单的必填日期字段',
+      );
+    designer.attendanceDateField = field.field;
+  }
   // 独立办理表各写一份，共享主表的同一字段不能由并发任务覆盖。
   function writes(items: WorkflowNode[]): Set<string> {
     const result = new Set<string>();
