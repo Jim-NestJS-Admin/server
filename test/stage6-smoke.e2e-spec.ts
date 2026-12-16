@@ -2717,12 +2717,14 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       id: flow.id,
       version: flow.version,
     }).expect(200);
-    const id = (
-      await post('workflow/instance/start-application', token, {
-        definitionId: flow.id,
-        values: { memo: '外出' },
-      }).expect(200)
-    ).body.data.id;
+    const startRequest = async (): Promise<string> =>
+      (
+        await post('workflow/instance/start-application', token, {
+          definitionId: flow.id,
+          values: { memo: '外出' },
+        }).expect(200)
+      ).body.data.id;
+    let id = await startRequest();
     const pending = async (who: string) =>
       (
         await post('workflow/task/page', who, {
@@ -2738,6 +2740,9 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       }).expect(200);
       return task.id;
     };
+    const current = async () =>
+      (await post('workflow/instance/document', token, { id }).expect(200)).body
+        .data.instance;
     const submit = async (values: object) => {
       const doc = (
         await post('workflow/instance/document', token, { id }).expect(200)
@@ -2752,7 +2757,18 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     };
     await act(token, 'approve');
     const old = await act(peerToken, 'reject');
+    const returned = { id, version: (await current()).version };
+    for (const action of ['resubmit', 'withdraw']) {
+      await post('workflow/instance/' + action, peerToken, returned).expect(
+        404,
+      );
+      await post('workflow/instance/' + action, tokens[1]!, returned).expect(
+        404,
+      );
+    }
     await submit({});
+    await post('workflow/instance/withdraw', token, returned).expect(409);
+    await post('workflow/instance/resubmit', token, returned).expect(409);
     expect(await pending(token)).toBeUndefined();
     expect((await pending(peerToken)).id).not.toBe(old);
     await act(peerToken, 'reject');
@@ -2760,6 +2776,49 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     expect((await pending(token)).nodeId).toBe('step0');
     await act(token, 'approve');
     await act(peerToken, 'approve');
+    expect((await current()).status).toBe('approved');
+
+    // 新的一笔退回申请，撤回后即使拿到最新版本也不能重提。
+    id = await startRequest();
+    await act(token, 'approve');
+    await act(peerToken, 'reject');
+    await post('workflow/instance/withdraw', token, {
+      id,
+      version: (await current()).version,
+    }).expect(200);
+    const withdrawn = await current();
+    expect(withdrawn.status).toBe('withdrawn');
+    await post('workflow/instance/resubmit', token, {
+      id,
+      version: withdrawn.version,
+      values: {},
+    }).expect(409);
+    expect(await pending(token)).toBeUndefined();
+    expect(await pending(peerToken)).toBeUndefined();
+
+    // 同一版本的重提和撤回并发，只有一个能落库，待办与胜出的状态必须一致。
+    id = await startRequest();
+    await act(token, 'approve');
+    await act(peerToken, 'reject');
+    const attempt = { id, version: (await current()).version };
+    const [retry, cancel] = await Promise.all([
+      post('workflow/instance/resubmit', token, {
+        ...attempt,
+        values: {},
+        comment: '补充说明',
+      }),
+      post('workflow/instance/withdraw', token, attempt),
+    ]);
+    expect([retry.status, cancel.status].sort((a, b) => a - b)).toEqual([
+      200, 409,
+    ]);
+    const last = await current();
+    expect(last.status).toBe(retry.status === 200 ? 'running' : 'withdrawn');
+    expect(await pending(token)).toBeUndefined();
+    if (retry.status === 200) {
+      expect((await pending(peerToken)).nodeId).toBe('step1');
+      await act(peerToken, 'approve');
+    } else expect(await pending(peerToken)).toBeUndefined();
   });
   it('T91 T92 自选范围与会签人数按发布版本校验，拒绝越界、重复和不足人数', async () => {
     const token = tokens[0]!;
