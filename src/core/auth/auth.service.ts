@@ -1,5 +1,7 @@
+import { LoginFactor } from './login-factor.js';
 import {
   HttpStatus,
+  ServiceUnavailableException,
   Injectable,
   Logger,
   Inject,
@@ -69,10 +71,11 @@ export class AuthService {
   /** 登录页要不要填租户编码（契约 tenant.md 第 4 节） */
   async tenantHint(
     req: Request,
-  ): Promise<TenantHint & { rememberDays: number[] }> {
+  ): Promise<TenantHint & { rememberDays: number[]; secondFactor?: boolean }> {
     return {
       ...(await new TenantResolver(this.tenants).hint(req)),
       rememberDays: this.rememberDays,
+      ...(this.factor.enabled ? { secondFactor: true } : {}),
     };
   }
 
@@ -81,6 +84,7 @@ export class AuthService {
     private readonly context: RequestContext,
     private readonly users: AuthUserStore,
     private readonly captcha: CaptchaProvider,
+    private readonly factor: LoginFactor,
     private readonly attempts: LoginAttempts,
     private readonly sessions: SessionService,
     private readonly tokens: TokenService,
@@ -100,6 +104,15 @@ export class AuthService {
     const subject = normalizeUsername(account);
     const level = await this.attempts.level(tenantId, subject, clientIp(req));
     return this.captcha.create({ purpose: 'login', tenantId, subject }, level);
+  }
+
+  private async verifyFactor(tenantId: string, userId: string, code: string) {
+    try {
+      return (await this.factor.verify(tenantId, userId, code)) === true;
+    } catch {
+      // 不记录上游异常内容，以免动态码进入日志。
+      throw new ServiceUnavailableException();
+    }
   }
 
   async login(dto: LoginDto, req: Request): Promise<IssuedTokens> {
@@ -165,13 +178,26 @@ export class AuthService {
       dto.password,
       user?.passwordHash,
     );
-    if (!user || !passwordOk || !user.enabled) {
+    // 先核对第一因素，再向二次验证服务提交动态码。错误与密码失败共用计数。
+    if (
+      !user ||
+      !passwordOk ||
+      !user.enabled ||
+      (this.factor.enabled &&
+        (!dto.oneTimePassword?.trim() ||
+          !(await this.verifyFactor(
+            tenantId,
+            user.id,
+            dto.oneTimePassword.trim(),
+          ))))
+    ) {
       await this.attempts.recordFailure(tenantId, username, ip);
       await this.emit(() =>
         this.events.loginFailed({
           ...ev,
           userId: user?.id ?? null,
-          reason: user && passwordOk ? 'disabled' : 'credentials',
+          reason:
+            user && passwordOk && !user.enabled ? 'disabled' : 'credentials',
         }),
       );
       throw credentialsError();

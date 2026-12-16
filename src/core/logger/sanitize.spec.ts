@@ -9,6 +9,7 @@ describe('日志清洗 scrub', () => {
         req: {
           body: {
             password: 'CANARY_NESTED',
+            oneTimePassword: 'CANARY_FACTOR',
             items: [{ secret: 'CANARY_ARRAY' }, { apiKey: 'CANARY_KEY' }],
           },
         },

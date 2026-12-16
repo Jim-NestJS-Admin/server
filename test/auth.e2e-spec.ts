@@ -1,3 +1,5 @@
+import { LoginFactor } from '../src/core/auth/login-factor.js';
+import { IntegrationLoginService } from '../src/modules/integration/service/integration-login.service.js';
 import { Injectable, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { Redis } from 'ioredis';
@@ -115,11 +117,17 @@ describe('后台登录认证（T05）', () => {
     password: string,
     cap?: string,
     rememberDays?: number,
+    oneTimePassword?: string,
   ) => {
     const [captchaId, captchaCode] = cap ? cap.split('|') : [];
-    return http()
-      .post('/admin/auth/login')
-      .send({ username, password, captchaId, captchaCode, rememberDays });
+    return http().post('/admin/auth/login').send({
+      username,
+      password,
+      captchaId,
+      captchaCode,
+      rememberDays,
+      oneTimePassword,
+    });
   };
   /** 出题、解题、登录，返回访问令牌和刷新 Cookie */
   const signIn = async (username = 'admin') => {
@@ -147,10 +155,13 @@ describe('后台登录认证（T05）', () => {
   const failCount = async (username: string) =>
     Number((await raw.get(`jna-test:t:1:auth:fail:acct:${username}`)) ?? 0);
 
+  const factor = { enabled: false, verify: vi.fn<LoginFactor['verify']>() };
   beforeAll(async () => {
     hash = await PasswordHasher.hash(PASSWORD);
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       // 此套件的用户来自FakeUserStore，租户目录也固定为内置来源；真实目录由tenant-*套件覆盖。
+      .overrideProvider(LoginFactor)
+      .useValue(factor)
       .overrideProvider(TenantSource)
       .useClass(BuiltinTenantSource)
       .overrideProvider(AuthUserStore)
@@ -205,7 +216,55 @@ describe('后台登录认证（T05）', () => {
     });
   });
 
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    factor.enabled = false;
+    factor.verify.mockReset();
+    vi.useRealTimers();
+  });
+  it('T101 全局二次验证要求正确密码及动态码，不能从第三方入口跳过', async () => {
+    factor.enabled = true;
+    expect(
+      (await http().get('/admin/auth/tenant-hint').expect(200)).body.data
+        .secondFactor,
+    ).toBe(true);
+    await expect(
+      app.get(IntegrationLoginService).createSession('1', '127.0.0.1', 'test'),
+    ).rejects.toThrow('二次验证');
+    await login('admin', PASSWORD, await altchaFor('admin')).expect(400);
+    expect(factor.verify).not.toHaveBeenCalled();
+    const code = String(Date.now()).slice(-6);
+    factor.verify.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const rejected = await login(
+      'admin',
+      PASSWORD,
+      await altchaFor('admin'),
+      undefined,
+      code,
+    ).expect(400);
+    expect(cookieOf(rejected)).toBeNull();
+    expect(factor.verify).toHaveBeenCalledWith('1', '1', code);
+    const accepted = await login(
+      'admin',
+      PASSWORD,
+      await altchaFor('admin'),
+      undefined,
+      code,
+    ).expect(200);
+    expect(cookieOf(accepted)).toBeTruthy();
+  });
+  it('T101 上游不可用时不发会话，不返回验证服务内部信息', async () => {
+    factor.enabled = true;
+    factor.verify.mockRejectedValueOnce(Error('factor-service-internal'));
+    const res = await login(
+      'admin',
+      PASSWORD,
+      await altchaFor('admin'),
+      undefined,
+      'unavailable',
+    ).expect(503);
+    expect(cookieOf(res)).toBeNull();
+    expect(res.text).not.toContain('factor-service-internal');
+  });
 
   describe('登录', () => {
     it('出题接口原样返回 ALTCHA 题目，不包统一结构，也不带难度级别', async () => {

@@ -6717,6 +6717,10 @@
             "description": "验证码编号（出题接口返回的 captchaId）",
             "type": "string"
           },
+          "oneTimePassword": {
+            "description": "二次验证服务签发的动态码，仅启用时需要",
+            "type": "string"
+          },
           "password": {
             "format": "password",
             "type": "string"
@@ -18983,6 +18987,10 @@
               "type": "number"
             },
             "type": "array"
+          },
+          "secondFactor": {
+            "description": "已配置全局后台二次验证",
+            "type": "boolean"
           },
           "tenant": {
             "$ref": "#/components/schemas/TenantHintTenant"
