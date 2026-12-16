@@ -261,9 +261,17 @@ export class WorkflowDefinitionService
         )
         .setLock('pessimistic_read')
         .getOne();
-      if (!source || !this.toRow(source).designer || !this.toRow(source).name)
+      if (!source) throw crudErrors.notFound();
+      // 子流程会复制进主流程快照，不能用被隐藏或脱敏的内容编译节点及版本标题。
+      const visible = this.toRow(source);
+      if (
+        !Array.isArray(visible.designer?.nodes) ||
+        !visible.name ||
+        visible.name !== source.name ||
+        visible.revision !== source.revision
+      )
         throw crudErrors.notFound();
-      const child = source.designer;
+      const child = visible.designer;
       const code = this.saving.getStore()?.code ?? binding.code;
       if (
         source.code === code ||
@@ -294,9 +302,9 @@ export class WorkflowDefinitionService
           id: prefix + index,
           name: (
             '[' +
-            source.name.replace(/[<>$]/g, '').slice(0, 18) +
+            visible.name.replace(/[<>$]/g, '').slice(0, 18) +
             ' v' +
-            source.revision +
+            visible.revision +
             '] ' +
             n.name
           ).slice(0, 50),

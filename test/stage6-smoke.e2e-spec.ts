@@ -2500,35 +2500,43 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         },
       }).expect(200)
     ).body.data;
-    const add = (
+    const input = (
       name: string,
       user: string,
       subprocessId?: string,
       formDefinitionId: string = form.id,
-    ) =>
-      post('workflow/definition/add', token, {
-        data: {
-          name,
-          category: '行政',
-          description: '复用审查',
-          formDefinitionId,
-          designer: {
-            schemaVersion: 1,
-            subprocessId,
-            nodes: [
-              {
-                id: 'review',
-                name: '复核',
-                type: 'approve',
-                actor: { type: 'users', ids: [user] },
-                mode: 'all',
-                empty: 'stop',
-                skipRepeated: false,
-                rejectTo: 'applicant',
-              },
-            ],
+    ) => ({
+      name,
+      category: '行政',
+      description: '复用审查',
+      formDefinitionId,
+      designer: {
+        schemaVersion: 1,
+        subprocessId,
+        nodes: [
+          {
+            id: 'review',
+            name: '复核',
+            type: 'approve',
+            actor: { type: 'users', ids: [user] },
+            mode: 'all',
+            empty: 'stop',
+            skipRepeated: false,
+            rejectTo: 'applicant',
           },
-        },
+        ],
+      },
+    });
+    const add = (...args: Parameters<typeof input>) =>
+      post('workflow/definition/add', token, { data: input(...args) });
+    const revise = (
+      flow: { id: string; revision: number },
+      data: ReturnType<typeof input>,
+    ) =>
+      post('workflow/definition/revise', token, {
+        definitionId: flow.id,
+        baseRevision: flow.revision,
+        data,
       });
     const publish = (flow: { id: string; version: number }) =>
       post('workflow/definition/publish', token, {
@@ -2538,6 +2546,12 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     const child = (await add('合规', peerId).expect(200)).body.data;
     await add('引用草稿', users[0]!, child.id).expect(404);
     await publish(child);
+    await post('workflow/definition/info', limitedToken, {
+      id: child.id,
+    }).expect(403);
+    await post('workflow/definition/info', tokens[1], { id: child.id }).expect(
+      404,
+    );
     const other = (
       await post('form/definition/add', token, {
         data: {
@@ -2554,7 +2568,37 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     await add('不同主单', users[0]!, child.id, other.id).expect(404);
     const parent = (await add('合同审查', users[0]!, child.id).expect(200)).body
       .data;
+    await revise(child, input('自己不能引用自己', users[0]!, child.id)).expect(
+      400,
+    );
+    // 主流程在草稿中已经选定 v1。子流程换了办理人，即使先发布 v2，旧绑定也不改变。
+    const nextChild = (
+      await revise(child, input('合规新版', users[0]!)).expect(200)
+    ).body.data;
+    await publish(nextChild);
     await publish(parent);
+    const choices = (
+      await post('workflow/definition/page', token, {
+        eq: { status: 'published', formDefinitionId: form.id },
+        keyword: '合规',
+        page: 1,
+        size: 20,
+      }).expect(200)
+    ).body.data.list;
+    expect(choices).toMatchObject([
+      {
+        id: nextChild.id,
+        revision: 2,
+        code: child.code,
+        designer: { schemaVersion: 1 },
+      },
+      {
+        id: child.id,
+        revision: 1,
+        code: child.code,
+        designer: { schemaVersion: 1 },
+      },
+    ]);
     await add('禁止嵌套', users[0]!, parent.id).expect(400);
     const id = (
       await post('workflow/instance/start-application', token, {
@@ -2562,12 +2606,44 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         values: { memo: '新项目' },
       }).expect(200)
     ).body.data.id;
-    const pending = async (who: string) =>
+    const pending = async (who: string, instanceId: string = id) =>
       (
         await post('workflow/task/page', who, {
-          eq: { instanceId: id, status: 'pending', kind: 'approve' },
+          eq: { instanceId, status: 'pending', kind: 'approve' },
         }).expect(200)
       ).body.data.list[0];
+    expect(await pending(peerToken)).toBeUndefined();
+    const first = await pending(token);
+    await post('workflow/task/approve', token, {
+      id: first.id,
+      version: first.version,
+    }).expect(200);
+    const review = await pending(peerToken);
+    expect(review.nodeId).toBe('sub' + child.id + '_0');
+    expect(review.name).toContain('[合规 v1]');
+    await post('workflow/task/reject', peerToken, {
+      id: review.id,
+      version: review.version,
+      comment: '请补充',
+    }).expect(200);
+    // 即使主流程也已切换到新版，旧实例只补说明仍须从头走原版本。
+    const nextParent = (
+      await revise(
+        parent,
+        input('合同审查新版', users[0]!, nextChild.id),
+      ).expect(200)
+    ).body.data;
+    await publish(nextParent);
+    const returned = (
+      await post('workflow/instance/document', token, { id }).expect(200)
+    ).body.data;
+    expect(returned.instance.status).toBe('returned');
+    await post('workflow/instance/resubmit', token, {
+      id,
+      version: returned.instance.version,
+      values: {},
+      comment: '已补充',
+    }).expect(200);
     expect(await pending(peerToken)).toBeUndefined();
     for (const who of [token, peerToken]) {
       const task = await pending(who);
@@ -2583,6 +2659,20 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       (await post('workflow/instance/document', token, { id }).expect(200)).body
         .data.instance.status,
     ).toBe('approved');
+    const fresh = (
+      await post('workflow/instance/start-application', token, {
+        definitionId: nextParent.id,
+        values: { memo: '新版本' },
+      }).expect(200)
+    ).body.data.id;
+    for (const expected of ['review', 'sub' + nextChild.id + '_0']) {
+      const task = await pending(token, fresh);
+      expect(task.nodeId).toBe(expected);
+      await post('workflow/task/approve', token, {
+        id: task.id,
+        version: task.version,
+      }).expect(200);
+    }
   });
   it('T93 仅补充说明时回到驳回人，修改主单后从第一步重新审批', async () => {
     const token = tokens[0]!;
