@@ -121,6 +121,21 @@ openapi/           # 导出的接口文档
 - [ ] 阶段 5：OAuth2 授权服务与 MCP（AI 按权限操作系统）
 - [ ] 阶段 6：AI 能力（翻译、内容生成、SEO）
 
+## 业务单据审批与历次送审
+
+单表审批从 [设备领用规格](.agents/skills/jim-approval/references/access.json) 开始。在 server 目录运行以下命令检查将要生成的文件和权限。
+
+```bash
+pnpm build
+node dist/scripts/jim.js plan .agents/skills/jim-approval/references/access.json --approval
+```
+
+生成后先注册模块和迁移，重新导出 OpenAPI 并同步客户端。在已授权的环境初始化菜单、分配角色并发布匹配业务来源的流程。申请人需要单据详情、送审、流程发起权限。审批人需要当前业务单据的读取权限和相应任务权限。
+
+驳回修正后重提会创建新实例。使用 `POST /admin/workflow/instance/submission-history`，请求体中的 `id` 是已知流程实例编号。接口要求 `workflow:instance:info`，按当前租户、来源、单据编号和人员参与范围过滤，每次最多返回 20 条摘要。若 `more` 为真，下一页传上页最后一个实例编号作为 `before`。展开任一实例时调用 `workflowInstanceDocument` 重新核对详情和字段权限。切勿用当前行替代历史快照。
+
+[业务单据开发指南](https://jim-nestjs-admin.github.io/doc/starter.html) · [本地开发 MCP 与 CLI](https://jim-nestjs-admin.github.io/doc/codegen.html)
+
 ## 参与贡献
 
 欢迎提交 Issue 和 Pull Request，请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。发现安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。

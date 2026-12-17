@@ -4619,6 +4619,23 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       version: 8,
     });
     await update(8).expect(400);
+    const history = 'workflow/instance/submission-history';
+    const list = (await post(history, token, { id: third }).expect(200)).body
+      .data;
+    expect(list).toEqual({
+      more: false,
+      list: [
+        { id: third, status: 'approved', createdAt: expect.any(String) },
+        { id: second, status: 'withdrawn', createdAt: expect.any(String) },
+        { id: first, status: 'returned', createdAt: expect.any(String) },
+      ],
+    });
+    expect(
+      (await post(history, token, { id: first, before: second }).expect(200))
+        .body.data.list,
+    ).toEqual([list.list[2]]);
+    await post(history, tokens[1]!, { id: third }).expect(404);
+    await post(history, token, { id: third, before: 'bad' }).expect(400);
     await submit(8).expect(400);
   });
 

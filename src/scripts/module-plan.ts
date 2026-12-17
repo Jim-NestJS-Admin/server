@@ -69,12 +69,31 @@ export function modulePlan(input: unknown, approval = false) {
         })),
       })),
       component: 'BusinessDocument',
+      ...(approval
+        ? {
+            submissionHistory: 'workflowInstanceSubmissionHistory',
+            displayFields: ['orgId', 'applicantId'],
+            localeKeys: ['title', ...c.fields.map((f) => f.name)].map(
+              (field) =>
+                'documents.' + component.replaceAll('/', '.') + '.' + field,
+            ),
+            sharedLabels: 'businessDoc.fields',
+          }
+        : {}),
       checks: [
         'desktop',
         '390px',
         'en',
         'masked',
         'history',
+        ...(approval
+          ? [
+              'resubmission',
+              'participant-scope',
+              'organization-label',
+              'menu-and-audit-columns',
+            ]
+          : []),
         'empty',
         'totals',
       ],

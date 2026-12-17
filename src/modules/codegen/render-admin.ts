@@ -139,6 +139,11 @@ export function manualSteps(
           `后端：确认后执行迁移（src/database/migrations 里本次生成的文件，并登记到迁移列表），生成器不会自动执行`,
         ]
       : []),
+    ...(c.options?.reviewFields
+      ? [
+          `前端：在 locales/zh-CN.yaml 和 locales/en.yaml 补 documents.${key.replaceAll('/', '.')} 的 title 与业务字段；复用 businessDoc.fields、_display 和历次送审。`,
+        ]
+      : []),
     `后端：运行 pnpm openapi:export 并提交 openapi/admin.json`,
     `前端：运行 pnpm gen:api 重新生成接口代码`,
     ...(!state?.viewRegistered

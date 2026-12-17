@@ -31,3 +31,9 @@ description: 在 Jim NestJS Admin 中给已有 CRUD 单据接入审批或审查�
 - [单表领用示例](references/access.json) 选择 options.reviewFields。要求 single、scopeEnabled、软删除、非空布尔 enabled。快照仅选明确公开的非空标量。生成器生成状态列、审批服务、菜单权限、送审入口和显示配置。注册模块、迁移、导航，重新导出 API。管理员为来源发布可用流程后再验收。不要直接授予权限。
 - [采购主子表示例](references/procurement.json) 只生成骨架。服务端逐行验证供应商可见性、数量、单价，在事务中用分或精确定点数计算行金额及单头合计，拒绝客户端金额覆盖。送审锁定版本和行，按版本保存 product、quantity、unitPrice、amount 的结构化数组。历史页只读授权快照，旧格式无法解析时按文本显示。
 - 开发者注册 BusinessSources 后，送审前查 review-plan，缺少流程时提示管理员。普通详情、送审确认、审批页共用 BusinessDocument。按一行、两行、100 行、掩码、无权限、已退回后改量重提回归。核对申请人与各审批人角色，不默认允许自批。
+
+## 历次送审与展示验收
+
+复用 `workflowInstanceSubmissionHistory`，用获准查看的实例编号分页。仅从 `workflowInstanceDocument` 取每次重新鉴权后的快照。驳回后修改重提，确认两次快照、进度与意见分开，旧记录不能办理。保留申请人、复核人、无关同事与其他组织的访问测试。组织和申请人使用 `_display`，隐藏或掩码时不能显示原始编号。
+
+共用 `documents.<module>.<business>.title` 和字段语言键，审计列使用 `businessDoc.fields`。核对默认菜单与自定义名称、英文创建时间和 390px 详情。

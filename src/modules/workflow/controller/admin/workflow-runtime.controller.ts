@@ -31,6 +31,8 @@ import {
   ResubmitWorkflowBody,
   WorkflowDocumentBody,
   WorkflowDocumentResult,
+  SubmissionHistoryBody,
+  SubmissionHistory,
   FormAttachmentBody,
   WorkflowAttachmentBody,
   WorkflowPreviewBody,
@@ -142,6 +144,19 @@ export class WorkflowInstanceController extends BaseController<WorkflowInstance>
   @ApiErrors(400, 403, 404)
   document(@Body() body: WorkflowDocumentBody) {
     return this.runtime.documentView(body.id, body.taskId);
+  }
+  @Post('submission-history')
+  @HttpCode(200)
+  @Perms('workflow:instance:info')
+  @ApiOperation({
+    operationId: 'workflowInstanceSubmissionHistory',
+    summary: '分页查看同一业务单据中本人参与的历次送审',
+  })
+  @ApiBody({ type: SubmissionHistoryBody })
+  @ApiResult(SubmissionHistory)
+  @ApiErrors(400, 403, 404)
+  submissionHistory(@Body() body: SubmissionHistoryBody) {
+    return this.runtime.submissionHistory(body);
   }
   @Post('preview')
   @HttpCode(200)

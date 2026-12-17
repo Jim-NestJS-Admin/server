@@ -98,6 +98,14 @@ it('单表审批必须显式选择公开字段，生成菜单、服务和显示�
   expect(plan(['name'])).toMatchObject({
     valid: true,
     review: { generated: true },
+    document: {
+      submissionHistory: 'workflowInstanceSubmissionHistory',
+      localeKeys: expect.arrayContaining([
+        'documents.purchasing.supplier.title',
+        'documents.purchasing.supplier.name',
+      ]),
+      sharedLabels: 'businessDoc.fields',
+    },
     files: expect.arrayContaining([
       'server/src/modules/purchasing/supplier.review.ts',
       'admin/src/views/purchasing/supplier/review.document.json',

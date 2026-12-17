@@ -11,6 +11,19 @@ import {
 
 @Injectable()
 export class WorkflowInstanceService extends BaseService<WorkflowInstance> {
+  /** 参与范围与单据详情一致。子查询沿用租户仓储，外层沿用实例数据范围。 */
+  forParticipant(
+    manager: EntityManager,
+    userId: string,
+    tasks: import('typeorm').SelectQueryBuilder<WorkflowTask>,
+  ) {
+    return this.select(manager, 'info')
+      .andWhere(
+        `(e.applicantId = :historyViewer OR e.id IN (${tasks.getQuery()}))`,
+        { historyViewer: userId },
+      )
+      .setParameters(tasks.getParameters());
+  }
   async shared(id: string, manager: EntityManager) {
     const row = await this.select(manager, 'info')
       .andWhere('e.id = :id', { id })

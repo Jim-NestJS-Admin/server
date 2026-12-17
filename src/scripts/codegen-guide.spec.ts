@@ -62,6 +62,13 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
     expect(JSON.parse(inspect.content[0].text)).toMatchObject({
       component: 'purchasing/supplier',
       dataScope: true,
+      document: {
+        submissionHistory: 'workflowInstanceSubmissionHistory',
+        sharedLabels: 'businessDoc.fields',
+        localeKeys: expect.arrayContaining([
+          'documents.purchasing.supplier.title',
+        ]),
+      },
       privateFields: ['contactPhone'],
       review: { submitPermission: 'purchasing:supplier:submit' },
     });

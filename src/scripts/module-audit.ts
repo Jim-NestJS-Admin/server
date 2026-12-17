@@ -191,6 +191,7 @@ export function auditModule(
     missingGrants,
     migrations: states,
     component: plan.component,
+    ...(plan.review ? { document: plan.document } : {}),
     scope: evidence ? 'provided-evidence' : 'static',
     note: '静态文件与传入权限清单检查。未提供套餐权限时为 null。请另验实际迁移、角色、字段权限和已发布流程。',
   };
