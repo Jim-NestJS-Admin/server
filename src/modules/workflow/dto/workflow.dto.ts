@@ -20,6 +20,10 @@ import { Type } from 'class-transformer';
 import { ID_PATTERN } from '../../../core/crud/crud.dto.js';
 
 export class WorkflowActor {
+  @ApiPropertyOptional({ enum: ['users', 'roles', 'orgs'] }) candidateType?:
+    'users' | 'roles' | 'orgs';
+  @ApiPropertyOptional({ description: '取主单指定字段的成员编号或组织编号' })
+  field?: string;
   @ApiProperty({
     enum: [
       'users',
@@ -88,6 +92,9 @@ export class WorkflowBranch {
   @ApiProperty({ type: () => [WorkflowNode] }) nodes!: WorkflowNode[];
 }
 export class WorkflowTimeout {
+  @ApiPropertyOptional() advanceMinutes?: number;
+  @ApiPropertyOptional() repeatMinutes?: number;
+  @ApiPropertyOptional() repeatCount?: number;
   @ApiProperty() minutes!: number;
   @ApiProperty({ enum: ['remind', 'supervisor'] }) action!:
     'remind' | 'supervisor';
@@ -98,6 +105,7 @@ export class WorkflowNode {
   @ApiProperty({ enum: ['approve', 'copy', 'condition', 'parallel'] }) type!:
     'approve' | 'copy' | 'condition' | 'parallel';
   @ApiPropertyOptional({ type: WorkflowActor }) actor?: WorkflowActor;
+  @ApiPropertyOptional({ minimum: 2, maximum: 50 }) minApprovals?: number;
   @ApiPropertyOptional({ enum: ['sequential', 'all', 'any'] }) mode?:
     'sequential' | 'all' | 'any';
   @ApiPropertyOptional({ enum: ['pass', 'administrator', 'stop'] }) empty?:
@@ -106,6 +114,11 @@ export class WorkflowNode {
   taskFormId?: string;
   @ApiPropertyOptional({ description: '可查看本轮已提交且有权限的办理表单' })
   reviewForms?: boolean;
+  @ApiPropertyOptional() allowTransfer?: boolean;
+  @ApiPropertyOptional() allowCollaboration?: boolean;
+  @ApiPropertyOptional() allowDelegation?: boolean;
+  @ApiPropertyOptional() requireRejectComment?: boolean;
+  @ApiPropertyOptional({ type: [String] }) hooks?: string[];
   @ApiPropertyOptional() skipRepeated?: boolean;
   @ApiPropertyOptional({ enum: ['applicant'] }) rejectTo?: 'applicant';
   @ApiPropertyOptional({ type: () => WorkflowTimeout })
@@ -139,6 +152,15 @@ export class WorkflowNode {
   WorkflowTimeout,
 )
 export class WorkflowDesignerDto {
+  @ApiPropertyOptional({ description: '末尾嵌入的已发布流程版本编号' })
+  subprocessId?: string;
+  @ApiPropertyOptional() resumeRejected?: boolean;
+  @ApiPropertyOptional({ description: '请假考勤对应的主单日期字段' })
+  attendanceDateField?: string;
+  @ApiPropertyOptional({
+    description: '请假结束日期字段，包含当日，省略时按单日登记',
+  })
+  attendanceEndDateField?: string;
   @ApiProperty({ enum: [1] }) schemaVersion!: 1;
   @ApiProperty({
     type: () => [WorkflowNode],
@@ -148,9 +170,19 @@ export class WorkflowDesignerDto {
   nodes!: WorkflowNode[];
 }
 export class WorkflowSource {
-  @ApiProperty({ enum: ['cms/content', 'order/test'] }) businessType!:
-    'cms/content' | 'order/test';
+  @ApiProperty({ enum: ['cms/content', 'order/test', 'purchasing/supplier'] })
+  businessType!: 'cms/content' | 'order/test' | 'purchasing/supplier';
   @ApiProperty({ type: [FormFieldDto] }) fields!: FormFieldDto[];
+}
+export class WorkflowHookInfo {
+  @ApiProperty() key!: string;
+  @ApiProperty() title!: string;
+  @ApiProperty() titleEn!: string;
+  @ApiProperty({ enum: ['beforeApprove', 'afterDecision'] }) phase!:
+    'beforeApprove' | 'afterDecision';
+}
+export class WorkflowHooks {
+  @ApiProperty({ type: [WorkflowHookInfo] }) list!: WorkflowHookInfo[];
 }
 export class WorkflowSources {
   @ApiProperty({ type: [WorkflowSource] }) list!: WorkflowSource[];
@@ -169,10 +201,12 @@ export class WorkflowDefinitionInput {
   @IsOptional()
   @Matches(ID_PATTERN)
   formDefinitionId?: string;
-  @ApiPropertyOptional({ enum: ['cms/content', 'order/test'] })
+  @ApiPropertyOptional({
+    enum: ['cms/content', 'order/test', 'purchasing/supplier'],
+  })
   @IsOptional()
-  @IsIn(['cms/content', 'order/test'])
-  businessType?: 'cms/content' | 'order/test';
+  @IsIn(['cms/content', 'order/test', 'purchasing/supplier'])
+  businessType?: 'cms/content' | 'order/test' | 'purchasing/supplier';
   @ApiProperty({ type: WorkflowDesignerDto })
   @IsObject()
   designer!: WorkflowDesignerDto;
@@ -196,10 +230,12 @@ export class InspectWorkflowBody {
   @IsOptional()
   @Matches(ID_PATTERN)
   formDefinitionId?: string;
-  @ApiPropertyOptional({ enum: ['cms/content', 'order/test'] })
+  @ApiPropertyOptional({
+    enum: ['cms/content', 'order/test', 'purchasing/supplier'],
+  })
   @IsOptional()
-  @IsIn(['cms/content', 'order/test'])
-  businessType?: 'cms/content' | 'order/test';
+  @IsIn(['cms/content', 'order/test', 'purchasing/supplier'])
+  businessType?: 'cms/content' | 'order/test' | 'purchasing/supplier';
   @ApiProperty({ type: WorkflowDesignerDto })
   @IsObject()
   designer!: WorkflowDesignerDto;

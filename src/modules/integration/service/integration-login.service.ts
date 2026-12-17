@@ -1,3 +1,4 @@
+import { LoginFactor } from '../../../core/auth/login-factor.js';
 import { Injectable } from '@nestjs/common';
 import { SystemDirectory } from '../../system/service/system-directory.service.js';
 import { createHash, randomBytes } from 'node:crypto';
@@ -23,6 +24,7 @@ export class IntegrationLoginService {
     private readonly adapter: WecomAdapter,
     private readonly repos: TenantRepositoryFactory,
     private readonly users: AuthUserStore,
+    private readonly factor: LoginFactor,
     private readonly sessions: SessionService,
     private readonly tokens: TokenService,
     private readonly events: AuthEvents,
@@ -129,6 +131,8 @@ export class IntegrationLoginService {
     return this.createSession(social.userId, ip, userAgent);
   }
   async createSession(userId: string, ip: string, userAgent: string) {
+    if (this.factor.enabled)
+      throw crudErrors.badRequest('已启用二次验证，请使用账号和动态码登录');
     const tenantId = this.context.current().tenantId;
     const epoch = await this.sessions.userEpoch(tenantId, userId);
     const profile = await this.users.findProfile(tenantId, userId);

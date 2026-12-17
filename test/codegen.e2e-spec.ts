@@ -1,3 +1,4 @@
+import { supplier } from '../src/scripts/codegen-guide.js';
 /* eslint-disable typescript/no-misused-spread -- 规格和 DTO 在这些测试中均为 JSON 字面量，不含类实例方法。 */
 import {
   Injectable,
@@ -32,7 +33,11 @@ import {
 import { SystemDictionaryService } from '../src/modules/system-log/service/system-dictionary.service.js';
 import { LocalCodegenTools } from '../src/modules/codegen/local-tools.js';
 import { runCodegen } from '../src/scripts/codegen.js';
-import { callCodegenTool } from '../src/scripts/codegen-mcp.js';
+import { InMemoryTransport } from '@modelcontextprotocol/server';
+import {
+  createCodegenMcp,
+  callCodegenTool,
+} from '../src/scripts/codegen-mcp.js';
 import { loadGenerated } from './support/generated-code.js';
 import { createTestModule } from './support/test-auth.js';
 import { TenantRepositoryFactory } from '../src/core/tenant/tenant-repository.js';
@@ -550,6 +555,92 @@ describe('T28 规格到代码完整链路', () => {
         app.get(RequestContext),
         app.get(SystemDictionaryService),
       );
+      const supplierFile = join(root, 'supplier.json');
+      await writeFile(supplierFile, JSON.stringify(supplier));
+      const server = createCodegenMcp(tools);
+      const [a, b] = InMemoryTransport.createLinkedPair();
+      await server.connect(a);
+      await b.start();
+      let sequence = 0;
+      const requestMcp = async (
+        method: string,
+        params: Record<string, unknown>,
+      ) => {
+        const reply = new Promise<string>((resolve, reject) => {
+          b.onmessage = (m) => {
+            if ('result' in m) resolve(JSON.stringify(m.result));
+            if ('error' in m) reject(Error(JSON.stringify(m.error)));
+          };
+        });
+        await b.send({ jsonrpc: '2.0', id: ++sequence, method, params });
+        return JSON.parse(await reply);
+      };
+      try {
+        await requestMcp('initialize', {
+          protocolVersion: '2025-11-25',
+          capabilities: {},
+          clientInfo: { name: 'acceptance', version: '1' },
+        });
+        await b.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+        const requirement = '做供应商准入，按组织隔离，联系电话脱敏，先给预览';
+        const prompt = await requestMcp('prompts/get', {
+          name: 'plan_module',
+          arguments: { requirement },
+        });
+        expect(prompt.messages[0].content.text).toContain(requirement);
+        const example = await requestMcp('resources/read', {
+          uri: 'jim://codegen/examples/supplier',
+        });
+        const spec = JSON.parse(example.contents[0].text);
+        const call = async (
+          name: string,
+          args: Record<string, unknown> = {},
+        ) => {
+          const response = await requestMcp('tools/call', {
+            name,
+            arguments: { spec, ...args },
+          });
+          expect(response.isError).not.toBe(true);
+          return JSON.parse(response.content[0].text);
+        };
+        expect(
+          (await call('inspect_module', { approval: true })).review
+            .submitPermission,
+        ).toBe('purchasing:supplier:submit');
+        expect((await call('validate_spec')).valid).toBe(true);
+        const generated = await call('preview_spec');
+        expect(generated.files).toHaveLength(6);
+        expect(generated).toEqual(
+          JSON.parse(
+            JSON.stringify(
+              await runCodegen([supplierFile, '--preview'], tools),
+            ),
+          ),
+        );
+        const ctrl = generated.files.find((f: { path: string }) =>
+          f.path.endsWith('supplier.controller.ts'),
+        );
+        expect(ctrl.content).not.toContain('contactPhone');
+        expect(
+          (await call('write_spec', { fingerprint: generated.fingerprint }))
+            .failed,
+        ).toEqual([]);
+      } finally {
+        await server.close();
+        await b.close();
+      }
+      expect(
+        await readFile(
+          join(serverRoot, 'src/modules/purchasing/entity/supplier.entity.ts'),
+          'utf8',
+        ),
+      ).toContain('@FieldPerm');
+      expect(
+        await readFile(
+          join(adminRoot, 'src/views/purchasing/supplier/index.vue'),
+          'utf8',
+        ),
+      ).toContain('purchasingSupplier');
       const cli = await runCodegen([file, '--preview'], tools);
       const mcp = await callCodegenTool(tools, 'preview_spec', { spec });
       expect(JSON.parse(mcp.content[0].text)).toEqual(

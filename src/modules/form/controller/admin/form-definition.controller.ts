@@ -106,7 +106,7 @@ export class FormDefinitionController extends BaseController<FormDefinition> {
   @Perms('form:definition:update')
   @ApiOperation({
     operationId: 'formDefinitionSetArchived',
-    summary: '归档未使用的旧表单版本，或恢复归档版本',
+    summary: '归档未使用的表单版本或恢复已归档版本',
   })
   @ApiResult(SetFormVersionArchivedBody)
   @ApiErrors(400, 403, 404, 409)

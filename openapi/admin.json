@@ -4113,6 +4113,50 @@
         },
         "type": "object"
       },
+      "DelegationBody": {
+        "properties": {
+          "delegateId": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "endsAt": {
+            "type": "number"
+          },
+          "startsAt": {
+            "type": "number"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "version",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "DelegationView": {
+        "properties": {
+          "delegateId": {
+            "type": "string"
+          },
+          "endsAt": {
+            "type": "number"
+          },
+          "startsAt": {
+            "type": "number"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
       "DetailColumnDto": {
         "properties": {
           "field": {
@@ -4178,6 +4222,26 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "DurationRule": {
+        "properties": {
+          "adjustable": {
+            "type": "boolean"
+          },
+          "mode": {
+            "enum": [
+              "calendar",
+              "weekdays",
+              "hours"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "adjustable"
         ],
         "type": "object"
       },
@@ -5324,9 +5388,13 @@
               "checkbox",
               "datePicker",
               "attachments",
-              "detailTable"
+              "detailTable",
+              "duration"
             ],
             "type": "string"
+          },
+          "duration": {
+            "$ref": "#/components/schemas/DurationRule"
           },
           "field": {
             "type": "string"
@@ -5369,7 +5437,8 @@
               "number",
               "boolean",
               "array",
-              "date"
+              "date",
+              "duration"
             ],
             "type": "string"
           },
@@ -6068,7 +6137,8 @@
           "businessType": {
             "enum": [
               "cms/content",
-              "order/test"
+              "order/test",
+              "purchasing/supplier"
             ],
             "type": "string"
           },
@@ -6671,6 +6741,10 @@
           },
           "captchaId": {
             "description": "验证码编号（出题接口返回的 captchaId）",
+            "type": "string"
+          },
+          "oneTimePassword": {
+            "description": "二次验证服务签发的动态码，仅启用时需要",
             "type": "string"
           },
           "password": {
@@ -11186,6 +11260,475 @@
         ],
         "type": "object"
       },
+      "PurchasingSupplierAddBody": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PurchasingSupplierAddData"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "PurchasingSupplierAddData": {
+        "properties": {
+          "contactPhone": {
+            "description": "联系电话",
+            "nullable": true,
+            "type": "string"
+          },
+          "enabled": {
+            "description": "启用",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "供应商名称",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "PurchasingSupplierDeleteBody": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "PurchasingSupplierDeleteResult": {
+        "properties": {
+          "count": {
+            "description": "处理的行数",
+            "type": "number"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "type": "object"
+      },
+      "PurchasingSupplierInfoBody": {
+        "properties": {
+          "id": {
+            "example": "1",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "PurchasingSupplierPageBody": {
+        "properties": {
+          "eq": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PurchasingSupplierPageEq"
+              }
+            ],
+            "description": "按等于筛选"
+          },
+          "keyword": {
+            "description": "搜索框，模糊匹配：name",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "page": {
+            "default": 1,
+            "minimum": 1,
+            "type": "number"
+          },
+          "size": {
+            "default": 20,
+            "maximum": 500,
+            "minimum": 1,
+            "type": "number"
+          },
+          "sort": {
+            "items": {
+              "$ref": "#/components/schemas/PurchasingSupplierPageSort"
+            },
+            "maxItems": 5,
+            "type": "array"
+          },
+          "where": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/QueryGroupDto"
+              }
+            ],
+            "description": "高级查询：最多 3 层、20 个条件（契约 query.md）"
+          }
+        },
+        "type": "object"
+      },
+      "PurchasingSupplierPageEq": {
+        "properties": {
+          "enabled": {
+            "description": "启用",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "PurchasingSupplierPageResult": {
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/PurchasingSupplierRow"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "size": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "list",
+          "total",
+          "page",
+          "size"
+        ],
+        "type": "object"
+      },
+      "PurchasingSupplierPageSort": {
+        "properties": {
+          "field": {
+            "description": "排序字段",
+            "enum": [
+              "id",
+              "createdAt",
+              "updatedAt",
+              "name",
+              "enabled"
+            ],
+            "type": "string"
+          },
+          "order": {
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "order"
+        ],
+        "type": "object"
+      },
+      "PurchasingSupplierRecycleActionBody": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PurchasingSupplierRecycleItem"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "PurchasingSupplierRecycleItem": {
+        "properties": {
+          "id": {
+            "example": "1",
+            "type": "string"
+          },
+          "version": {
+            "description": "回收站列表里读到的版本号，原样带回",
+            "minimum": 1,
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "PurchasingSupplierRecyclePageBody": {
+        "properties": {
+          "keyword": {
+            "maxLength": 100,
+            "type": "string"
+          },
+          "page": {
+            "default": 1,
+            "minimum": 1,
+            "type": "number"
+          },
+          "size": {
+            "default": 20,
+            "maximum": 500,
+            "minimum": 1,
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "PurchasingSupplierRecyclePageResult": {
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/PurchasingSupplierRecycleRow"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "size": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "list",
+          "total",
+          "page",
+          "size"
+        ],
+        "type": "object"
+      },
+      "PurchasingSupplierRecycleRow": {
+        "properties": {
+          "approvalId": {
+            "description": "最近审批",
+            "nullable": true,
+            "type": "string"
+          },
+          "approvalStatus": {
+            "description": "审批状态",
+            "type": "string"
+          },
+          "contactPhone": {
+            "description": "联系电话",
+            "nullable": true,
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "创建时间",
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdBy": {
+            "description": "创建人",
+            "nullable": true,
+            "type": "string"
+          },
+          "deletedAt": {
+            "description": "删除时间",
+            "format": "date-time",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "启用",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "编号",
+            "example": "1",
+            "type": "string"
+          },
+          "name": {
+            "description": "供应商名称",
+            "type": "string"
+          },
+          "orgId": {
+            "description": "所属组织（新增时取当前组织，数据权限按它过滤）",
+            "nullable": true,
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "修改时间",
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedBy": {
+            "description": "修改人",
+            "nullable": true,
+            "type": "string"
+          },
+          "version": {
+            "description": "版本号，修改时原样带回",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "orgId",
+          "createdBy",
+          "updatedBy",
+          "createdAt",
+          "updatedAt",
+          "version",
+          "name",
+          "deletedAt"
+        ],
+        "type": "object"
+      },
+      "PurchasingSupplierRow": {
+        "properties": {
+          "_display": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "编号字段的显示名：createdBy / updatedBy 是用户名称，orgId 是组织名称；查不到的不返回",
+            "type": "object"
+          },
+          "_fieldState": {
+            "additionalProperties": {
+              "enum": [
+                "readonly",
+                "masked",
+                "hidden"
+              ],
+              "type": "string"
+            },
+            "description": "这一行上不是「可编辑」的字段：readonly 只读、masked 值已打码、hidden 不返回（契约 field-perm.md 3.1）",
+            "type": "object"
+          },
+          "approvalId": {
+            "description": "最近审批",
+            "nullable": true,
+            "type": "string"
+          },
+          "approvalStatus": {
+            "description": "审批状态",
+            "type": "string"
+          },
+          "contactPhone": {
+            "description": "联系电话",
+            "nullable": true,
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "创建时间",
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdBy": {
+            "description": "创建人",
+            "nullable": true,
+            "type": "string"
+          },
+          "enabled": {
+            "description": "启用",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "编号",
+            "example": "1",
+            "type": "string"
+          },
+          "name": {
+            "description": "供应商名称",
+            "type": "string"
+          },
+          "orgId": {
+            "description": "所属组织（新增时取当前组织，数据权限按它过滤）",
+            "nullable": true,
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "修改时间",
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedBy": {
+            "description": "修改人",
+            "nullable": true,
+            "type": "string"
+          },
+          "version": {
+            "description": "版本号，修改时原样带回",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "orgId",
+          "createdBy",
+          "updatedBy",
+          "createdAt",
+          "updatedAt",
+          "version"
+        ],
+        "type": "object"
+      },
+      "PurchasingSupplierUpdateBody": {
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PurchasingSupplierUpdateData"
+              }
+            ],
+            "description": "只传要改的字段"
+          },
+          "id": {
+            "example": "1",
+            "type": "string"
+          },
+          "version": {
+            "description": "读到的版本号，原样带回",
+            "minimum": 1,
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "data"
+        ],
+        "type": "object"
+      },
+      "PurchasingSupplierUpdateData": {
+        "properties": {
+          "contactPhone": {
+            "description": "联系电话",
+            "nullable": true,
+            "type": "string"
+          },
+          "enabled": {
+            "description": "启用",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "供应商名称",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "PushAccepted": {
         "properties": {
           "accepted": {
@@ -11633,6 +12176,76 @@
         ],
         "type": "object"
       },
+      "RewindWorkflowBody": {
+        "properties": {
+          "attachmentIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "comment": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "instanceVersion": {
+            "description": "打开详情时的实例版本，id 和 version 对应本人任务",
+            "type": "number"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "instanceVersion"
+        ],
+        "type": "object"
+      },
+      "RuntimeSnapshot": {
+        "properties": {
+          "database": {
+            "type": "boolean"
+          },
+          "elapsedMs": {
+            "type": "number"
+          },
+          "heapTotalBytes": {
+            "type": "number"
+          },
+          "heapUsedBytes": {
+            "type": "number"
+          },
+          "redis": {
+            "type": "boolean"
+          },
+          "rssBytes": {
+            "type": "number"
+          },
+          "sampledAt": {
+            "type": "string"
+          },
+          "uptimeSeconds": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "sampledAt",
+          "uptimeSeconds",
+          "rssBytes",
+          "heapUsedBytes",
+          "heapTotalBytes",
+          "database",
+          "redis",
+          "elapsedMs"
+        ],
+        "type": "object"
+      },
       "SaveBody": {
         "properties": {
           "config": {
@@ -11833,6 +12446,10 @@
           },
           "id": {
             "type": "string"
+          },
+          "retireCurrent": {
+            "description": "明确归档唯一可用的最新版，不回退到旧版本",
+            "type": "boolean"
           },
           "version": {
             "type": "number"
@@ -18897,6 +19514,10 @@
             },
             "type": "array"
           },
+          "secondFactor": {
+            "description": "已配置全局后台二次验证",
+            "type": "boolean"
+          },
           "tenant": {
             "$ref": "#/components/schemas/TenantHintTenant"
           }
@@ -19045,6 +19666,13 @@
             "maxItems": 10,
             "type": "array"
           },
+          "collaboration": {
+            "enum": [
+              "sign",
+              "consult"
+            ],
+            "type": "string"
+          },
           "comment": {
             "description": "审批意见（纯文本）",
             "maxLength": 1000,
@@ -19149,6 +19777,18 @@
       },
       "WorkflowActor": {
         "properties": {
+          "candidateType": {
+            "enum": [
+              "users",
+              "roles",
+              "orgs"
+            ],
+            "type": "string"
+          },
+          "field": {
+            "description": "取主单指定字段的成员编号或组织编号",
+            "type": "string"
+          },
           "ids": {
             "items": {
               "type": "string"
@@ -19325,6 +19965,21 @@
         ],
         "type": "object"
       },
+      "WorkflowCandidate": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
       "WorkflowConditionGroup": {
         "properties": {
           "conditions": {
@@ -19427,7 +20082,8 @@
             "description": "业务单据",
             "enum": [
               "cms/content",
-              "order/test"
+              "order/test",
+              "purchasing/supplier"
             ],
             "nullable": true,
             "type": "string"
@@ -19554,7 +20210,8 @@
           "businessType": {
             "enum": [
               "cms/content",
-              "order/test"
+              "order/test",
+              "purchasing/supplier"
             ],
             "type": "string"
           },
@@ -19733,7 +20390,8 @@
             "description": "业务单据",
             "enum": [
               "cms/content",
-              "order/test"
+              "order/test",
+              "purchasing/supplier"
             ],
             "nullable": true,
             "type": "string"
@@ -19845,6 +20503,14 @@
       },
       "WorkflowDesignerDto": {
         "properties": {
+          "attendanceDateField": {
+            "description": "请假考勤对应的主单日期字段",
+            "type": "string"
+          },
+          "attendanceEndDateField": {
+            "description": "请假结束日期字段，包含当日，省略时按单日登记",
+            "type": "string"
+          },
           "nodes": {
             "description": "安全流程节点树，结构见docs/contracts/workflow.md；不接收BPMN或脚本",
             "items": {
@@ -19852,11 +20518,18 @@
             },
             "type": "array"
           },
+          "resumeRejected": {
+            "type": "boolean"
+          },
           "schemaVersion": {
             "enum": [
               1
             ],
             "type": "number"
+          },
+          "subprocessId": {
+            "description": "末尾嵌入的已发布流程版本编号",
+            "type": "string"
           }
         },
         "required": [
@@ -19998,6 +20671,19 @@
       },
       "WorkflowDocumentResult": {
         "properties": {
+          "allowCollaboration": {
+            "type": "boolean"
+          },
+          "allowTransfer": {
+            "type": "boolean"
+          },
+          "attendanceStatus": {
+            "enum": [
+              "pending",
+              "recorded"
+            ],
+            "type": "string"
+          },
           "businessSnapshot": {
             "additionalProperties": {
               "type": "string"
@@ -20005,6 +20691,13 @@
             "type": "object"
           },
           "businessVersionId": {
+            "type": "string"
+          },
+          "collaboration": {
+            "enum": [
+              "sign",
+              "consult"
+            ],
             "type": "string"
           },
           "form": {
@@ -20018,6 +20711,24 @@
               "$ref": "#/components/schemas/WorkflowProgressNode"
             },
             "type": "array"
+          },
+          "recallUntil": {
+            "description": "本人已办允许收回的截止时间",
+            "format": "date-time",
+            "type": "string"
+          },
+          "requireApproveComment": {
+            "type": "boolean"
+          },
+          "requireRejectComment": {
+            "type": "boolean"
+          },
+          "resumeRejected": {
+            "type": "boolean"
+          },
+          "reworkTarget": {
+            "description": "跨并行退回时将重新办理的节点或并行组名称",
+            "type": "string"
           },
           "taskForm": {
             "$ref": "#/components/schemas/WorkflowFormView"
@@ -20106,6 +20817,47 @@
         "required": [
           "id",
           "name"
+        ],
+        "type": "object"
+      },
+      "WorkflowHookInfo": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "phase": {
+            "enum": [
+              "beforeApprove",
+              "afterDecision"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "titleEn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "titleEn",
+          "phase"
+        ],
+        "type": "object"
+      },
+      "WorkflowHooks": {
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowHookInfo"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "list"
         ],
         "type": "object"
       },
@@ -20541,6 +21293,15 @@
           "actor": {
             "$ref": "#/components/schemas/WorkflowActor"
           },
+          "allowCollaboration": {
+            "type": "boolean"
+          },
+          "allowDelegation": {
+            "type": "boolean"
+          },
+          "allowTransfer": {
+            "type": "boolean"
+          },
           "branches": {
             "items": {
               "$ref": "#/components/schemas/WorkflowBranch"
@@ -20567,8 +21328,19 @@
             },
             "type": "object"
           },
+          "hooks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "id": {
             "type": "string"
+          },
+          "minApprovals": {
+            "maximum": 50,
+            "minimum": 2,
+            "type": "number"
           },
           "mode": {
             "enum": [
@@ -20586,6 +21358,9 @@
               "applicant"
             ],
             "type": "string"
+          },
+          "requireRejectComment": {
+            "type": "boolean"
           },
           "requiredFields": {
             "description": "同意时必须填写的主单可编辑字段",
@@ -20813,7 +21588,14 @@
               "empty_pass",
               "repeat_pass",
               "reject",
+              "recall",
+              "rework",
               "transfer",
+              "delegate",
+              "pre_sign",
+              "consult",
+              "sign_ok",
+              "reply",
               "withdraw",
               "resubmit",
               "urge",
@@ -20922,7 +21704,14 @@
               "empty_pass",
               "repeat_pass",
               "reject",
+              "recall",
+              "rework",
               "transfer",
+              "delegate",
+              "pre_sign",
+              "consult",
+              "sign_ok",
+              "reply",
               "withdraw",
               "resubmit",
               "urge",
@@ -21022,8 +21811,22 @@
       },
       "WorkflowSelection": {
         "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowCandidate"
+            },
+            "type": "array"
+          },
+          "field": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
+          },
+          "minApprovals": {
+            "maximum": 50,
+            "minimum": 2,
+            "type": "number"
           },
           "name": {
             "type": "string"
@@ -21040,7 +21843,8 @@
           "businessType": {
             "enum": [
               "cms/content",
-              "order/test"
+              "order/test",
+              "purchasing/supplier"
             ],
             "type": "string"
           },
@@ -21255,6 +22059,12 @@
             "nullable": true,
             "type": "string"
           },
+          "deadline": {
+            "description": "办理截止",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
           "id": {
             "description": "编号",
             "example": "1",
@@ -21336,7 +22146,16 @@
             ],
             "type": "string"
           },
+          "advanceMinutes": {
+            "type": "number"
+          },
           "minutes": {
+            "type": "number"
+          },
+          "repeatCount": {
+            "type": "number"
+          },
+          "repeatMinutes": {
             "type": "number"
           }
         },
@@ -27695,7 +28514,7 @@
             "description": "4009：数据已被他人修改，请刷新后重试"
           }
         },
-        "summary": "归档未使用的旧表单版本，或恢复归档版本",
+        "summary": "归档未使用的表单版本或恢复已归档版本",
         "tags": [
           "form/definition 表单定义"
         ],
@@ -32335,6 +33154,52 @@
         }
       }
     },
+    "/admin/platform/monitor/info": {
+      "get": {
+        "operationId": "platformMonitorInfo",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/RuntimeSnapshot"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "查看当前服务进程与依赖健康状态",
+        "tags": [
+          "RuntimeMonitor"
+        ],
+        "x-permission": {
+          "code": "platform:monitor:info",
+          "risk": "normal"
+        }
+      }
+    },
     "/admin/platform/package/add": {
       "post": {
         "operationId": "platformPackageAdd",
@@ -33647,6 +34512,762 @@
         ],
         "x-permission": {
           "code": "platform:tenant:info",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/purchasing/supplier/add": {
+      "post": {
+        "operationId": "purchasingSupplierAdd",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchasingSupplierAddBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PurchasingSupplierRow"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          }
+        },
+        "summary": "新增供应商",
+        "tags": [
+          "purchasing/supplier 供应商"
+        ],
+        "x-permission": {
+          "code": "purchasing:supplier:add",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/purchasing/supplier/delete": {
+      "post": {
+        "operationId": "purchasingSupplierDelete",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchasingSupplierDeleteBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PurchasingSupplierDeleteResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4004：数据不存在或无权访问"
+          }
+        },
+        "summary": "删除供应商（整批成败）",
+        "tags": [
+          "purchasing/supplier 供应商"
+        ],
+        "x-permission": {
+          "code": "purchasing:supplier:delete",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/purchasing/supplier/info": {
+      "post": {
+        "operationId": "purchasingSupplierInfo",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchasingSupplierInfoBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PurchasingSupplierRow"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4004：数据不存在或无权访问"
+          }
+        },
+        "summary": "供应商详情",
+        "tags": [
+          "purchasing/supplier 供应商"
+        ],
+        "x-permission": {
+          "code": "purchasing:supplier:info",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/purchasing/supplier/page": {
+      "post": {
+        "operationId": "purchasingSupplierPage",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchasingSupplierPageBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PurchasingSupplierPageResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          }
+        },
+        "summary": "供应商分页列表",
+        "tags": [
+          "purchasing/supplier 供应商"
+        ],
+        "x-permission": {
+          "code": "purchasing:supplier:page",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/purchasing/supplier/purge": {
+      "post": {
+        "operationId": "purchasingSupplierPurge",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchasingSupplierRecycleActionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PurchasingSupplierDeleteResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4004：数据不存在或无权访问"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4009：数据已被他人修改，请刷新后重试"
+          }
+        },
+        "summary": "彻底删除供应商（整批成败，不能撤销）",
+        "tags": [
+          "purchasing/supplier 供应商"
+        ],
+        "x-permission": {
+          "code": "purchasing:supplier:purge",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/purchasing/supplier/recycle/page": {
+      "post": {
+        "operationId": "purchasingSupplierRecyclePage",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchasingSupplierRecyclePageBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PurchasingSupplierRecyclePageResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          }
+        },
+        "summary": "供应商回收站列表",
+        "tags": [
+          "purchasing/supplier 供应商"
+        ],
+        "x-permission": {
+          "code": "purchasing:supplier:recycle",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/purchasing/supplier/restore": {
+      "post": {
+        "operationId": "purchasingSupplierRestore",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchasingSupplierRecycleActionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PurchasingSupplierDeleteResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4004：数据不存在或无权访问"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4009：数据已被他人修改，请刷新后重试"
+          }
+        },
+        "summary": "从回收站恢复供应商（整批成败）",
+        "tags": [
+          "purchasing/supplier 供应商"
+        ],
+        "x-permission": {
+          "code": "purchasing:supplier:restore",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/purchasing/supplier/review-plan": {
+      "post": {
+        "operationId": "purchasingSupplierReviewPlan",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrderReviewPlan"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "查询当前租户生效的供应商审批流程",
+        "tags": [
+          "purchasing/supplier 供应商"
+        ],
+        "x-permission": {
+          "code": "purchasing:supplier:submit",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/purchasing/supplier/schema": {
+      "get": {
+        "operationId": "purchasingSupplierSchema",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CrudSchema"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "供应商页面描述",
+        "tags": [
+          "purchasing/supplier 供应商"
+        ],
+        "x-permission": {
+          "code": "purchasing:supplier:page",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/purchasing/supplier/submit": {
+      "post": {
+        "operationId": "purchasingSupplierSubmit",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderReviewBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/OrderReviewReceipt"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "按当前供应商和流程版本提交审批",
+        "tags": [
+          "purchasing/supplier 供应商"
+        ],
+        "x-permission": {
+          "code": "purchasing:supplier:submit",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/purchasing/supplier/update": {
+      "post": {
+        "operationId": "purchasingSupplierUpdate",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchasingSupplierUpdateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PurchasingSupplierRow"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4004：数据不存在或无权访问"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4009：数据已被他人修改，请刷新后重试"
+          }
+        },
+        "summary": "修改供应商",
+        "tags": [
+          "purchasing/supplier 供应商"
+        ],
+        "x-permission": {
+          "code": "purchasing:supplier:update",
           "risk": "normal"
         }
       }
@@ -43877,6 +45498,52 @@
         }
       }
     },
+    "/admin/workflow/definition/hooks": {
+      "post": {
+        "operationId": "workflowDefinitionHooks",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/WorkflowHooks"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "审批节点可选钩子",
+        "tags": [
+          "workflow/definition 流程定义"
+        ],
+        "x-permission": {
+          "code": "workflow:definition:info",
+          "risk": "normal"
+        }
+      }
+    },
     "/admin/workflow/definition/info": {
       "post": {
         "operationId": "workflowDefinitionInfo",
@@ -45967,6 +47634,62 @@
         }
       }
     },
+    "/admin/workflow/task/delegation": {
+      "post": {
+        "operationId": "workflowTaskDelegation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/DelegationView"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4003：没有权限"
+          }
+        },
+        "summary": "我的当前组织休假委托",
+        "tags": [
+          "workflow/task 我的审批任务"
+        ],
+        "x-permission": {
+          "code": "workflow:task:page",
+          "risk": "normal"
+        }
+      }
+    },
     "/admin/workflow/task/info": {
       "post": {
         "operationId": "workflowTaskInfo",
@@ -46109,6 +47832,102 @@
         }
       }
     },
+    "/admin/workflow/task/recall": {
+      "post": {
+        "operationId": "workflowTaskRecall",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RewindWorkflowBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/WorkflowInstance"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4003：没有权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4004：数据不存在或无权访问"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4009：数据已被他人修改，请刷新后重试"
+          }
+        },
+        "summary": "本人收回尚未被下游办理的同意操作",
+        "tags": [
+          "workflow/task 我的审批任务"
+        ],
+        "x-permission": {
+          "code": "workflow:task:recall",
+          "risk": "high"
+        }
+      }
+    },
     "/admin/workflow/task/reject": {
       "post": {
         "operationId": "workflowTaskReject",
@@ -46201,6 +48020,188 @@
         ],
         "x-permission": {
           "code": "workflow:task:reject",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/workflow/task/rework": {
+      "post": {
+        "operationId": "workflowTaskRework",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RewindWorkflowBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/WorkflowInstance"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4003：没有权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4004：数据不存在或无权访问"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4009：数据已被他人修改，请刷新后重试"
+          }
+        },
+        "summary": "跨并行退回，取消旧轮待办并重新派单",
+        "tags": [
+          "workflow/task 我的审批任务"
+        ],
+        "x-permission": {
+          "code": "workflow:task:rework",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/workflow/task/save-delegation": {
+      "post": {
+        "operationId": "workflowTaskSaveDelegation",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DelegationBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/DelegationView"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4003：没有权限"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4009：数据已被他人修改，请刷新后重试"
+          }
+        },
+        "summary": "设置或停止本人当前组织休假委托",
+        "tags": [
+          "workflow/task 我的审批任务"
+        ],
+        "x-permission": {
+          "code": "workflow:task:transfer",
           "risk": "high"
         }
       }
@@ -46559,6 +48560,30 @@
       ]
     },
     {
+      "code": "purchasing:write",
+      "permissions": [
+        "purchasing:supplier:add",
+        "purchasing:supplier:recycle",
+        "purchasing:supplier:restore",
+        "purchasing:supplier:update"
+      ]
+    },
+    {
+      "code": "purchasing:risk",
+      "permissions": [
+        "purchasing:supplier:delete",
+        "purchasing:supplier:purge",
+        "purchasing:supplier:submit"
+      ]
+    },
+    {
+      "code": "purchasing:read",
+      "permissions": [
+        "purchasing:supplier:info",
+        "purchasing:supplier:page"
+      ]
+    },
+    {
       "code": "system:write",
       "permissions": [
         "system:code-rule:add",
@@ -46701,7 +48726,9 @@
         "workflow:definition:publish",
         "workflow:instance:withdraw",
         "workflow:task:approve",
+        "workflow:task:recall",
         "workflow:task:reject",
+        "workflow:task:rework",
         "workflow:task:transfer"
       ]
     }
@@ -46731,6 +48758,9 @@
     "order:write",
     "order:risk",
     "order:read",
+    "purchasing:write",
+    "purchasing:risk",
+    "purchasing:read",
     "system:write",
     "system:risk",
     "system:read",

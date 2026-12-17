@@ -1,3 +1,7 @@
+import { rewindPlan } from './workflow-rewind.js';
+import { WorkflowDelegationService } from './workflow-delegation.service.js';
+import type { DelegationBody } from '../dto/workflow-delegation.dto.js';
+import { nextReminder } from './workflow-deadline.js';
 import { Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
 import { RequestContext } from '../../../core/tenant/request-context.js';
@@ -37,6 +41,7 @@ import type {
   ApproveWorkflowBody,
   TransferWorkflowBody,
   WorkflowInstanceActionBody,
+  RewindWorkflowBody,
   ResubmitWorkflowBody,
 } from '../dto/workflow-runtime.dto.js';
 import {
@@ -47,6 +52,7 @@ import {
 import {
   WorkflowPlanner,
   runtimeNodes,
+  validateWorkflowSelections,
   workflowProgress,
 } from './workflow-plan.js';
 import { FormTaskService } from '../../form/service/form-task.service.js';
@@ -56,6 +62,7 @@ import { workflowFailure } from './workflow-failure.js';
 export class WorkflowRuntimeService {
   constructor(
     private readonly context: RequestContext,
+    private readonly delegations: WorkflowDelegationService,
     private readonly ledger: IdempotencyLedger,
     private readonly repos: TenantRepositoryFactory,
     private readonly definitions: WorkflowDefinitionService,
@@ -226,6 +233,11 @@ export class WorkflowRuntimeService {
       );
       if (definition.businessType)
         throw crudErrors.badRequest('请从业务单据发起审批');
+      validateWorkflowSelections(
+        runtimeNodes(definition.designer),
+        body.selections ?? {},
+        'draft',
+      );
       const repo = this.repos.for(WorkflowApplicationDraft);
       const data = {
         definitionId: definition.id,
@@ -394,10 +406,49 @@ export class WorkflowRuntimeService {
   reject(body: ApproveWorkflowBody) {
     return this.taskAction('reject', body);
   }
+  delegation() {
+    return this.delegations.mine();
+  }
+  saveDelegation(body: DelegationBody) {
+    return this.transaction((m) => this.delegations.save(body, m));
+  }
   transfer(body: TransferWorkflowBody) {
     return this.taskAction('transfer', body);
   }
 
+  // 单人节点每轮只开放一次协作，历史记录和派单在相同实例锁、相同事务内变更。
+  private async collaboration(
+    instance: WorkflowInstance,
+    nodeId: string,
+    manager: EntityManager,
+  ) {
+    const rows = await this.repos
+      .for(WorkflowRecord)
+      .query('r', manager)
+      .andWhere(
+        'r.instanceId=:id AND r.round=:round AND r.nodeId=:nodeId AND r.action IN (:...actions)',
+        {
+          id: instance.id,
+          round: instance.round,
+          nodeId,
+          actions: ['pre_sign', 'consult', 'sign_ok', 'reply'],
+        },
+      )
+      .orderBy('r.id', 'DESC')
+      .limit(1)
+      .getMany();
+    const last = rows[0];
+    if (!last) return { available: true };
+    if (last.action === 'reply' || last.action === 'sign_ok')
+      return { available: false };
+    if (!last.actorId) throw this.conflict('协作记录不完整');
+    return {
+      available: false,
+      mode:
+        last.action === 'consult' ? ('consult' as const) : ('sign' as const),
+      owner: last.actorId,
+    };
+  }
   private taskAction(
     action: 'approve' | 'reject' | 'transfer',
     body: ApproveWorkflowBody | TransferWorkflowBody,
@@ -422,7 +473,74 @@ export class WorkflowRuntimeService {
       const currentNode = runtimeNodes(instance.designer).find(
         (node) => node.id === task.nodeId,
       );
-      const { taskFormId, requiredFields } = currentNode ?? {};
+      if (!currentNode || currentNode.type !== 'approve')
+        throw this.conflict('当前审批节点不存在');
+      if (action === 'transfer' && currentNode.allowTransfer === false)
+        throw crudErrors.badRequest('当前节点不允许手动转交');
+      if (
+        action === 'reject' &&
+        currentNode.requireRejectComment &&
+        !body.comment?.trim()
+      )
+        throw crudErrors.badRequest('驳回时请填写意见');
+      const ids = body.attachmentIds ?? [];
+      if (!(await this.attachments.owned(ids, userId, manager)))
+        throw crudErrors.badRequest('附件必须是本人已上传且仍有效的文件');
+      const request =
+        action === 'transfer'
+          ? (body as TransferWorkflowBody).collaboration
+          : undefined;
+      const coordination = currentNode.allowCollaboration
+        ? await this.collaboration(instance, task.nodeId, manager)
+        : undefined;
+      if (
+        request &&
+        (!coordination?.available ||
+          (body as TransferWorkflowBody).targetUserId === instance.applicantId)
+      )
+        throw crudErrors.badRequest('当前节点不支持再次协作或选择申请人');
+      if (coordination?.mode) {
+        if (
+          action === 'transfer' ||
+          (action === 'reject' && coordination.mode === 'consult')
+        )
+          throw crudErrors.badRequest('协作期间不能转交，征询仅允许回复');
+        if (Object.keys(body.values ?? {}).length || body.taskValues)
+          throw crudErrors.badRequest('协作时不能修改表单');
+        if (action === 'approve') {
+          if (coordination.mode === 'consult' && !body.comment?.trim())
+            throw crudErrors.badRequest('请填写回复意见');
+          if (!coordination.owner) throw this.conflict('缺少原办理人');
+          await this.reassign(
+            instance,
+            task,
+            coordination.owner,
+            userId,
+            body.comment ?? '',
+            body.attachmentIds ?? [],
+            manager,
+            coordination.mode === 'consult' ? 'reply' : 'sign_ok',
+          );
+          await this.save(instance, manager);
+          await completed?.(manager);
+          return this.instances.result(instance.id, manager);
+        }
+      }
+      const decision =
+        action === 'transfer' || !currentNode.hooks?.length
+          ? undefined
+          : {
+              instanceId: instance.id,
+              businessType: instance.businessType,
+              businessId: instance.businessId,
+              nodeId: task.nodeId,
+              round: task.round,
+              taskId: task.id,
+              actorId: userId,
+              action: action as 'approve' | 'reject',
+              comment: body.comment ?? '',
+            };
+      const { taskFormId, requiredFields } = currentNode;
       if (
         body.taskValues !== undefined &&
         (!taskFormId || action !== 'approve')
@@ -443,9 +561,7 @@ export class WorkflowRuntimeService {
           manager,
         );
       }
-      const ids = body.attachmentIds ?? [];
-      if (!(await this.attachments.owned(ids, userId, manager)))
-        throw crudErrors.badRequest('附件必须是本人已上传且仍有效的文件');
+
       if (
         instance.businessType !== 'form/submission' &&
         Object.keys(body.values ?? {}).length
@@ -468,6 +584,11 @@ export class WorkflowRuntimeService {
           body.comment ?? '',
           ids,
           manager,
+          request === 'sign'
+            ? 'pre_sign'
+            : request === 'consult'
+              ? 'consult'
+              : 'transfer',
         );
       } else if (action === 'reject') {
         await this.finishTask(task, 'rejected', manager);
@@ -503,6 +624,13 @@ export class WorkflowRuntimeService {
               manager,
             ),
           );
+        if (decision)
+          await this.definitions.hooks.run(
+            currentNode.hooks!,
+            'beforeApprove',
+            decision,
+            manager,
+          );
         const advanced = await this.advance(
           instance,
           manager,
@@ -532,7 +660,94 @@ export class WorkflowRuntimeService {
         await this.sync(instance, advanced, manager);
       }
       await this.save(instance, manager);
+      if (decision)
+        await this.definitions.hooks.run(
+          currentNode.hooks!,
+          'afterDecision',
+          decision,
+          manager,
+        );
       await completed?.(manager);
+      return this.instances.result(instance.id, manager);
+    });
+  }
+
+  rewind(action: 'recall' | 'rework', body: RewindWorkflowBody) {
+    return this.transaction(async (manager) => {
+      const userId = this.currentUser();
+      const task = await this.tasks.locked(body.id, manager);
+      if (
+        task.assigneeId !== userId ||
+        task.kind !== 'approve' ||
+        !(await this.directory.workflowEnabledUsers([userId], manager)).length
+      )
+        throw crudErrors.notFound();
+      if (task.version !== body.version) throw crudErrors.versionConflict();
+      // 与正常审批保持待办在前、实例在后的锁顺序，避免收回和下游提交互相等待。
+      if (action === 'recall') await this.pending(task.instanceId, manager);
+      const instance = await this.instances.locked(task.instanceId, manager);
+      if (instance.version !== body.instanceVersion)
+        throw crudErrors.versionConflict();
+      const tasks = await this.repos
+        .for(WorkflowTask)
+        .query('t', manager)
+        .andWhere('t.instanceId = :id AND t.round = :round', {
+          id: instance.id,
+          round: instance.round,
+        })
+        .orderBy('t.id', 'ASC')
+        .setLock('pessimistic_write')
+        .getMany();
+      const plan = rewindPlan(instance, task, tasks);
+      if (!plan || plan.action !== action)
+        throw this.conflict('已超过收回时限或审批进度发生变化，请刷新后重试');
+      const ids = body.attachmentIds ?? [];
+      if (!body.comment?.trim())
+        throw crudErrors.badRequest('请填写收回或退回原因');
+      if (!(await this.attachments.owned(ids, userId, manager)))
+        throw crudErrors.badRequest('附件必须是本人已上传且仍有效的文件');
+      if (action === 'rework') await this.finishTask(task, 'rejected', manager);
+      await this.record(
+        instance,
+        action,
+        userId,
+        task,
+        body.comment.trim(),
+        ids,
+        manager,
+      );
+      await this.cancelPending(instance, manager);
+      // 旧轮审批和表单变更保留在历史中。只有直线前缀沿用人员快照，目标及后续节点重新确定办理人。
+      instance.round++;
+      instance.actors = Object.fromEntries(
+        plan.prefix.map((id) => [id, instance.actors[id]!]),
+      );
+      instance.decisions = {};
+      const advanced = await this.advance(
+        instance,
+        manager,
+        undefined,
+        undefined,
+        true,
+        plan.prefix,
+      );
+      const expected =
+        plan.target.type === 'parallel'
+          ? plan.target.branches!.map((b) => b.nodes[0]!.id)
+          : [plan.target.id];
+      const waiting = new Set(advanced.waits.map((w) => w.nodeId));
+      if (
+        advanced.ended ||
+        advanced.automatic.length ||
+        advanced.copies.length ||
+        waiting.size !== expected.length ||
+        !expected.every((id) => waiting.has(id)) ||
+        (action === 'recall' && instance.actors[task.nodeId]?.[0] !== userId)
+      )
+        throw this.conflict('重新派单位置与原审批不一致');
+      instance.engineState = advanced.state;
+      await this.sync(instance, advanced, manager);
+      await this.save(instance, manager);
       return this.instances.result(instance.id, manager);
     });
   }
@@ -595,11 +810,20 @@ export class WorkflowRuntimeService {
             manager,
           ),
         );
+      // 只有补充说明可沿用此前审批。主单或人员变化都需要重新审阅。
+      const resume =
+        instance.designer.resumeRejected &&
+        !Object.keys(body.values ?? {}).length &&
+        !body.selections;
+      if (resume && !instance.engineState)
+        throw this.conflict('缺少审批办理进度');
       instance.round++;
       instance.status = 'running';
       instance.endedAt = null;
-      instance.actors = {};
-      instance.decisions = {};
+      if (!resume) {
+        instance.actors = {};
+        instance.decisions = {};
+      }
       instance.applicantRoles = identity.roleIds;
       instance.selections = body.selections ?? instance.selections;
       const advanced = await this.advance(
@@ -607,8 +831,10 @@ export class WorkflowRuntimeService {
         manager,
         undefined,
         undefined,
-        true,
+        !resume,
       );
+      if (resume && advanced.waits.length !== 1)
+        throw this.conflict('无法恢复唯一驳回节点');
       instance.engineState = advanced.state;
       instance.status = advanced.ended ? 'approved' : 'running';
       instance.endedAt = advanced.ended ? new Date() : null;
@@ -764,6 +990,9 @@ export class WorkflowRuntimeService {
       instance.status === 'running'
         ? nodes.find((n) => n.id === selected.nodeId)
         : undefined;
+    const collaboration = activeNode?.allowCollaboration
+      ? await this.collaboration(instance, activeNode.id, manager)
+      : undefined;
     const bound = activeNode?.taskFormId;
     const mainAccess = {
       ...access,
@@ -812,6 +1041,33 @@ export class WorkflowRuntimeService {
             manager,
           );
         });
+    if (form) {
+      const bound = nodes.filter(
+        (n) =>
+          n.actor?.field &&
+          ['readonly', 'editable'].includes(
+            form.fieldStates[n.actor.field] ?? '',
+          ),
+      );
+      if (bound.length) {
+        const options = await this.planner.choices(
+          bound,
+          instance.applicantId,
+          instance.applicantOrgId,
+          manager,
+        );
+        for (const node of bound) {
+          const field = form.fields.find((f) => f.field === node.actor!.field);
+          if (!field) continue;
+          const mayChoose =
+            applicant && form.fieldStates[field.field] === 'editable';
+          field.options = (options.get(node.id) ?? [])
+            .filter((o) => mayChoose || o.id === form.values[field.field])
+            .map((o) => ({ label: o.name, value: o.id }));
+          field.component = 'select';
+        }
+      }
+    }
     await this.audit.configuration(
       manager,
       'workflow.document.view',
@@ -838,6 +1094,10 @@ export class WorkflowRuntimeService {
       ],
       manager,
     );
+    const rewind =
+      selected && !previewValues
+        ? rewindPlan(instance, selected, allTasks)
+        : undefined;
     const progress = workflowProgress(instance.designer.nodes, (node) => {
       const descendants = runtimeNodes({
         schemaVersion: 1,
@@ -848,16 +1108,24 @@ export class WorkflowRuntimeService {
         ? 'pending'
         : related.some((t) => t.status === 'rejected')
           ? 'returned'
-          : related.some((t) => t.status === 'cancelled')
-            ? 'cancelled'
-            : node.type === 'condition' &&
-                Object.hasOwn(instance.decisions, node.id)
-              ? 'taken'
-              : node.type === 'copy' && Object.hasOwn(instance.actors, node.id)
-                ? 'copied'
-                : descendants.some((id) => Object.hasOwn(instance.actors, id))
-                  ? 'approved'
-                  : 'waiting';
+          : node.minApprovals &&
+              new Set(
+                related
+                  .filter((t) => t.status === 'approved')
+                  .map((t) => t.assigneeId),
+              ).size >= node.minApprovals
+            ? 'approved'
+            : related.some((t) => t.status === 'cancelled')
+              ? 'cancelled'
+              : node.type === 'condition' &&
+                  Object.hasOwn(instance.decisions, node.id)
+                ? 'taken'
+                : node.type === 'copy' &&
+                    Object.hasOwn(instance.actors, node.id)
+                  ? 'copied'
+                  : descendants.some((id) => Object.hasOwn(instance.actors, id))
+                    ? 'approved'
+                    : 'waiting';
       const direct = related.filter((task) => task.nodeId === node.id);
       return {
         status,
@@ -871,6 +1139,24 @@ export class WorkflowRuntimeService {
     });
     return {
       instance: visible,
+      ...(rewind?.action === 'recall' ? { recallUntil: rewind.until } : {}),
+      ...(rewind?.action === 'rework'
+        ? { reworkTarget: rewind.target.name }
+        : {}),
+      ...(instance.designer.resumeRejected ? { resumeRejected: true } : {}),
+      ...(activeNode
+        ? {
+            allowCollaboration: collaboration?.available,
+            collaboration: collaboration?.mode,
+            allowTransfer:
+              !collaboration?.mode && activeNode.allowTransfer !== false,
+            ...(!collaboration?.mode &&
+            activeNode.hooks?.includes('require-comment.v1')
+              ? { requireApproveComment: true }
+              : {}),
+            requireRejectComment: activeNode.requireRejectComment === true,
+          }
+        : {}),
       ...(taskForm ? { taskForm } : {}),
       ...(!previewValues && history.length
         ? {
@@ -880,6 +1166,21 @@ export class WorkflowRuntimeService {
               nodeName:
                 nodes.find((node) => node.id === nodeId)?.name ?? nodeId,
             })),
+          }
+        : {}),
+      ...(instance.designer.attendanceDateField &&
+      instance.status === 'approved'
+        ? {
+            attendanceStatus: (await this.repos
+              .for(WorkflowOutbox)
+              .query('o', manager)
+              .andWhere(
+                'o.instanceId = :id AND o.event = :event AND o.recipientId IS NULL AND o.status = :status',
+                { id, event: 'instance.approved', status: 'sent' },
+              )
+              .getExists())
+              ? ('recorded' as const)
+              : ('pending' as const),
           }
         : {}),
       ...(form
@@ -1086,12 +1387,30 @@ export class WorkflowRuntimeService {
         timer.claimedUntil.getTime() <= Date.now()
       )
         return;
+      let next: Date | null = null;
       if (
         task.status === 'pending' &&
         instance.status === 'running' &&
         task.round === instance.round
       ) {
-        if (timer.action === 'supervisor') {
+        const now = Date.now();
+        const deadline = task.deadline?.getTime() ?? timer.dueAt.getTime();
+        const node = runtimeNodes(instance.designer).find(
+          (n) => n.id === task.nodeId,
+        );
+        let outcome = '超时提醒';
+        if (now < deadline) {
+          outcome = '截止前提醒';
+          next = new Date(deadline);
+          await this.event(
+            instance,
+            'task.reminder',
+            task.id,
+            task.assigneeId,
+            manager,
+            'advance:' + timer.id,
+          );
+        } else if (timer.action === 'supervisor') {
           const supervisors = await this.directory.workflowActors(
             'supervisor',
             task.assigneeId,
@@ -1100,11 +1419,27 @@ export class WorkflowRuntimeService {
             1,
             manager,
           );
-          const target = supervisors.find(
-            (id) =>
-              id !== task.assigneeId &&
-              !instance.actors[task.nodeId]?.includes(id),
-          );
+          // 先按当前候选范围筛选，避免把无法派单的上级当成临时故障无限重试。
+          const candidates =
+            node && supervisors.length
+              ? await this.planner.candidates(
+                  node,
+                  instance.applicantId,
+                  instance.applicantOrgId,
+                  manager,
+                )
+              : undefined;
+          const target =
+            node &&
+            supervisors.find(
+              (id) =>
+                id !== task.assigneeId &&
+                !instance.actors[task.nodeId]?.includes(id) &&
+                (!candidates || candidates.includes(id)),
+            );
+          outcome = target
+            ? '超时转交上级'
+            : '无符合条件的上级，已提醒原办理人';
           if (target)
             await this.reassign(
               instance,
@@ -1124,23 +1459,23 @@ export class WorkflowRuntimeService {
               manager,
               `timer:${timer.id}`,
             );
-        } else
+        } else {
+          if (node?.timeout) next = nextReminder(node.timeout, deadline, now);
           await this.event(
             instance,
             'task.reminder',
             task.id,
             task.assigneeId,
             manager,
-            `timer:${timer.id}`,
+            'timer:' + timer.id + ':' + timer.dueAt.getTime(),
           );
+        }
         await this.record(
           instance,
           'timeout',
           null,
           task,
-          timer.action === 'supervisor'
-            ? '超时转上级；无可用上级时保留原待办并提醒'
-            : '超时提醒',
+          outcome,
           [],
           manager,
         );
@@ -1149,7 +1484,8 @@ export class WorkflowRuntimeService {
       await this.repos.for(WorkflowTimer).update(
         [timer.id],
         {
-          status: 'done',
+          status: next ? 'pending' : 'done',
+          ...(next ? { dueAt: next, attempts: 0 } : {}),
           claimToken: null,
           claimedUntil: null,
           lastError: null,
@@ -1165,8 +1501,8 @@ export class WorkflowRuntimeService {
     signal?: WorkflowWait,
     approver?: string,
     fresh = false,
+    replayPrefix?: readonly string[],
   ) {
-    const actors = await this.planner.plan(instance, manager);
     const values = instance.submissionId
       ? (
           await this.document(instance, () =>
@@ -1181,6 +1517,17 @@ export class WorkflowRuntimeService {
           instance.businessId,
           manager,
         );
+    const actors = await this.planner.plan(
+      {
+        designer: instance.designer,
+        applicantId: instance.applicantId,
+        applicantOrgId: instance.applicantOrgId,
+        selections: instance.selections,
+        actors: instance.actors,
+        mainValues: values,
+      },
+      manager,
+    );
     if (
       !instance.id &&
       !instance.submissionId &&
@@ -1210,6 +1557,8 @@ export class WorkflowRuntimeService {
     for (const task of completed)
       (approvedBy[task.nodeId] ??= []).push(task.assigneeId);
     if (signal && approver) (approvedBy[signal.nodeId] ??= []).push(approver);
+    const effectiveValues = { ...values, ...instance.formChanges };
+    const attendance = this.attendancePeriod(instance, effectiveValues);
     const advanced = await advanceWorkflow({
       code: instance.code,
       revision: instance.revision,
@@ -1218,23 +1567,75 @@ export class WorkflowRuntimeService {
       digest: instance.digest,
       compilerVersion: instance.compilerVersion,
       actors,
-      values: { ...values, ...instance.formChanges },
+      values: effectiveValues,
       applicantOrgId: instance.applicantOrgId,
       applicantRoles: instance.applicantRoles,
       approvedBy,
       decisions: structuredClone(instance.decisions),
       state: fresh ? undefined : instance.engineState,
+      replayPrefix,
       signal,
     });
     instance.decisions = advanced.decisions;
     for (const nodeId of advanced.entered)
       instance.actors[nodeId] = actors[nodeId]!;
-    return advanced;
+    return { ...advanced, attendance };
+  }
+
+  // 发起、重提和节点补填均使用这次推进的主单快照，避免回写时再读一版。
+  private attendancePeriod(
+    instance: WorkflowInstance,
+    values: Record<string, unknown>,
+  ): WorkflowOutbox['attendance'] {
+    const { attendanceDateField: start, attendanceEndDateField: end } =
+      instance.designer;
+    if (!start) return null;
+    const readDate = (field: string) => {
+      const date = values[field];
+      if (
+        typeof date !== 'string' ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+        !Number.isFinite(Date.parse(date)) ||
+        new Date(date).toISOString().slice(0, 10) !== date ||
+        date < '1000-01-01'
+      )
+        throw crudErrors.badRequest('请填写有效的考勤日期');
+      return date;
+    };
+    const period = values[start];
+    if (
+      period &&
+      typeof period === 'object' &&
+      'automatic' in period &&
+      'start' in period &&
+      'end' in period &&
+      typeof period.start === 'string' &&
+      typeof period.end === 'string'
+    ) {
+      return {
+        date: period.start.slice(0, 10),
+        endDate: period.end.slice(0, 10),
+        applicantId: instance.applicantId,
+        submissionId: this.formSubmission(instance),
+        orgId: instance.applicantOrgId,
+      };
+    }
+    const date = readDate(start);
+    const endDate = end ? readDate(end) : undefined;
+    if (endDate && endDate < date)
+      throw crudErrors.badRequest('请假结束日期不能早于开始日期');
+    return {
+      date,
+      ...(endDate ? { endDate } : {}),
+      applicantId: instance.applicantId,
+      submissionId: this.formSubmission(instance),
+      orgId: instance.applicantOrgId,
+    };
   }
 
   private async sync(
     instance: WorkflowInstance,
-    advanced: WorkflowAdvance,
+    advanced: WorkflowAdvance & { attendance: WorkflowOutbox['attendance'] },
     manager: EntityManager,
   ) {
     const tasks = await this.repos
@@ -1269,15 +1670,38 @@ export class WorkflowRuntimeService {
           throw this.conflict('引擎出现已处理待办');
         continue;
       }
-      await this.createTask(
+      const owner = instance.actors[wait.nodeId]![wait.index]!;
+      const delegate = instance.designer.nodes.find((n) => n.id === wait.nodeId)
+        ?.allowDelegation
+        ? await this.delegations.resolve(
+            owner,
+            instance.applicantOrgId,
+            instance.applicantId,
+            manager,
+          )
+        : undefined;
+      if (delegate) instance.actors[wait.nodeId]![wait.index] = delegate;
+      const assigned = await this.createTask(
         instance,
         wait.nodeId,
-        instance.actors[wait.nodeId]![wait.index]!,
+        delegate ?? owner,
         wait.index,
         key,
         'pending',
         manager,
       );
+      if (delegate)
+        await this.record(
+          instance,
+          'delegate',
+          owner,
+          assigned,
+          '',
+          [],
+          manager,
+          undefined,
+          delegate,
+        );
     }
     for (const automatic of advanced.automatic) {
       let task: WorkflowTask | null = null;
@@ -1319,7 +1743,15 @@ export class WorkflowRuntimeService {
       }
     }
     if (advanced.ended) {
-      await this.event(instance, 'instance.approved', null, null, manager);
+      await this.event(
+        instance,
+        'instance.approved',
+        null,
+        null,
+        manager,
+        '',
+        advanced.attendance,
+      );
       await this.event(
         instance,
         'instance.approved',
@@ -1347,7 +1779,20 @@ export class WorkflowRuntimeService {
       !(await this.directory.workflowEnabledUsers([userId], manager)).length
     )
       throw crudErrors.badRequest('办理人已停用或删除，请联系管理员调整流程');
+    const candidates = await this.planner.candidates(
+      node,
+      instance.applicantId,
+      instance.applicantOrgId,
+      manager,
+    );
+    if (candidates && !candidates.includes(userId))
+      throw crudErrors.badRequest('办理人不在当前节点候选范围内');
+    const deadline =
+      status === 'pending' && node.timeout
+        ? new Date(Date.now() + node.timeout.minutes * 60000)
+        : null;
     const values: Partial<WorkflowTask> = {
+      deadline,
       instanceId: instance.id,
       round: instance.round,
       nodeId,
@@ -1367,12 +1812,14 @@ export class WorkflowRuntimeService {
     if (!instance.viewerIds.includes(userId)) instance.viewerIds.push(userId);
     if (status === 'pending') {
       await this.event(instance, 'task.created', id, userId, manager);
-      if (node.timeout)
+      if (node.timeout && deadline)
         await this.repos.for(WorkflowTimer).insert(
           {
             instanceId: instance.id,
             taskId: id,
-            dueAt: new Date(Date.now() + node.timeout.minutes * 60000),
+            dueAt: new Date(
+              deadline.getTime() - (node.timeout.advanceMinutes ?? 0) * 60000,
+            ),
             action: node.timeout.action,
             status: 'pending',
             claimToken: null,
@@ -1395,6 +1842,8 @@ export class WorkflowRuntimeService {
     comment: string,
     ids: string[],
     manager: EntityManager,
+    kind:
+      'transfer' | 'pre_sign' | 'consult' | 'sign_ok' | 'reply' = 'transfer',
   ) {
     if (
       target === task.assigneeId ||
@@ -1424,7 +1873,7 @@ export class WorkflowRuntimeService {
     );
     await this.record(
       instance,
-      'transfer',
+      kind,
       actor,
       task,
       comment,
@@ -1576,9 +2025,11 @@ export class WorkflowRuntimeService {
     recipientId: string | null,
     manager: EntityManager,
     suffix = '',
+    attendance: WorkflowOutbox['attendance'] = null,
   ) {
     return this.repos.for(WorkflowOutbox).insert(
       {
+        attendance,
         eventKey: `${event}:${taskId ?? instance.id}:r${instance.round}:${suffix}`,
         event,
         instanceId: instance.id,

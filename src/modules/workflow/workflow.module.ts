@@ -1,5 +1,8 @@
+import { WorkflowDelegation } from './entity/workflow-delegation.entity.js';
+import { WorkflowDelegationService } from './service/workflow-delegation.service.js';
 import { BusinessSources } from './service/business-sources.js';
 import { Module } from '@nestjs/common';
+import { WorkflowNodeHooks } from './service/node-hooks.js';
 import { WorkflowOutboxService } from './service/workflow-outbox.service.js';
 import { WorkflowDirectoryController } from './controller/admin/workflow-directory.controller.js';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -35,14 +38,17 @@ import {
       WorkflowDefinition,
       WorkflowApplicationDraft,
       WorkflowTimer,
+      WorkflowDelegation,
       ...WORKFLOW_RUNTIME_ENTITIES,
     ]),
   ],
   providers: [
+    WorkflowNodeHooks,
     BusinessSources,
     WorkflowOutboxService,
     WorkflowDefinitionService,
     WorkflowPlanner,
+    WorkflowDelegationService,
     WorkflowTimerService,
     WorkflowRuntimeService,
     WorkflowInstanceService,
@@ -57,6 +63,7 @@ import {
     WorkflowRecordController,
   ],
   exports: [
+    WorkflowNodeHooks,
     BusinessSources,
     WorkflowDefinitionService,
     WorkflowRuntimeService,

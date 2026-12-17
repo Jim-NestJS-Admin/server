@@ -1,0 +1,202 @@
+import 'reflect-metadata';
+import { execFileSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  realpathSync,
+} from 'node:fs';
+import {
+  basename,
+  dirname,
+  join,
+  resolve,
+  relative,
+  isAbsolute,
+} from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { supplier } from './codegen-guide.js';
+import { modulePlan } from './module-plan.js';
+
+const help =
+  'npm run jim -- doctor | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,order,supplier] [--apply]';
+export function selectModules(list: string | undefined) {
+  const modules = new Set(
+    list === undefined ? [] : list.split(',').map((s) => s.trim()),
+  );
+  for (const m of modules)
+    if (!['cms', 'member', 'supplier', 'order'].includes(m))
+      throw Error('模块应为 cms、member、supplier 或 order');
+  if (modules.has('member')) modules.add('cms');
+  return [...modules].sort();
+}
+const projects = ['server', 'admin'] as const;
+function git(root: string, ...args: string[]) {
+  return execFileSync('git', args, {
+    cwd: root,
+    encoding: 'utf8',
+    windowsHide: true,
+    maxBuffer: 8 * 1024 * 1024,
+  });
+}
+function source(root: string) {
+  if (
+    !existsSync(join(root, 'package.json')) ||
+    realpathSync(git(root, 'rev-parse', '--show-toplevel').trim()) !==
+      realpathSync(root)
+  )
+    throw Error('请在并排放置的 server 和 admin 仓库中使用');
+  const revision = git(root, 'rev-parse', 'HEAD').trim();
+  const dirty = !!git(
+    root,
+    'status',
+    '--porcelain',
+    '--untracked-files=no',
+  ).trim();
+  const entries = git(root, 'ls-files', '--stage', '-z')
+    .split('\0')
+    .filter(Boolean);
+  const files: string[] = [];
+  for (const entry of entries) {
+    const file = entry.slice(entry.indexOf('\t') + 1);
+    if (
+      /^(?:shots|\.github|\.husky)\//.test(file) ||
+      (/(^|\/)(?:\.env[^/]*|\.git|\.npmrc|node_modules|dist|\.ssh|\.cache|data)(?:\/|$)|\.(?:pem|key|log|pfx|p12|sqlite|sql\.gz)$/i.test(
+        file,
+      ) &&
+        file !== '.env.example')
+    )
+      continue;
+    if (
+      !/^100(644|755) /.test(entry) ||
+      file.split('/').some((p) => !p || p === '..' || p === '.') ||
+      /[\\:\r\n]/.test(file)
+    )
+      throw Error('无法安全导出该索引条目 ' + file);
+    files.push(file);
+  }
+  return { root, files, revision, dirty };
+}
+function inside(root: string, target: string) {
+  const part = relative(root, target);
+  return !isAbsolute(part) && !/^\.\.(?:[\\/]|$)/.test(part);
+}
+export function runJim(argv: string[], server = process.cwd()) {
+  const [cmd, ...rest] = argv;
+  if (!cmd || cmd === '--help') return { help };
+  if (cmd === 'plan') {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: { approval: { type: 'boolean' } },
+    });
+    if (positionals.length !== 1) throw Error(help);
+    const name = positionals[0];
+    if (name !== 'supplier' && !name.endsWith('.json')) throw Error(help);
+    return modulePlan(
+      name === 'supplier' ? supplier : JSON.parse(readFileSync(name, 'utf8')),
+      values.approval,
+    );
+  }
+  if (cmd !== 'doctor' && cmd !== 'init') throw Error(help);
+  const { values, positionals } = parseArgs({
+    args: rest,
+    allowPositionals: true,
+    options: { modules: { type: 'string' }, apply: { type: 'boolean' } },
+  });
+  if (cmd === 'doctor' ? rest.length : positionals.length !== 1)
+    throw Error(help);
+  const sources = projects.map((project) =>
+    source(resolve(server, '..', project)),
+  );
+  const summary = sources.map(({ revision, files, dirty }, i) => ({
+    project: projects[i],
+    revision,
+    files: files.length,
+    dirty,
+  }));
+  if (cmd === 'doctor')
+    return {
+      node: process.version,
+      ready:
+        Number(process.versions.node.split('.')[0]) >= 22 &&
+        sources.every((s) => !s.dirty),
+      sources: summary,
+    };
+  const selected = selectModules(values.modules);
+  const dest = resolve(server, positionals[0]);
+  const name = basename(dest);
+  if (!/^[a-zA-Z0-9][\w-]{0,63}$/.test(name))
+    throw Error('新目录名称只允许英文、数字、下划线和连字符');
+  const target = join(realpathSync(dirname(dest)), name);
+  if (existsSync(target) || sources.some((s) => inside(s.root, target)))
+    throw Error('必须使用源仓库外尚不存在的新目录');
+  const result = { target, selected, sources: summary, created: false };
+  if (!values.apply) return result;
+  if (sources.some((s) => s.dirty))
+    throw Error('请先提交前后端已跟踪文件的修改');
+  // 固定导出已经核对过的 Git 索引，不包含未跟踪文件、仓库凭据或自动发布配置。
+  mkdirSync(target);
+  for (const [i, s] of sources.entries()) {
+    const out = join(target, projects[i]);
+    mkdirSync(out);
+    if (
+      git(s.root, 'rev-parse', 'HEAD').trim() !== s.revision ||
+      git(s.root, 'diff', '--cached', '--name-only')
+    )
+      throw Error('源仓库已变化，请检查目标目录并重新预览');
+    execFileSync(
+      'git',
+      [
+        'checkout-index',
+        '--stdin',
+        '-z',
+        '--prefix=' + out.replaceAll('\\', '/') + '/',
+      ],
+      { cwd: s.root, input: s.files.join('\0') + '\0', windowsHide: true },
+    );
+  }
+  writeFileSync(
+    join(target, 'admin/.npmrc'),
+    'shell-emulator=true\nshamefully-hoist=true\nenable-pre-post-scripts=false\nstrict-peer-dependencies=false\n',
+    { flag: 'wx' },
+  );
+  const config = join(target, 'server/src/examples.ts');
+  const text = readFileSync(config, 'utf8');
+  const next = text.replace(
+    /export const selected[^;]+;/,
+    'export const selected: readonly string[] = ' +
+      '[' +
+      selected.map((s) => "'" + s + "'").join(', ') +
+      ']' +
+      ';',
+  );
+  if (!/export const selected[^;]+;/.test(text))
+    throw Error('模板缺少可选模块配置');
+  writeFileSync(config, next);
+  writeFileSync(
+    join(target, 'jim-project.json'),
+    JSON.stringify({ ...result, created: true, target: name }, null, 2) + '\n',
+    { flag: 'wx' },
+  );
+  return { ...result, created: true };
+}
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  try {
+    const result = runJim(process.argv.slice(2));
+    console.log(JSON.stringify(result, null, 2));
+    if (
+      ('valid' in result && !result.valid) ||
+      ('ready' in result && !result.ready)
+    )
+      process.exitCode = 1;
+  } catch (error) {
+    console.error((error as Error).message);
+    process.exitCode = 1;
+  }
+}

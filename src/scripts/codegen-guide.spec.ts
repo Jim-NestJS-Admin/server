@@ -1,0 +1,77 @@
+import { InMemoryTransport } from '@modelcontextprotocol/server';
+import { validateSpec } from '../modules/codegen/module-spec.js';
+import { LocalCodegenTools } from '../modules/codegen/local-tools.js';
+import { createCodegenMcp, callCodegenTool } from './codegen-mcp.js';
+import { supplier } from './codegen-guide.js';
+import { vi } from 'vitest';
+
+it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不发起写入', async () => {
+  expect(validateSpec(supplier)).toEqual([]);
+  const tools = Object.create(LocalCodegenTools.prototype) as LocalCodegenTools;
+  const call = vi
+    .spyOn(tools, 'call')
+    .mockRejectedValue(new Error('不允许访问业务库'));
+  const server = createCodegenMcp(tools);
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  await b.start();
+  let id = 0;
+  const request = async (
+    method: string,
+    params: Record<string, unknown> = {},
+  ) => {
+    const reply = new Promise<string>((resolve, reject) => {
+      b.onmessage = (m) => {
+        if ('result' in m) resolve(JSON.stringify(m.result));
+        if ('error' in m) reject(new Error(JSON.stringify(m.error)));
+      };
+    });
+    await b.send({ jsonrpc: '2.0', id: ++id, method, params });
+    return reply;
+  };
+  try {
+    await request('initialize', {
+      protocolVersion: '2025-11-25',
+      capabilities: {},
+      clientInfo: { name: 'test', version: '1' },
+    });
+    await b.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    expect(await request('resources/list')).toContain('jim://codegen/guide');
+    const json = await request('resources/read', {
+      uri: 'jim://codegen/examples/supplier',
+    });
+    expect(JSON.parse(JSON.parse(json).contents[0].text)).toEqual(supplier);
+    expect(
+      await request('prompts/get', {
+        name: 'plan_module',
+        arguments: { requirement: '采购管理' },
+      }),
+    ).toContain('采购管理');
+    expect(
+      await request('tools/call', {
+        name: 'get_development_guide',
+        arguments: {},
+      }),
+    ).toContain('purchasing_supplier');
+    const inspect = JSON.parse(
+      await request('tools/call', {
+        name: 'inspect_module',
+        arguments: { spec: supplier, approval: true },
+      }),
+    );
+    expect(JSON.parse(inspect.content[0].text)).toMatchObject({
+      component: 'purchasing/supplier',
+      dataScope: true,
+      privateFields: ['contactPhone'],
+      review: { submitPermission: 'purchasing:supplier:submit' },
+    });
+    expect(call).not.toHaveBeenCalled();
+    call.mockResolvedValue([
+      { command: 'pnpm lint', ok: false, output: 'failed' },
+    ]);
+    expect((await callCodegenTool(tools, 'run_checks', {})).isError).toBe(true);
+  } finally {
+    await server.close();
+    await b.close();
+  }
+});

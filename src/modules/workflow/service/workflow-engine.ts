@@ -53,6 +53,8 @@ export async function advanceWorkflow(input: {
   decisions: Record<string, string>;
   state?: BpmnEngineExecutionState;
   signal?: WorkflowWait;
+  /** 只能由服务端根据原实例确定，不接受请求传入。 */
+  replayPrefix?: readonly string[];
 }): Promise<WorkflowAdvance> {
   const nodes = runtimeNodes(input.designer);
   if (![1, 2].includes(input.compilerVersion))
@@ -90,6 +92,12 @@ export async function advanceWorkflow(input: {
             throw policyFailure;
           }
           if (!actors) throw new Error('缺少固定办理人快照');
+          const minimum = nodeMap.get(count[1]!)?.minApprovals;
+          if (minimum && new Set(actors).size < minimum) {
+            policyFailure =
+              crudErrors.badRequest('当前可用审批人数少于会签要求');
+            throw policyFailure;
+          }
           // 引擎不接受零基数顺序循环，空人通过用一项内部信号完成，不创建人工待办。
           return Math.max(actors.length, 1);
         }
@@ -97,11 +105,15 @@ export async function advanceWorkflow(input: {
           /^\$\{environment\.services\.workflowAnyApproved\("([A-Za-z][A-Za-z0-9_]{0,47})", content\)\}$/.exec(
             expression,
           );
-        if (any && nodeMap.get(any[1]!)?.mode === 'any') {
+        const minimum = any && nodeMap.get(any[1]!)?.minApprovals;
+        if (any && (minimum || nodeMap.get(any[1]!)?.mode === 'any')) {
           const message = context as {
             content?: { output?: { approved?: unknown } };
           };
-          return message.content?.output?.approved === true;
+          return (
+            message.content?.output?.approved === true &&
+            (!minimum || new Set(input.approvedBy[any[1]!]).size >= minimum)
+          );
         }
         const branch =
           /^\$\{environment\.services\.workflowBranch\("([A-Za-z][A-Za-z0-9_]{0,47})","([A-Za-z][A-Za-z0-9_]{0,47})"\)\}$/.exec(
@@ -201,6 +213,27 @@ export async function advanceWorkflow(input: {
         throw new Error('流程推进超时');
     };
     await settle();
+    // 新一轮只在内存中走过已完成的直线前缀，不重复做表单提交、派单或发送通知。
+    for (const nodeId of input.replayPrefix ?? []) {
+      const current = waits();
+      const wait = current[0];
+      if (
+        input.state ||
+        input.signal ||
+        current.length !== 1 ||
+        wait?.nodeId !== nodeId ||
+        wait.index !== 0 ||
+        input.actors[nodeId]?.length !== 1 ||
+        copies.length
+      )
+        throw crudErrors.versionConflict();
+      execution.signal({
+        id: 'node_' + nodeId,
+        executionId: wait.executionId,
+        approved: true,
+      });
+      await settle();
+    }
     if (input.signal) {
       if (
         !waits().some(

@@ -139,6 +139,10 @@ export class WorkflowInstance extends BaseEntity {
 )
 @Index('idx_wf_task_inbox', ['tenantId', 'assigneeId', 'status'])
 export class WorkflowTask extends BaseEntity {
+  @ApiProperty({ type: Date, nullable: true })
+  @CrudField({ label: '办理截止', edit: 'none', nullable: true })
+  @Column({ type: 'datetime', precision: 3, nullable: true })
+  deadline!: Date | null;
   @ApiHideProperty() @Column({ type: 'json' }) viewerIds!: string[];
   @CrudField({ label: '申请轮次', edit: 'none' })
   @Column({ type: 'int', unsigned: true, default: 1 })
@@ -253,7 +257,14 @@ export class WorkflowRecord extends BaseEntity {
       { value: 'empty_pass', label: '无办理人自动通过' },
       { value: 'repeat_pass', label: '相邻重复自动通过' },
       { value: 'reject', label: '驳回申请人' },
+      { value: 'recall', label: '收回已办' },
+      { value: 'rework', label: '跨并行退回' },
       { value: 'transfer', label: '转交' },
+      { value: 'delegate', label: '休假委托' },
+      { value: 'pre_sign', label: '前置加签' },
+      { value: 'consult', label: '征询意见' },
+      { value: 'sign_ok', label: '加签同意' },
+      { value: 'reply', label: '回复意见' },
       { value: 'withdraw', label: '撤回' },
       { value: 'resubmit', label: '重新提交' },
       { value: 'urge', label: '催办' },
@@ -268,7 +279,14 @@ export class WorkflowRecord extends BaseEntity {
       'empty_pass',
       'repeat_pass',
       'reject',
+      'recall',
+      'rework',
+      'delegate',
       'transfer',
+      'pre_sign',
+      'consult',
+      'sign_ok',
+      'reply',
       'withdraw',
       'resubmit',
       'urge',
@@ -282,7 +300,14 @@ export class WorkflowRecord extends BaseEntity {
     | 'empty_pass'
     | 'repeat_pass'
     | 'reject'
+    | 'recall'
+    | 'rework'
+    | 'delegate'
     | 'transfer'
+    | 'pre_sign'
+    | 'consult'
+    | 'sign_ok'
+    | 'reply'
     | 'withdraw'
     | 'resubmit'
     | 'urge'
@@ -312,6 +337,13 @@ export class WorkflowRecord extends BaseEntity {
 })
 @Index('idx_wf_outbox_pending', ['tenantId', 'status', 'createdAt'])
 export class WorkflowOutbox extends BaseEntity {
+  @Column({ type: 'json', nullable: true }) attendance!: {
+    date: string;
+    endDate?: string;
+    applicantId: string;
+    submissionId: string;
+    orgId: string | null;
+  } | null;
   @Column({ type: 'varchar', length: 120 }) eventKey!: string;
   @Column({ type: 'varchar', length: 32 }) event!:
     | 'task.created'

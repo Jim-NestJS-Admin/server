@@ -1,0 +1,43 @@
+{
+  "parentMenuId": null,
+  "page": {
+    "title": "供应商",
+    "path": "/purchasing/supplier",
+    "component": "purchasing/supplier",
+    "permission": "purchasing:supplier:page"
+  },
+  "buttons": [
+    {
+      "title": "提交审批",
+      "permission": "purchasing:supplier:submit"
+    },
+    {
+      "title": "详情",
+      "permission": "purchasing:supplier:info"
+    },
+    {
+      "title": "新增",
+      "permission": "purchasing:supplier:add"
+    },
+    {
+      "title": "修改",
+      "permission": "purchasing:supplier:update"
+    },
+    {
+      "title": "删除",
+      "permission": "purchasing:supplier:delete"
+    },
+    {
+      "title": "回收站",
+      "permission": "purchasing:supplier:recycle"
+    },
+    {
+      "title": "恢复",
+      "permission": "purchasing:supplier:restore"
+    },
+    {
+      "title": "彻底删除",
+      "permission": "purchasing:supplier:purge"
+    }
+  ]
+}

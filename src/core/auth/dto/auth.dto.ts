@@ -54,6 +54,13 @@ export class LoginDto {
   @IsString()
   @MaxLength(16)
   captchaCode?: string;
+  @ApiPropertyOptional({
+    description: '二次验证服务签发的动态码，仅启用时需要',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(16)
+  oneTimePassword?: string;
 }
 
 export class SwitchOrgDto {
@@ -115,6 +122,8 @@ export class TenantHintTenant {
 export class TenantHintResult {
   @ApiProperty({ type: [Number], description: '允许保持登录的天数' })
   rememberDays!: number[];
+  @ApiPropertyOptional({ description: '已配置全局后台二次验证' })
+  secondFactor?: boolean;
   @ApiProperty({
     enum: ['domain', 'code'],
     description:

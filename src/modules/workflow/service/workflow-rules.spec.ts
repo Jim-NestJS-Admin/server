@@ -159,3 +159,130 @@ it('未绑定办理表单时，启用主单必填同样禁止并行分支修改�
     }),
   ).toThrow();
 });
+
+it('T88 操作开关仅接受审批节点上的布尔值', () => {
+  for (const key of ['allowTransfer', 'requireRejectComment']) {
+    expect(() => parse({ ...step, [key]: false })).not.toThrow();
+    expect(() => parse({ ...step, [key]: 'false' })).toThrow();
+    expect(() =>
+      parse({
+        id: 'copy',
+        name: '抄送',
+        type: 'copy',
+        actor: step.actor,
+        [key]: true,
+      }),
+    ).toThrow();
+  }
+});
+
+it('T89 提前量和重复次数受限，转上级不能反复转交', () => {
+  const timeout = {
+    minutes: 60,
+    advanceMinutes: 15,
+    repeatMinutes: 10,
+    repeatCount: 3,
+    action: 'remind',
+  };
+  expect(() => parse({ ...step, timeout })).not.toThrow();
+  for (const change of [
+    { advanceMinutes: 60 },
+    { advanceMinutes: 0 },
+    { repeatMinutes: 0 },
+    { repeatCount: 6 },
+    { action: 'supervisor' },
+  ])
+    expect(() =>
+      parse({ ...step, timeout: { ...timeout, ...change } }),
+    ).toThrow();
+});
+
+it('T91 自选范围须声明来源和非空的候选池', () => {
+  for (const candidateType of ['users', 'roles']) {
+    const actor = { type: 'self_select', candidateType, ids: ['12'] };
+    expect(parse({ ...step, actor }).nodes[0]?.actor).toEqual(actor);
+    for (const ids of [[], ['1', '1'], ['0']])
+      expect(() => parse({ ...step, actor: { ...actor, ids } })).toThrow();
+    expect(() =>
+      parse({ ...step, actor: { ...actor, type: 'roles' } }),
+    ).toThrow();
+  }
+});
+it('T92 会签人数不能超过指定人数，或被跳过', () => {
+  const node = {
+    ...step,
+    actor: { type: 'users', ids: ['1', '2', '3'] },
+    minApprovals: 2,
+  };
+  expect(parse(node).nodes[0]?.minApprovals).toBe(2);
+  for (const patch of [
+    { mode: 'any' },
+    { skipRepeated: true },
+    { minApprovals: 1 },
+    { minApprovals: 4 },
+    { minApprovals: 2.5 },
+    { type: 'copy' },
+  ])
+    expect(() => parse({ ...node, ...patch })).toThrow();
+});
+
+it('T93 返回驳回节点只适用无办理表单的单人直线流程', () => {
+  const { taskFormId: _taskFormId, ...simple } = step;
+  const resume = (changes: object) =>
+    parseWorkflow(
+      {
+        schemaVersion: 1,
+        resumeRejected: true,
+        nodes: [{ ...simple, ...changes }],
+      },
+      [mainField],
+      'editable',
+    );
+  expect(resume({}).designer.resumeRejected).toBe(true);
+  for (const patch of [
+    { taskFormId: '5' },
+    { actor: { type: 'users', ids: ['1', '2'] } },
+    { skipRepeated: true },
+    { empty: 'pass' },
+  ])
+    expect(() => resume(patch)).toThrow();
+});
+
+it('考勤区间必须绑定两个不同的可读必填日期，旧单日流程无需结束字段', () => {
+  const fields = ['start', 'end', 'other'].map(
+    (field) =>
+      ({
+        field,
+        visible: true,
+        type: 'date',
+        required: true,
+      }) as typeof mainField,
+  );
+  const checked = (
+    start?: string,
+    end?: string,
+    limits: Record<string, 'hidden'> = {},
+  ) =>
+    parseWorkflow(
+      {
+        schemaVersion: 1,
+        nodes: [step],
+        ...(start ? { attendanceDateField: start } : {}),
+        ...(end ? { attendanceEndDateField: end } : {}),
+      },
+      fields,
+      'editable',
+      limits,
+    ).designer;
+  expect(checked('start').attendanceEndDateField).toBeUndefined();
+  expect(checked('start', 'end').attendanceEndDateField).toBe('end');
+  expect(() => checked(undefined, 'end')).toThrow();
+  expect(() => checked('start', 'start')).toThrow();
+  expect(() => checked('start', 'missing')).toThrow();
+  expect(() => checked('start', 'end', { end: 'hidden' })).toThrow();
+  expect(compileWorkflow(checked('start', 'end'), 'wf_leave').digest).not.toBe(
+    compileWorkflow(checked('start', 'other'), 'wf_leave').digest,
+  );
+  fields[1]!.required = false;
+  expect(() => checked('start', 'end')).toThrow();
+});

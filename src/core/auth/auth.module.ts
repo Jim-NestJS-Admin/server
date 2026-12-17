@@ -15,6 +15,7 @@ import { SessionController } from './controller/admin/session.controller.js';
 import { LoginAttempts } from './login-attempts.service.js';
 import { SessionAdminAuth } from './session-admin-auth.js';
 import { SessionService } from './session.service.js';
+import { LoginFactor, DisabledLoginFactor } from './login-factor.js';
 import { TokenService } from './token.service.js';
 
 export interface AuthModuleOptions {
@@ -22,6 +23,7 @@ export interface AuthModuleOptions {
   userStore?: Type<AuthUserStore>;
   /** 登录日志（T08）、通知接入时替换 */
   events?: Type<AuthEvents>;
+  loginFactor?: Type<LoginFactor>;
   /** userStore / events 依赖的模块 */
   imports?: ModuleMetadata['imports'];
 }
@@ -43,6 +45,10 @@ export class AuthModule {
         SessionService,
         LoginAttempts,
         AuthService,
+        {
+          provide: LoginFactor,
+          useClass: options.loginFactor ?? DisabledLoginFactor,
+        },
         { provide: AuthEvents, useClass: options.events ?? AuthEvents },
         { provide: CaptchaProvider, useClass: SvgCaptcha },
         {
@@ -52,6 +58,7 @@ export class AuthModule {
         { provide: AdminAuth, useClass: SessionAdminAuth },
       ],
       exports: [
+        LoginFactor,
         AdminAuth,
         SessionService,
         TokenService,

@@ -15,6 +15,7 @@ import {
   TenantPackage,
   TenantQuotas,
 } from '../src/modules/tenant/entity/tenant.entity.js';
+import { DEFAULT_MENUS } from '../src/database/seeds/menus.js';
 import { SystemMenu } from '../src/modules/system/entity/system.entity.js';
 import { SystemTenantService } from '../src/modules/system/service/system-tenant.service.js';
 import { PermissionRegistry } from '../src/core/permission/permission-registry.js';
@@ -243,6 +244,54 @@ describe('T31 平台租户管理、初始化与事务配额', () => {
           (await system.initialize(manager, '默认组织', 'admin', hash)).userId,
       ),
     );
+  });
+  it('T98 只有平台可读进程快照，响应不包含主机和连接信息', async () => {
+    const directory = DEFAULT_MENUS.find((dir) => dir.path === '/platform')!;
+    const page = directory.pages.find((p) => p.path === '/platform/monitor')!;
+    expect(page.permission).toBe('platform:monitor:info');
+    const scope = page.scope ?? directory.scope;
+    expect(scope).toBe('platform');
+    await context.run({ tenantId: '0' }, () =>
+      repos.for(SystemMenu).insert({
+        scope,
+        type: 'page',
+        path: page.path,
+        component: page.component,
+        title: page.title,
+        parentId: null,
+        permission: page.permission,
+        rank: 10,
+        hidden: page.hidden ?? false,
+        keepAlive: false,
+      }),
+    );
+    const visible = (await get('session/menu').expect(200)).body.data;
+    expect(visible.menus).toContainEqual(
+      expect.objectContaining({
+        path: '/platform/monitor',
+        component: 'platform/monitor',
+      }),
+    );
+    const tenant = (await get('session/menu', '1', tenantUser).expect(200)).body
+      .data;
+    expect(JSON.stringify(tenant.menus)).not.toContain('/platform/monitor');
+    const packages = (await http('platform/package/menus').expect(200)).body
+      .data;
+    expect(JSON.stringify(packages)).not.toContain('platform:monitor:info');
+    await get('platform/monitor/info', '1', tenantUser).expect(403);
+    const response = await get('platform/monitor/info').expect(200);
+    expect(response.headers['cache-control']).toContain('no-store');
+    expect(response.body.data).toEqual({
+      sampledAt: expect.any(String),
+      uptimeSeconds: expect.any(Number),
+      rssBytes: expect.any(Number),
+      heapUsedBytes: expect.any(Number),
+      heapTotalBytes: expect.any(Number),
+      database: true,
+      redis: true,
+      elapsedMs: expect.any(Number),
+    });
+    expect(response.body.data.rssBytes).toBeGreaterThan(0);
   });
   it('schema和OpenAPI保留新增能力及固定operationId，套餐菜单树含按钮且无平台菜单', async () => {
     const schema = (await get('platform/tenant/schema').expect(200)).body.data;

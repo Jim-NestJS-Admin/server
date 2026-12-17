@@ -5,6 +5,7 @@ import {
   IsBoolean,
   IsInt,
   IsObject,
+  IsOptional,
   IsString,
   Matches,
   Max,
@@ -23,6 +24,7 @@ export const FORM_TYPES = [
   'datePicker',
   'attachments',
   'detailTable',
+  'duration',
 ] as const;
 export const VALUE_TYPES = [
   'string',
@@ -30,6 +32,7 @@ export const VALUE_TYPES = [
   'boolean',
   'array',
   'date',
+  'duration',
 ] as const;
 export class FormOptionDto {
   @ApiProperty() label!: string;
@@ -51,7 +54,13 @@ export class DetailColumnDto {
     'text' | 'number' | 'quantity' | 'price';
   @ApiProperty() required!: boolean;
 }
+export class DurationRule {
+  @ApiProperty({ enum: ['calendar', 'weekdays', 'hours'] }) mode!:
+    'calendar' | 'weekdays' | 'hours';
+  @ApiProperty() adjustable!: boolean;
+}
 export class FormFieldDto {
+  @ApiPropertyOptional({ type: DurationRule }) duration?: DurationRule;
   @ApiPropertyOptional({ type: ReferenceConfig }) business?: ReferenceConfig;
   @ApiPropertyOptional({ type: [DetailColumnDto] }) columns?: DetailColumnDto[];
 
@@ -199,4 +208,10 @@ export class SetFormVersionArchivedBody {
   @ApiProperty() @Matches(/^[1-9]\d{0,19}$/) id!: string;
   @ApiProperty() @IsInt() @Min(1) version!: number;
   @ApiProperty() @IsBoolean() archived!: boolean;
+  @ApiPropertyOptional({
+    description: '明确归档唯一可用的最新版，不回退到旧版本',
+  })
+  @IsOptional()
+  @IsBoolean()
+  retireCurrent?: boolean;
 }

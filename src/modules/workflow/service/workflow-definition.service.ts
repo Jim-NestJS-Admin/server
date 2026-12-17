@@ -1,3 +1,4 @@
+import { PermissionService } from '../../../core/permission/permission.service.js';
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { EntityManager } from 'typeorm';
@@ -16,6 +17,7 @@ import type {
   WorkflowNode,
 } from '../dto/workflow.dto.js';
 import type { WorkflowAvailableBody } from '../dto/workflow-available.dto.js';
+import { WorkflowNodeHooks } from './node-hooks.js';
 import { BusinessSources } from './business-sources.js';
 import {
   WorkflowPlanner,
@@ -101,15 +103,14 @@ export class WorkflowDefinitionService
         rows.map(async (row) => {
           if (!row.formDefinitionId) throw crudErrors.notFound();
           const visible = this.toRow(row);
-          const selections = (
-            nodes: typeof row.designer.nodes,
-          ): { id: string; name: string }[] =>
-            nodes.flatMap((node) => [
-              ...(node.actor?.type === 'self_select'
-                ? [{ id: node.id, name: node.name }]
-                : []),
-              ...selections(node.branches?.flatMap((b) => b.nodes) ?? []),
-            ]);
+          const selections = runtimeNodes(row.designer).filter(
+            (n) => n.actor?.type === 'self_select',
+          );
+          const { userId, orgId } = this.crud.context.current();
+          const choices =
+            body.id && userId
+              ? await this.planner.choices(selections, userId, orgId, manager)
+              : undefined;
           return {
             id: row.id,
             name: visible.name,
@@ -117,7 +118,13 @@ export class WorkflowDefinitionService
             code: visible.code,
             revision: visible.revision,
             formDefinitionId: row.formDefinitionId,
-            selections: selections(row.designer.nodes),
+            selections: selections.map(({ id, name, minApprovals, actor }) => ({
+              field: actor?.field,
+              minApprovals,
+              id,
+              name,
+              candidates: choices?.get(id),
+            })),
             ...(body.id
               ? {
                   form: await this.forms.forStartView(
@@ -175,7 +182,9 @@ export class WorkflowDefinitionService
     code?: string;
   }>();
   constructor(
+    private readonly permissionService: PermissionService,
     readonly sources: BusinessSources,
+    readonly hooks: WorkflowNodeHooks,
     private readonly forms: FormDefinitionService,
     private readonly directory: SystemDirectory,
     private readonly fields: SystemFieldCatalog,
@@ -204,22 +213,158 @@ export class WorkflowDefinitionService
   }
   private async prepare(
     binding: Partial<
-      Pick<WorkflowDefinition, 'formDefinitionId' | 'businessType'>
+      Pick<WorkflowDefinition, 'formDefinitionId' | 'businessType' | 'code'>
     >,
     designer: unknown,
     manager: EntityManager,
+    recheck = false,
   ) {
     const { formDefinitionId, businessType } = binding;
     if (Boolean(formDefinitionId) === Boolean(businessType))
       throw crudErrors.badRequest('请选择且仅选择一个审批对象');
-    const parsed = businessType
+    let parsed = businessType
       ? parseWorkflow(
           designer,
           (await this.sources.require(businessType)).fields,
           'hidden',
         )
       : await this.parseForm(formDefinitionId!, designer, manager);
+    const childId = parsed.designer.subprocessId;
+    if (childId) {
+      if (businessType || !formDefinitionId)
+        workflowInvalid('data.designer.subprocessId', '子流程必须绑定表单');
+      if (
+        !(await this.permissionService.permissions()).codes.includes(
+          'workflow:definition:info',
+        )
+      )
+        throw crudErrors.notFound();
+      const source = await this.select(manager, 'info')
+        .andWhere(
+          'e.id=:childId AND e.status=:published AND e.formDefinitionId IS NOT NULL',
+          { childId, published: 'published' },
+        )
+        .setLock('pessimistic_read')
+        .getOne();
+      if (!source) throw crudErrors.notFound();
+      // 子流程会复制进主流程快照，不能用被隐藏或脱敏的内容编译节点及版本标题。
+      const visible = this.toRow(source);
+      if (
+        !Array.isArray(visible.designer?.nodes) ||
+        !visible.name ||
+        visible.name !== source.name ||
+        visible.revision !== source.revision
+      )
+        throw crudErrors.notFound();
+      const child = visible.designer;
+      if (
+        !visible.formDefinitionId ||
+        visible.formDefinitionId !== source.formDefinitionId
+      )
+        throw crudErrors.notFound();
+      const separate = visible.formDefinitionId !== formDefinitionId;
+      if (separate) {
+        const first = child.nodes[0];
+        if (
+          child.nodes.length !== 1 ||
+          first?.type !== 'approve' ||
+          first.taskFormId ||
+          first.requiredFields?.length ||
+          first.allowCollaboration ||
+          first.allowDelegation ||
+          first.empty !== 'stop' ||
+          first.actor?.field ||
+          !(
+            first.actor?.type === 'applicant' ||
+            (first.actor?.type === 'users' && first.actor.ids?.length === 1)
+          )
+        )
+          workflowInvalid(
+            'data.designer.subprocessId',
+            '跨表单子流程请选择只有一个指定成员或发起人审批且未绑定办理表单、未设置主单节点必填的版本',
+          );
+      }
+      const code = this.saving.getStore()?.code ?? binding.code;
+      if (
+        source.code === code ||
+        source.businessType ||
+        child.subprocessId ||
+        child.attendanceDateField ||
+        child.resumeRejected ||
+        child.nodes.some((n) => n.branches || n.skipRepeated || n.reviewForms)
+      )
+        workflowInvalid(
+          'data.designer.subprocessId',
+          '请选择不含嵌套、分支、跳过、复核或独立结果处理的其他直线流程',
+        );
+      // 发布时重新取固定版本并校验编译摘要，不接受客户端覆盖子流程节点。
+      const prefix = 'sub' + childId + '_';
+      const main = parsed.designer.nodes.filter(
+        (n) => !n.id.startsWith(prefix),
+      );
+      if (main.length !== parsed.designer.nodes.length && !recheck)
+        workflowInvalid(
+          'data.designer.nodes',
+          '主流程节点编号与子流程保留前缀冲突',
+        );
+      if (!requiresApproval(main))
+        workflowInvalid('data.designer.nodes', '主流程须包含审批节点');
+      // 不配置字段会继承办理人对主单的普通读取权限，独立填表明确隐藏主单全部字段。
+      const separatePermissions = separate
+        ? Object.fromEntries(
+            (
+              await this.forms.forWorkflow(formDefinitionId, manager)
+            ).fields.map((f) => [f.field, 'hidden' as const]),
+          )
+        : undefined;
+      const appended = child.nodes.map((n, index) =>
+        Object.assign(structuredClone(n), {
+          ...(separate
+            ? {
+                taskFormId: visible.formDefinitionId,
+                fieldPermissions: separatePermissions,
+              }
+            : {}),
+          id: prefix + index,
+          name: (
+            '[' +
+            visible.name.replace(/[<>$]/g, '').slice(0, 18) +
+            ' v' +
+            visible.revision +
+            '] ' +
+            n.name
+          ).slice(0, 50),
+        }),
+      );
+      // 跨表单只复用审批节点。主单同名字段不能继承第二张表的读写权限。
+      if (separate) for (const item of appended) delete item.requiredFields;
+      parsed = await this.parseForm(
+        formDefinitionId,
+        Object.assign(parsed.designer, { nodes: [...main, ...appended] }),
+        manager,
+      );
+    }
     const nodes = runtimeNodes(parsed.designer);
+    for (const node of nodes)
+      for (const key of node.hooks ?? []) this.hooks.require(key);
+    if (businessType && nodes.some((n) => n.allowDelegation))
+      workflowInvalid('data.designer.nodes', '业务单据不支持自动委托');
+    if (businessType && nodes.some((n) => n.allowCollaboration))
+      workflowInvalid('data.designer.nodes', '业务单据不支持加签和征询');
+    if (businessType && parsed.designer.resumeRejected)
+      workflowInvalid('data.designer.resumeRejected', '业务单据须从原页面重提');
+    if (
+      parsed.designer.attendanceDateField &&
+      (businessType ||
+        !requiresApproval(parsed.designer.nodes) ||
+        nodes.some(
+          (n) => n.type === 'approve' && (n.empty === 'pass' || n.skipRepeated),
+        ))
+    )
+      workflowInvalid(
+        'data.designer.attendanceDateField',
+        '请假考勤仅适用于每条路径均需人工审批的主表单流程',
+      );
     const versions = new Set(
       nodes.flatMap((node) => (node.taskFormId ? [node.taskFormId] : [])),
     );
@@ -288,7 +433,7 @@ export class WorkflowDefinitionService
       form.fieldResource,
       manager,
     );
-    return parseWorkflow(
+    const result = parseWorkflow(
       designer,
       form.fields,
       cap,
@@ -296,6 +441,21 @@ export class WorkflowDefinitionService
         Object.entries(limits).map(([field, policy]) => [field, policy.cap]),
       ),
     );
+    for (const item of runtimeNodes(result.designer))
+      if (item.actor?.field && form.linkageTargets.includes(item.actor.field))
+        workflowInvalid('data.designer.nodes', '选人字段不能是联动目标');
+    for (const prop of [
+      'attendanceDateField',
+      'attendanceEndDateField',
+    ] as const) {
+      const date = result.designer[prop];
+      if (date && form.linkageTargets.includes(date))
+        workflowInvalid(
+          'data.designer.' + prop,
+          '考勤日期不能是联动规则的目标',
+        );
+    }
+    return result;
   }
   protected override async beforeAdd(
     data: Partial<WorkflowDefinition>,
@@ -384,7 +544,7 @@ export class WorkflowDefinitionService
         .getOne();
       if (newer)
         throw crudErrors.badRequest('已有更新的发布版本，不能发布旧草稿');
-      const parsed = await this.prepare(row, row.designer, tx.manager);
+      const parsed = await this.prepare(row, row.designer, tx.manager, true);
       const compiled = compileWorkflow(
         parsed.designer,
         `wf_${row.code}_v${row.revision}`,

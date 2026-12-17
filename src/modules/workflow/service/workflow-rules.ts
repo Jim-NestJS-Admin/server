@@ -110,6 +110,10 @@ export function parseWorkflow(
     workflowInvalid('data.designer', '流程配置不能超过64KiB');
   const root = object(structuredClone(input), 'data.designer', [
     'schemaVersion',
+    'attendanceDateField',
+    'attendanceEndDateField',
+    'resumeRejected',
+    'subprocessId',
     'nodes',
   ]);
   if (root.schemaVersion !== 1)
@@ -124,8 +128,15 @@ export function parseWorkflow(
   let requiresManualInput = false;
   let nodeCount = 0,
     approvals = 0;
+  const routingFields = new Set<string>();
   function actor(value: unknown, path: string): WorkflowActor {
-    const a = object(value, path, ['type', 'ids', 'level']);
+    const a = object(value, path, [
+      'type',
+      'ids',
+      'level',
+      'candidateType',
+      'field',
+    ]);
     if (
       ![
         'users',
@@ -137,7 +148,43 @@ export function parseWorkflow(
       ].includes(String(a.type))
     )
       workflowInvalid(`${path}.type`, '请选择有效的审批人或抄送人来源');
-    if (a.type === 'users' || a.type === 'roles') {
+    if (a.field !== undefined) {
+      const field =
+        typeof a.field === 'string' ? fieldMap.get(a.field) : undefined;
+      if (
+        !field ||
+        !a.candidateType ||
+        field.component !== 'input' ||
+        field.type !== 'string' ||
+        !field.required ||
+        !field.visible ||
+        field.multilingual ||
+        field.multiple ||
+        field.generated ||
+        field.business ||
+        field.reference ||
+        routingFields.has(field.field) ||
+        STATE_RANK[delegable] < STATE_RANK.readonly ||
+        STATE_RANK[fieldLimits?.[field.field] ?? 'editable'] <
+          STATE_RANK.readonly
+      )
+        workflowInvalid(
+          path + '.field',
+          '请选择未被占用的主单必填单行文本字段，并限制候选范围',
+        );
+      routingFields.add(field.field);
+    }
+    if (a.candidateType !== undefined) {
+      if (
+        a.type !== 'self_select' ||
+        (a.candidateType !== 'users' &&
+          a.candidateType !== 'roles' &&
+          !(a.candidateType === 'orgs' && a.field)) ||
+        a.level !== undefined
+      )
+        workflowInvalid(path, '仅发起人自选可限制候选成员或角色');
+      for (const id of ids(a.ids, path + '.ids')) refs[a.candidateType].add(id);
+    } else if (a.type === 'users' || a.type === 'roles') {
       if (a.level !== undefined)
         workflowInvalid(path, '指定成员或角色不能配置上级层数');
       for (const id of ids(a.ids, `${path}.ids`)) refs[a.type].add(id);
@@ -207,12 +254,15 @@ export function parseWorkflow(
           '请选择当前表单版本中可查询、可见的标量字段',
         );
       type =
-        f.type === 'number'
+        f.type === 'number' || f.type === 'duration'
           ? 'number'
           : f.type === 'boolean'
             ? 'boolean'
             : 'string';
-      ordered = f.type === 'number' || f.component === 'datePicker';
+      ordered =
+        f.type === 'number' ||
+        f.type === 'duration' ||
+        f.component === 'datePicker';
       for (const value of values) {
         if (f.component === 'datePicker') {
           const date =
@@ -272,12 +322,18 @@ export function parseWorkflow(
         'name',
         'type',
         'actor',
+        'minApprovals',
         'mode',
         'empty',
+        'allowDelegation',
+        'allowCollaboration',
+        'allowTransfer',
+        'requireRejectComment',
         'skipRepeated',
         'rejectTo',
         'timeout',
         'fieldPermissions',
+        'hooks',
         'requiredFields',
         'taskFormId',
         'reviewForms',
@@ -293,6 +349,25 @@ export function parseWorkflow(
         (n.taskFormId !== undefined || n.reviewForms !== undefined)
       )
         workflowInvalid(p, '仅审批节点可设置办理表单或查看办理记录');
+      if (n.hooks !== undefined) {
+        if (
+          n.type !== 'approve' ||
+          n.empty !== 'stop' ||
+          n.skipRepeated ||
+          !Array.isArray(n.hooks) ||
+          n.hooks.length < 1 ||
+          n.hooks.length > 8 ||
+          new Set(n.hooks).size !== n.hooks.length ||
+          n.hooks.some(
+            (k) => typeof k !== 'string' || !/^[a-z][a-z0-9.-]{1,63}$/.test(k),
+          )
+        )
+          workflowInvalid(
+            p + '.hooks',
+            '钩子仅支持不可自动跳过的人工审批节点，最多选择八个且不能重复',
+          );
+        requiresManualInput = true;
+      }
       if (n.reviewForms !== undefined && typeof n.reviewForms !== 'boolean')
         workflowInvalid(p + '.reviewForms', '办理记录可见性须为布尔值');
       if (n.taskFormId !== undefined) {
@@ -313,20 +388,134 @@ export function parseWorkflow(
             `${p}.actor`,
             `请配置节点「${String(n.name)}」的办理人员`,
           );
-        actor(n.actor, `${p}.actor`);
+        const source = actor(n.actor, p + '.actor');
+        if (
+          source.field &&
+          (n.type !== 'approve' ||
+            n.empty !== 'stop' ||
+            n.skipRepeated ||
+            n.minApprovals !== undefined ||
+            n.allowTransfer !== false ||
+            n.allowCollaboration ||
+            n.allowDelegation ||
+            (n.timeout as { action?: string } | undefined)?.action ===
+              'supervisor')
+        )
+          workflowInvalid(
+            p + '.actor.field',
+            '主单选人须单人审批，空人停止，不允许自动跳过、转交或协作',
+          );
         if (n.type === 'approve') {
           approvals++;
+          if (n.minApprovals !== undefined) {
+            const who = n.actor as WorkflowActor;
+            if (
+              n.mode !== 'all' ||
+              n.skipRepeated ||
+              n.empty !== 'stop' ||
+              !Number.isInteger(n.minApprovals) ||
+              Number(n.minApprovals) < 2 ||
+              Number(n.minApprovals) > 50 ||
+              ['applicant', 'department_leader', 'supervisor'].includes(
+                who.type,
+              ) ||
+              ((who.type === 'users' || who.candidateType === 'users') &&
+                who.ids!.length < Number(n.minApprovals))
+            )
+              workflowInvalid(
+                p + '.minApprovals',
+                '人数会签须有 2–50 名可用审批人，空人停止且不能跳过重复审批',
+              );
+          }
           if (!['sequential', 'all', 'any'].includes(String(n.mode)))
             workflowInvalid(`${p}.mode`, '请选择依次审批、会签或或签');
           if (!['pass', 'administrator', 'stop'].includes(String(n.empty)))
             workflowInvalid(`${p}.empty`, '请选择审批人为空时的处理方式');
           if (typeof n.skipRepeated !== 'boolean' || n.rejectTo !== 'applicant')
             workflowInvalid(p, '须明确相邻重复审批策略，驳回仅支持回到申请人');
+          if (n.allowDelegation !== undefined) {
+            const who = n.actor as WorkflowActor;
+            if (
+              typeof n.allowDelegation !== 'boolean' ||
+              (n.allowDelegation &&
+                (depth > 0 ||
+                  who.type !== 'users' ||
+                  who.ids?.length !== 1 ||
+                  n.skipRepeated ||
+                  n.allowTransfer === false ||
+                  n.allowCollaboration ||
+                  n.empty !== 'stop' ||
+                  n.taskFormId ||
+                  n.reviewForms ||
+                  n.requiredFields !== undefined ||
+                  Object.values((n.fieldPermissions ?? {}) as object).includes(
+                    'editable',
+                  )))
+            )
+              workflowInvalid(
+                p + '.allowDelegation',
+                '自动委托仅适用于顶层允许转交且无人时停止的单人指定节点，不能跳过、协作、编辑或绑定办理表单',
+              );
+          }
+          if (n.allowCollaboration !== undefined) {
+            const who = n.actor as WorkflowActor;
+            if (
+              typeof n.allowCollaboration !== 'boolean' ||
+              (n.allowCollaboration &&
+                (who.type !== 'users' ||
+                  who.ids?.length !== 1 ||
+                  n.allowTransfer === false ||
+                  n.skipRepeated ||
+                  n.taskFormId ||
+                  n.reviewForms ||
+                  n.requiredFields !== undefined ||
+                  Object.values((n.fieldPermissions ?? {}) as object).includes(
+                    'editable',
+                  ) ||
+                  (n.timeout as { action?: string } | undefined)?.action ===
+                    'supervisor'))
+            )
+              workflowInvalid(
+                p + '.allowCollaboration',
+                '加签和征询限一位指定成员，须允许转交，不能配置可编辑字段、办理表单、复核表单、跳过或超时转上级',
+              );
+          }
+          for (const flag of ['allowTransfer', 'requireRejectComment'])
+            if (n[flag] !== undefined && typeof n[flag] !== 'boolean')
+              workflowInvalid(p + '.' + flag, '审批操作开关须为布尔值');
           if (n.timeout !== undefined) {
             const timeout = object(n.timeout, `${p}.timeout`, [
+              'advanceMinutes',
+              'repeatMinutes',
+              'repeatCount',
               'minutes',
               'action',
             ]);
+            const { advanceMinutes, repeatMinutes, repeatCount } = timeout;
+            if (
+              advanceMinutes !== undefined &&
+              (!Number.isInteger(advanceMinutes) ||
+                Number(advanceMinutes) < 1 ||
+                Number(advanceMinutes) >= Number(timeout.minutes))
+            )
+              workflowInvalid(
+                p + '.timeout.advanceMinutes',
+                '提前提醒应早于截止时间，且不少于一分钟',
+              );
+            if (
+              (repeatCount !== undefined || repeatMinutes !== undefined) &&
+              (timeout.action !== 'remind' ||
+                !Number.isInteger(repeatCount) ||
+                Number(repeatCount) < 1 ||
+                Number(repeatCount) > 5 ||
+                !Number.isInteger(repeatMinutes) ||
+                Number(repeatMinutes) < 1 ||
+                Number(repeatMinutes) > 525600)
+            )
+              workflowInvalid(
+                p + '.timeout.repeatCount',
+                '仅提醒模式允许重复1至5次，并须填写有效间隔',
+              );
             if (
               !Number.isInteger(timeout.minutes) ||
               Number(timeout.minutes) < 1 ||
@@ -339,9 +528,18 @@ export function parseWorkflow(
               );
           }
         } else if (
-          ['mode', 'empty', 'skipRepeated', 'rejectTo', 'timeout'].some(
-            (k) => n[k] !== undefined,
-          )
+          [
+            'minApprovals',
+            'mode',
+            'empty',
+            'skipRepeated',
+            'allowDelegation',
+            'allowCollaboration',
+            'allowTransfer',
+            'requireRejectComment',
+            'rejectTo',
+            'timeout',
+          ].some((k) => n[k] !== undefined)
         )
           workflowInvalid(p, '抄送节点不能配置审批行为');
         if (n.fieldPermissions !== undefined) {
@@ -415,8 +613,13 @@ export function parseWorkflow(
         if (
           [
             'actor',
+            'minApprovals',
             'mode',
             'empty',
+            'allowDelegation',
+            'allowCollaboration',
+            'allowTransfer',
+            'requireRejectComment',
             'skipRepeated',
             'rejectTo',
             'timeout',
@@ -502,6 +705,75 @@ export function parseWorkflow(
     schemaVersion: 1,
     nodes: nodes(root.nodes, 'data.designer.nodes', 0),
   };
+  if (root.subprocessId !== undefined) {
+    if (
+      typeof root.subprocessId !== 'string' ||
+      !DB_ID.test(root.subprocessId) ||
+      root.resumeRejected
+    )
+      workflowInvalid(
+        'data.designer.subprocessId',
+        '请选择有效的子流程版本，子流程退回后须从头审批',
+      );
+    designer.subprocessId = root.subprocessId;
+  }
+  if (root.resumeRejected !== undefined) {
+    if (
+      typeof root.resumeRejected !== 'boolean' ||
+      (root.resumeRejected &&
+        designer.nodes.some(
+          (n) =>
+            n.type !== 'approve' ||
+            n.actor?.type !== 'users' ||
+            n.actor.ids?.length !== 1 ||
+            n.taskFormId ||
+            n.skipRepeated ||
+            n.empty !== 'stop',
+        ))
+    )
+      workflowInvalid(
+        'data.designer.resumeRejected',
+        '返回驳回节点仅适用于每步一位指定成员、无办理表单、不跳过审批且无人时停止的直线流程',
+      );
+    designer.resumeRejected = root.resumeRejected;
+  }
+  if (
+    root.attendanceEndDateField !== undefined &&
+    (root.attendanceDateField === undefined ||
+      root.attendanceDateField === root.attendanceEndDateField)
+  )
+    workflowInvalid(
+      'data.designer.attendanceEndDateField',
+      '请先选择请假开始日期，再选择不同的结束日期字段',
+    );
+  for (const prop of [
+    'attendanceDateField',
+    'attendanceEndDateField',
+  ] as const) {
+    const key = root[prop];
+    if (key === undefined) continue;
+    const field = typeof key === 'string' ? fieldMap.get(key) : undefined;
+    if (
+      !field ||
+      (field.type !== 'date' &&
+        !(
+          prop === 'attendanceDateField' &&
+          field.duration &&
+          root.attendanceEndDateField === undefined
+        )) ||
+      STATE_RANK[delegable] < STATE_RANK.readonly ||
+      STATE_RANK[fieldLimits?.[field.field] ?? 'editable'] <
+        STATE_RANK.readonly ||
+      !field.visible ||
+      !field.required ||
+      field.generated
+    )
+      workflowInvalid(
+        'data.designer.' + prop,
+        '请为请假考勤选择主表单的必填日期字段',
+      );
+    designer[prop] = field.field;
+  }
   // 独立办理表各写一份，共享主表的同一字段不能由并发任务覆盖。
   function writes(items: WorkflowNode[]): Set<string> {
     const result = new Set<string>();
@@ -541,7 +813,15 @@ export function parseWorkflow(
     }
     return result;
   }
-  if (requiresManualInput) writes(designer.nodes);
+  if (requiresManualInput || routingFields.size) {
+    const writable = writes(designer.nodes);
+    for (const key of routingFields)
+      if (writable.has(key))
+        workflowInvalid(
+          'data.designer.nodes',
+          '选人字段不能在审批节点修改：' + key,
+        );
+  }
   if (!approvals)
     workflowInvalid('data.designer.nodes', '流程至少包含一个审批节点');
   return {
@@ -611,7 +891,7 @@ export function compileWorkflow(
         const count = `\${environment.services.workflowApproverCount("${n.id}")}`;
         const completion = `\${environment.services.workflowAnyApproved("${n.id}", content)}`;
         elements.push(
-          `<userTask id="${id}" name="${xml(n.name)}"><multiInstanceLoopCharacteristics isSequential="${n.mode === 'sequential'}"><loopCardinality xsi:type="tFormalExpression">${xml(count)}</loopCardinality>${n.mode === 'any' ? `<completionCondition xsi:type="tFormalExpression">${xml(completion)}</completionCondition>` : ''}</multiInstanceLoopCharacteristics></userTask>`,
+          `<userTask id="${id}" name="${xml(n.name)}"><multiInstanceLoopCharacteristics isSequential="${n.mode === 'sequential'}"><loopCardinality xsi:type="tFormalExpression">${xml(count)}</loopCardinality>${n.mode === 'any' || n.minApprovals ? `<completionCondition xsi:type="tFormalExpression">${xml(completion)}</completionCondition>` : ''}</multiInstanceLoopCharacteristics></userTask>`,
         );
         last = id;
       } else if (n.type === 'copy') {

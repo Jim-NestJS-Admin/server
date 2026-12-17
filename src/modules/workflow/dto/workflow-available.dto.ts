@@ -32,7 +32,15 @@ export class WorkflowAvailableBody {
   @IsObject()
   selections?: Record<string, string[]>;
 }
+export class WorkflowCandidate {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+}
 export class WorkflowSelection {
+  @ApiPropertyOptional() field?: string;
+  @ApiPropertyOptional({ minimum: 2, maximum: 50 }) minApprovals?: number;
+  @ApiPropertyOptional({ type: [WorkflowCandidate] })
+  candidates?: WorkflowCandidate[];
   @ApiProperty() id!: string;
   @ApiProperty() name!: string;
 }

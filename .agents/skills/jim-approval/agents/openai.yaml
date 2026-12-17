@@ -1,0 +1,4 @@
+interface:
+  display_name: "Jim 单据审批接入"
+  short_description: "为 Jim 业务模块接入可追溯的审批、字段权限、结果回写和回归验证"
+  default_prompt: "使用 $jim-approval 审查单据审批、权限与回写方案，给出接入步骤。"

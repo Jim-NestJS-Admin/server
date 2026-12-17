@@ -1,3 +1,9 @@
+import { examples } from '../examples.js';
+import { CreatePurchasingSupplier1814906215544 } from '../database/migrations/1814906215544-CreatePurchasingSupplier.js';
+import { AttendancePeriod1814906215543 } from '../database/migrations/1814906215543-AttendancePeriod.js';
+import { WorkflowDelegation1814906215542 } from '../database/migrations/1814906215542-WorkflowDelegation.js';
+import { WorkflowDeadline1814906215540 } from '../database/migrations/1814906215540-WorkflowDeadline.js';
+import { AttendanceLeave1814906215541 } from '../database/migrations/1814906215541-AttendanceLeave.js';
 import { OrderApproval1814906215539 } from '../database/migrations/1814906215539-OrderApproval.js';
 import { FormReference1814906215538 } from '../database/migrations/1814906215538-FormReference.js';
 import { FormAttachment1814906215537 } from '../database/migrations/1814906215537-FormAttachment.js';
@@ -150,7 +156,12 @@ async function bootstrapLocal(): Promise<void> {
           OAuthScopes1794733200000,
           OAuthTokens1794736800000,
           McpFoundation1794740400000,
-          CreateOrderTest1814906215522,
+          ...(examples.includes('order')
+            ? [CreateOrderTest1814906215522, OrderApproval1814906215539]
+            : []),
+          ...(examples.includes('supplier')
+            ? [CreatePurchasingSupplier1814906215544]
+            : []),
           FormVersionArchive1814906215523,
           WorkflowApplication1814906215524,
           SystemSelfProfile1814906215525,
@@ -166,7 +177,11 @@ async function bootstrapLocal(): Promise<void> {
           FormTaskEntry1814906215536,
           FormAttachment1814906215537,
           FormReference1814906215538,
-          OrderApproval1814906215539,
+
+          WorkflowDeadline1814906215540,
+          AttendanceLeave1814906215541,
+          WorkflowDelegation1814906215542,
+          AttendancePeriod1814906215543,
           FileStorage1814906215530,
         ],
     namingStrategy: new SnakeNamingStrategy(),

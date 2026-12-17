@@ -1,3 +1,7 @@
+import {
+  DelegationBody,
+  DelegationView,
+} from '../../dto/workflow-delegation.dto.js';
 import { Body, HttpCode, Post, StreamableFile, Header } from '@nestjs/common';
 import {
   ApiBody,
@@ -23,6 +27,7 @@ import {
   ApproveWorkflowBody,
   TransferWorkflowBody,
   WorkflowInstanceActionBody,
+  RewindWorkflowBody,
   ResubmitWorkflowBody,
   WorkflowDocumentBody,
   WorkflowDocumentResult,
@@ -280,6 +285,32 @@ export class WorkflowTaskController extends BaseController<WorkflowTask> {
   approve(@Body() body: ApproveWorkflowBody) {
     return this.runtime.approve(body);
   }
+  @Post('recall')
+  @HttpCode(200)
+  @Perms('workflow:task:recall', { risk: 'high' })
+  @ApiOperation({
+    operationId: 'workflowTaskRecall',
+    summary: '本人收回尚未被下游办理的同意操作',
+  })
+  @ApiBody({ type: RewindWorkflowBody })
+  @ApiResult(WorkflowInstance)
+  @ApiErrors(400, 403, 404, 409)
+  recall(@Body() body: RewindWorkflowBody) {
+    return this.runtime.rewind('recall', body);
+  }
+  @Post('rework')
+  @HttpCode(200)
+  @Perms('workflow:task:rework', { risk: 'high' })
+  @ApiOperation({
+    operationId: 'workflowTaskRework',
+    summary: '跨并行退回，取消旧轮待办并重新派单',
+  })
+  @ApiBody({ type: RewindWorkflowBody })
+  @ApiResult(WorkflowInstance)
+  @ApiErrors(400, 403, 404, 409)
+  rework(@Body() body: RewindWorkflowBody) {
+    return this.runtime.rewind('rework', body);
+  }
   @Post('reject')
   @HttpCode(200)
   @Perms('workflow:task:reject', { risk: 'high' })
@@ -294,6 +325,31 @@ export class WorkflowTaskController extends BaseController<WorkflowTask> {
     return this.runtime.reject(body);
   }
 
+  @Post('delegation')
+  @HttpCode(200)
+  @Perms('workflow:task:page')
+  @ApiOperation({
+    operationId: 'workflowTaskDelegation',
+    summary: '我的当前组织休假委托',
+  })
+  @ApiResult(DelegationView)
+  @ApiErrors(403)
+  delegation() {
+    return this.runtime.delegation();
+  }
+  @Post('save-delegation')
+  @HttpCode(200)
+  @Perms('workflow:task:transfer', { risk: 'high' })
+  @ApiOperation({
+    operationId: 'workflowTaskSaveDelegation',
+    summary: '设置或停止本人当前组织休假委托',
+  })
+  @ApiBody({ type: DelegationBody })
+  @ApiResult(DelegationView)
+  @ApiErrors(400, 403, 409)
+  saveDelegation(@Body() body: DelegationBody) {
+    return this.runtime.saveDelegation(body);
+  }
   @Post('transfer')
   @HttpCode(200)
   @Perms('workflow:task:transfer', { risk: 'high' })

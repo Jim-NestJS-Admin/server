@@ -138,7 +138,20 @@ export class FormDefinitionService
         archived: body.archived,
       };
       if (row.archived === body.archived) return result;
-      if (body.archived) await this.assertArchivable(row, manager);
+      if (body.archived)
+        await this.assertArchivable(row, manager, body.retireCurrent === true);
+      else {
+        // 完整归档的表单先恢复最新版，避免旧版意外成为当前版本。
+        const latest = await this.repos
+          .for(FormDefinition)
+          .query('f', manager)
+          .andWhere('f.code = :code', { code: row.code })
+          .orderBy('f.revision', 'DESC')
+          .setLock('pessimistic_read')
+          .getOne();
+        if (latest?.archived && row.id !== latest.id)
+          throw crudErrors.badRequest('请先恢复此表单的最新版本');
+      }
       const count = await this.repos
         .for(FormDefinition)
         .update([row.id], { archived: body.archived }, manager);
@@ -147,7 +160,11 @@ export class FormDefinitionService
     });
   }
 
-  private async assertArchivable(row: FormDefinition, manager: EntityManager) {
+  private async assertArchivable(
+    row: FormDefinition,
+    manager: EntityManager,
+    retireCurrent: boolean,
+  ) {
     const newer = await this.select(manager, 'update')
       .andWhere(
         'e.code = :code AND e.revision > :revision AND e.archived = false',
@@ -155,7 +172,21 @@ export class FormDefinitionService
       )
       .setLock('pessimistic_read')
       .getOne();
-    if (!newer) throw crudErrors.badRequest('只能归档有更新版本的表单');
+    if (retireCurrent) {
+      const other = await this.repos
+        .for(FormDefinition)
+        .query('f', manager)
+        .andWhere(
+          'f.code=:code AND f.id<>:id AND (f.archived=false OR f.revision>:revision)',
+          { code: row.code, id: row.id, revision: row.revision },
+        )
+        .setLock('pessimistic_read')
+        .getOne();
+      if (other)
+        throw crudErrors.badRequest(
+          '请先从版本历史归档其他未使用版本，并刷新当前表单',
+        );
+    } else if (!newer) throw crudErrors.badRequest('只能归档有更新版本的表单');
     const submission = await this.repos
       .for(FormSubmission)
       .query('s', manager)
@@ -255,7 +286,7 @@ export class FormDefinitionService
           .setLock('pessimistic_write')
           .getOne()
       : null;
-    if ((latest?.revision ?? 0) !== expected)
+    if (latest?.archived || (latest?.revision ?? 0) !== expected)
       throw crudErrors.versionConflict();
     if (latest) {
       // 同名字段共享用途；修订不能重新解释既有编号的约束。删除字段不影响历史提交及历史用途。
@@ -309,6 +340,7 @@ export class FormDefinitionService
       code: row.code,
       revision: row.revision,
       fields: structuredClone(row.fields),
+      linkageTargets: row.designer.linkages?.map((l) => l.target) ?? [],
     };
   }
 
