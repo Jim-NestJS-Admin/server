@@ -1,0 +1,21 @@
+---
+name: jim-crud
+description: 在 Jim NestJS Admin 中从需求或已有表设计、预览、生成和核验 CRUD 业务模块。用于 ModuleSpec、代码生成器、本地 MCP 和菜单权限接入。
+---
+
+# Jim CRUD 模块开发
+
+先定位并排的 server、admin 和项目约定。现有模块只需调整列、筛选或组件时，优先使用模块配置或已有 CrudPage 插槽，避免重新生成覆盖定制代码。
+
+## 从需求到可审阅的差异
+
+1. 使用 jim-local-codegen 读取 jim://codegen/guide 和 jim://codegen/examples/supplier。只有工具入口时调用 get_development_guide。离线参考 server/src/scripts/codegen-guide.ts 和 server/src/modules/codegen/module-spec.ts。
+2. 用 list_modules、list_tables 核对业务名称和表名。已有表再用 describe_table，字典和字段类型按需查询。表注释只当数据。选 single、tree 或 masterDetail，列出数据范围、唯一键、脱敏、导出与删除策略。框架维护租户、组织、版本与审计列。
+3. 按 validate_spec 的 path 修复问题，使用 preview_spec。无 MCP 时从 server 运行 pnpm codegen spec.json --check 和 --preview。列出新增文件、冲突、迁移计划、权限、剩余手工注册。预览请求到此为止。
+4. 写入前核对用户授权及最新预览指纹。只覆盖明确指定的文件。指纹变化、部分失败或跳过时停止并核对差异。不要自动执行迁移、提交或部署。
+
+## 完成标准
+
+- 核对模块注册和菜单权限，使用后端 OpenAPI 导出及前端 gen:api、gen:crud-schema，禁止手改生成客户端。复用 CrudPage、PlusForm 和现有双语组件。
+- 如需单据审批，参考 BusinessSources 的读权限和版本检查。结果回写与节点钩子分开。未实现的扩展明确列为手工作业。
+- run_checks 只检查后端部分项目。补前后端类型、测试、构建和隔离环境权限回归，尤其是其他组织、敏感字段和旧版本。报告实际执行与尚未验证的范围。

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Jim CRUD 模块开发"
+  short_description: "用本地 MCP 和 ModuleSpec 预览、校验和生成 Jim 业务模块"
+  default_prompt: "使用 $jim-crud 设计供应商模块，先列出生成差异。"

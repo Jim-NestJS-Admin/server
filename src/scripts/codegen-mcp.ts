@@ -1,3 +1,4 @@
+import { registerGuide } from './codegen-guide.js';
 import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
@@ -41,12 +42,18 @@ export async function callCodegenTool(
         result.skipped.length));
   return {
     content: [{ type: 'text' as const, text: JSON.stringify(result) }],
-    ...(failed ? { isError: true } : {}),
+    ...(failed ||
+    (name === 'run_checks' &&
+      Array.isArray(result) &&
+      result.some((check) => 'ok' in check && !check.ok))
+      ? { isError: true }
+      : {}),
   };
 }
 
 export function createCodegenMcp(tools: LocalCodegenTools) {
   const server = new McpServer({ name: 'jim-local-codegen', version: '1.0.0' });
+  registerGuide(server);
   for (const name of LOCAL_TOOLS) {
     const inputSchema =
       name === 'describe_table'
