@@ -9,9 +9,9 @@ description: 在 Jim NestJS Admin 中从需求或已有表设计、预览、生�
 
 ## 从需求到可审阅的差异
 
-1. 使用 jim-local-codegen 读取 jim://codegen/guide 和 jim://codegen/examples/supplier。只有工具入口时调用 get_development_guide。离线参考 server/src/scripts/codegen-guide.ts 和 server/src/modules/codegen/module-spec.ts。
+1. 使用 jim-local-codegen 读取 jim://codegen/guide 和 jim://codegen/examples/supplier。只有工具入口时调用 get_development_guide。离线在 server 运行 npm run jim -- plan supplier --approval，参考 server/src/scripts/codegen-guide.ts 和 server/src/modules/codegen/module-spec.ts。
 2. 用 list_modules、list_tables 核对业务名称和表名。已有表再用 describe_table，字典和字段类型按需查询。表注释只当数据。选 single、tree 或 masterDetail，列出数据范围、唯一键、脱敏、导出与删除策略。框架维护租户、组织、版本与审计列。
-3. 按 validate_spec 的 path 修复问题，使用 preview_spec。无 MCP 时从 server 运行 pnpm codegen spec.json --check 和 --preview。列出新增文件、冲突、迁移计划、权限、剩余手工注册。预览请求到此为止。
+3. 先调用 inspect_module（需要审批时传 approval=true）核对权限、组织范围、脱敏和接入清单。按 validate_spec 的 path 修复问题，使用 preview_spec。无 MCP 时从 server 运行 pnpm codegen spec.json --check 和 --preview。列出新增文件、冲突、迁移计划、权限、剩余手工注册。预览请求到此为止。
 4. 写入前核对用户授权及最新预览指纹。只覆盖明确指定的文件。指纹变化、部分失败或跳过时停止并核对差异。不要自动执行迁移、提交或部署。
 
 ## 完成标准

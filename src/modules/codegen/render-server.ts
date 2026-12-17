@@ -139,6 +139,11 @@ function entity(
       const { ts, col, validators } = column(f, isParent);
       const crud: string[] = [`label: ${lit(f.label)}`];
       if (f.list === false || isParent) crud.push('list: false');
+      else if (
+        f.fieldPerm?.default === 'masked' ||
+        f.fieldPerm?.default === 'hidden'
+      )
+        crud.push('list: {sortable:false}');
       else if (f.type !== 'json') crud.push('list: { sortable: true }');
       if (f.form === false) crud.push('form: false');
       else if (isParent) crud.push("form: { component: 'tree-select' }");

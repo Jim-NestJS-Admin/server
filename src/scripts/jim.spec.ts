@@ -1,0 +1,86 @@
+import { runJim, selectModules } from './jim.js';
+import { execFileSync } from 'node:child_process';
+import { onTestFinished } from 'vitest';
+import {
+  rmSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+it('离线计划与示例权限一致，审批须单独登记', () => {
+  const result = runJim(['plan', 'supplier', '--approval']);
+  expect(result).toMatchObject({
+    valid: true,
+    privateFields: ['contactPhone'],
+    permissions: expect.arrayContaining(['purchasing:supplier:recycle']),
+    review: { adapter: 'DocumentReviewService' },
+  });
+  expect(selectModules('member,supplier,member')).toEqual([
+    'cms',
+    'member',
+    'supplier',
+  ]);
+  expect(selectModules(undefined)).toEqual([]);
+  expect(() => selectModules('unknown')).toThrow();
+  expect(() => runJim(['plan', 'supplier', '--apply'])).toThrow();
+});
+it('初始化只导出两个仓库的已跟踪源码，预览、目录保护和模块选择生效', () => {
+  const root = mkdtempSync(join(tmpdir(), 'jim-init-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  for (const repo of ['server', 'admin']) {
+    const cwd = join(root, repo);
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd, windowsHide: true, stdio: 'pipe' });
+    mkdirSync(join(cwd, 'src'), { recursive: true });
+    git('init', '-q');
+    writeFileSync(join(cwd, 'package.json'), '{}');
+    writeFileSync(
+      join(cwd, 'src/examples.ts'),
+      'export const selected: readonly string[] = [];',
+    );
+    writeFileSync(join(cwd, '.env.local'), 'ignore');
+    writeFileSync(join(cwd, '.npmrc'), 'ignore');
+    git('add', '.');
+    git(
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.invalid',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-qm',
+      '测试',
+    );
+    writeFileSync(join(cwd, 'notes.md'), 'ignore');
+  }
+  const server = join(root, 'server'),
+    target = join(root, 'demo');
+  const args = ['init', target, '--modules', 'member,supplier'];
+  expect(runJim(args, server)).toMatchObject({ created: false });
+  expect(existsSync(target)).toBe(false);
+  expect(() =>
+    runJim(['init', join(server, 'nested'), '--apply'], server),
+  ).toThrow();
+  expect(runJim([...args, '--apply'], server)).toMatchObject({ created: true });
+  expect(() => runJim([...args, '--apply'], server)).toThrow();
+  expect(
+    readFileSync(join(target, 'server/src/examples.ts'), 'utf8'),
+  ).toContain("['cms', 'member', 'supplier']");
+  for (const repo of ['server', 'admin']) {
+    for (const file of ['notes.md', '.env.local', '.git'])
+      expect(existsSync(join(target, repo, file))).toBe(false);
+  }
+  expect(readFileSync(join(target, 'admin/.npmrc'), 'utf8')).not.toContain(
+    'ignore',
+  );
+  writeFileSync(join(server, 'package.json'), '[]');
+  expect(() =>
+    runJim(['init', join(root, 'second'), '--apply'], server),
+  ).toThrow();
+}, 30000);

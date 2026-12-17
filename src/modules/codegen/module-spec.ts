@@ -636,7 +636,12 @@ export function specToConfig(s: ModuleSpec): CodegenConfig {
       fieldPerm: f.fieldPerm,
       list: f.type !== 'json' && f.type !== 'text',
       form: true,
-      query: ['string', 'text'].includes(f.type) ? 'like' : 'eq',
+      query:
+        f.fieldPerm?.default === 'masked' || f.fieldPerm?.default === 'hidden'
+          ? null
+          : ['string', 'text'].includes(f.type)
+            ? 'like'
+            : 'eq',
       component: FIELD_CATALOG.find((t) => t.type === f.type)!.component,
     }));
   const result: CodegenConfig = {

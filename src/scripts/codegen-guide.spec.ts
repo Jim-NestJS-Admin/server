@@ -53,6 +53,18 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
         arguments: {},
       }),
     ).toContain('purchasing_supplier');
+    const inspect = JSON.parse(
+      await request('tools/call', {
+        name: 'inspect_module',
+        arguments: { spec: supplier, approval: true },
+      }),
+    );
+    expect(JSON.parse(inspect.content[0].text)).toMatchObject({
+      component: 'purchasing/supplier',
+      dataScope: true,
+      privateFields: ['contactPhone'],
+      review: { submitPermission: 'purchasing:supplier:submit' },
+    });
     expect(call).not.toHaveBeenCalled();
     call.mockResolvedValue([
       { command: 'pnpm lint', ok: false, output: 'failed' },

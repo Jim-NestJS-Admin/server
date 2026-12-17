@@ -1,0 +1,79 @@
+import {
+  specToConfig,
+  validateSpec,
+  type ModuleSpec,
+} from '../modules/codegen/module-spec.js';
+import { renderServer } from '../modules/codegen/render-server.js';
+import {
+  adminComponentKey,
+  manualSteps,
+} from '../modules/codegen/render-admin.js';
+
+/** 离线规划只用现有模板与规格校验，不访问源码树、数据库或生成器写入口。 */
+export function modulePlan(input: unknown, approval = false) {
+  const errors = validateSpec(input);
+  if (errors.length) return { valid: false as const, errors };
+  const spec = input as ModuleSpec;
+  const c = specToConfig(spec);
+  const files = renderServer(c, 0);
+  const menu = JSON.parse(
+    files.find((f) => f.path.endsWith('.menu.json'))!.content,
+  ) as { page: { permission: string }; buttons: { permission: string }[] };
+  const component = adminComponentKey(c);
+  const privateFields = c.fields
+    .filter((f) => ['masked', 'hidden'].includes(f.fieldPerm?.default ?? ''))
+    .map((f) => f.name);
+  return {
+    valid: true as const,
+    component,
+    table: c.table,
+    files: [
+      ...files.map(
+        (f) =>
+          'server/' +
+          f.path.replace(
+            /migrations\/(\d+)-/,
+            (_match, offset: string) =>
+              'migrations/<stamp' + (offset === '0' ? '' : '+' + offset) + '>-',
+          ),
+      ),
+      'admin/src/views/' + c.module + '/' + c.business + '/index.vue',
+    ],
+    permissions: [
+      menu.page.permission,
+      ...menu.buttons.map((b) => b.permission),
+    ],
+    dataScope: !!c.options?.dataScope,
+    privateFields,
+    review: approval
+      ? {
+          submitPermission: c.permPrefix + ':submit',
+          requiredPermissions: [
+            c.permPrefix + ':info',
+            'workflow:instance:add',
+          ],
+          adapter: 'DocumentReviewService',
+          example: 'src/modules/purchasing/service.ts',
+          steps: [
+            '显式登记单据类型、送审动作和版本列，快照字段逐项授权。',
+            '绑定审批状态和实例编号，验证并发提交、驳回、越权、回写回滚。',
+            '在前端配置送审入口、快照、流程选择和中英文文案。',
+          ],
+        }
+      : null,
+    warnings: [
+      ...(!c.options?.dataScope ? ['尚未启用组织数据范围'] : []),
+      ...(c.options?.deleteMode === 'hard' ? ['删除不可恢复'] : []),
+      ...(c.options?.export ? ['核对导出权限与脱敏'] : []),
+      ...(approval
+        ? ['审批需开发者接入，普通 CRUD 模板不自动生成审批代码']
+        : []),
+    ],
+    manualSteps: manualSteps(c),
+    checks: [
+      'server: lint,typecheck,test,test:e2e,build,format:check',
+      'admin: gen:api,gen:crud-schema:check,lint,typecheck,test,build',
+      'doc: sync:api,build',
+    ],
+  };
+}
