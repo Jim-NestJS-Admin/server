@@ -2904,10 +2904,14 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       comment: '模拟回滚',
     }).expect(400);
     expect((await pending())[0].version).toBe(task.version);
-    await post('workflow/task/approve', token, {
-      ...ref,
-      comment: '已核对',
-    }).expect(200);
+    const approve = () =>
+      post('workflow/task/approve', token, { ...ref, comment: '已核对' });
+    const raced = await Promise.all([approve(), approve()]);
+    expect(raced.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(raced.every((r) => [200, 400, 404, 409].includes(r.status))).toBe(
+      true,
+    );
+    expect(decisions).toEqual(['approve']);
     expect(await pending()).toHaveLength(0);
     const nextId = (await start(2).expect(200)).body.data.id;
     const next = (
@@ -4332,6 +4336,139 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     }).expect(200);
   });
 
+  it('T107 供应商只读名称快照、跨租户隔离、并发送审与回写', async () => {
+    const token = tokens[0]!;
+    await context.run({ tenantId: tenants[0] }, () =>
+      app.get(CodeRuleService).ensureDocumentDefaults(),
+    );
+    const schema = (
+      await request(app.getHttpServer())
+        .get('/admin/purchasing/supplier/schema')
+        .set('Authorization', 'Bearer ' + token)
+        .expect(200)
+    ).body.data;
+    expect(schema.actions.page.keyWords).toEqual(['name']);
+    expect(schema.actions.page.sortable).not.toContain('contactPhone');
+    const added = await post('purchasing/supplier/add', token, {
+      data: { name: '测试供应商', enabled: true, contactPhone: '13800001234' },
+    }).expect(200);
+    const row = added.body.data;
+    const lookup = () =>
+      post('purchasing/supplier/info', limitedToken, { id: row.id });
+    await lookup().expect(403);
+    const role = await context.run({ tenantId: tenants[0] }, () =>
+      repos
+        .for(SystemRole)
+        .query('r')
+        .andWhere('r.code=:code', { code: 'limited' })
+        .getOneOrFail(),
+    );
+    const configure = (
+      permissions: string[],
+      dataScope: typeof role.dataScope,
+    ) =>
+      context.run({ tenantId: tenants[0] }, async () => {
+        await repos
+          .for(SystemRole)
+          .update([role.id], { permissions, dataScope });
+        await app.get(PermissionService).bumpVersion(tenants[0]);
+      });
+    try {
+      const permissions = [
+        'purchasing:supplier:page',
+        'purchasing:supplier:info',
+      ];
+      await configure(permissions, 'self');
+      await lookup().expect(404);
+      await configure(permissions, 'all');
+      const masked = (await lookup().expect(200)).body.data;
+      expect(masked.contactPhone).toBe('138****1234');
+      expect(masked._fieldState.contactPhone).toBe('masked');
+      await post('purchasing/supplier/review-plan', limitedToken, {}).expect(
+        403,
+      );
+    } finally {
+      await configure(role.permissions, role.dataScope);
+    }
+    const flow = (
+      await post('workflow/definition/add', token, {
+        data: {
+          name: '供应商准入审批',
+          category: '采购',
+          description: '核对准入资格',
+          businessType: 'purchasing/supplier',
+          designer: {
+            schemaVersion: 1,
+            nodes: [
+              {
+                id: 'review',
+                name: '供应商复核',
+                type: 'approve',
+                actor: { type: 'users', ids: [users[0]!] },
+                mode: 'all',
+                empty: 'stop',
+                skipRepeated: false,
+                rejectTo: 'applicant',
+              },
+            ],
+          },
+        },
+      }).expect(200)
+    ).body.data;
+    await post('workflow/definition/publish', token, {
+      id: flow.id,
+      version: flow.version,
+    }).expect(200);
+    const submit = (version: number, auth = token) =>
+      post('purchasing/supplier/submit', auth, {
+        id: row.id,
+        version,
+        definitionId: flow.id,
+      });
+    const pending = async (instanceId: string) =>
+      (
+        await post('workflow/task/page', token, {
+          eq: { instanceId, status: 'pending', kind: 'approve' },
+        }).expect(200)
+      ).body.data.list[0];
+    const info = async () =>
+      (
+        await post('purchasing/supplier/info', token, { id: row.id }).expect(
+          200,
+        )
+      ).body.data;
+
+    await post('purchasing/supplier/info', tokens[1]!, { id: row.id }).expect(
+      404,
+    );
+    const results = await Promise.all([submit(1), submit(1)]);
+    expect(results.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(results.every((r) => [200, 409, 400].includes(r.status))).toBe(true);
+    const instanceId = results.find((r) => r.status === 200)!.body.data
+      .instanceId;
+    expect(await info()).toMatchObject({
+      approvalStatus: 'running',
+      approvalId: instanceId,
+    });
+    await post('purchasing/supplier/update', token, {
+      id: row.id,
+      version: 2,
+      data: { name: '修改' },
+    }).expect(400);
+    const task = await pending(instanceId);
+    const document = await post('workflow/instance/document', token, {
+      id: instanceId,
+    }).expect(200);
+    expect(document.body.data.businessSnapshot).toEqual({ name: '测试供应商' });
+    await post('workflow/task/approve', token, {
+      id: task.id,
+      version: task.version,
+    }).expect(200);
+    expect(await info()).toMatchObject({ approvalStatus: 'approved' });
+    await post('purchasing/supplier/delete', token, { ids: [row.id] }).expect(
+      400,
+    );
+  });
   it('T86 送审锁单、驳回再送、撤回、审批回写失败回滚和历史快照', async () => {
     const token = tokens[0]!;
     await context.run({ tenantId: tenants[0] }, () =>

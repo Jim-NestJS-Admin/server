@@ -1,3 +1,5 @@
+import { examples } from './examples.js';
+import { SupplierModule } from './modules/purchasing/supplier.module.js';
 import { AttendanceModule } from './modules/attendance/attendance.module.js';
 import { MemberModule } from './modules/member/member.module.js';
 import { CmsModule } from './modules/cms/cms.module.js';
@@ -57,9 +59,10 @@ import {
     McpModule,
     RealtimeModule,
     TaskModule,
-    OrderTestModule,
-    CmsModule,
-    MemberModule,
+    ...(examples.includes('order') ? [OrderTestModule] : []),
+    ...(examples.includes('supplier') ? [SupplierModule] : []),
+    ...(examples.includes('cms') ? [CmsModule] : []),
+    ...(examples.includes('member') ? [MemberModule] : []),
     CodeRuleModule.forRoot({
       usages: [
         {

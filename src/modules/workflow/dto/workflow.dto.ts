@@ -170,8 +170,8 @@ export class WorkflowDesignerDto {
   nodes!: WorkflowNode[];
 }
 export class WorkflowSource {
-  @ApiProperty({ enum: ['cms/content', 'order/test'] }) businessType!:
-    'cms/content' | 'order/test';
+  @ApiProperty({ enum: ['cms/content', 'order/test', 'purchasing/supplier'] })
+  businessType!: 'cms/content' | 'order/test' | 'purchasing/supplier';
   @ApiProperty({ type: [FormFieldDto] }) fields!: FormFieldDto[];
 }
 export class WorkflowHookInfo {
@@ -201,10 +201,12 @@ export class WorkflowDefinitionInput {
   @IsOptional()
   @Matches(ID_PATTERN)
   formDefinitionId?: string;
-  @ApiPropertyOptional({ enum: ['cms/content', 'order/test'] })
+  @ApiPropertyOptional({
+    enum: ['cms/content', 'order/test', 'purchasing/supplier'],
+  })
   @IsOptional()
-  @IsIn(['cms/content', 'order/test'])
-  businessType?: 'cms/content' | 'order/test';
+  @IsIn(['cms/content', 'order/test', 'purchasing/supplier'])
+  businessType?: 'cms/content' | 'order/test' | 'purchasing/supplier';
   @ApiProperty({ type: WorkflowDesignerDto })
   @IsObject()
   designer!: WorkflowDesignerDto;
@@ -228,10 +230,12 @@ export class InspectWorkflowBody {
   @IsOptional()
   @Matches(ID_PATTERN)
   formDefinitionId?: string;
-  @ApiPropertyOptional({ enum: ['cms/content', 'order/test'] })
+  @ApiPropertyOptional({
+    enum: ['cms/content', 'order/test', 'purchasing/supplier'],
+  })
   @IsOptional()
-  @IsIn(['cms/content', 'order/test'])
-  businessType?: 'cms/content' | 'order/test';
+  @IsIn(['cms/content', 'order/test', 'purchasing/supplier'])
+  businessType?: 'cms/content' | 'order/test' | 'purchasing/supplier';
   @ApiProperty({ type: WorkflowDesignerDto })
   @IsObject()
   designer!: WorkflowDesignerDto;

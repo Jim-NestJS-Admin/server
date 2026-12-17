@@ -57,7 +57,13 @@ export class NotificationBusinessRegistry {
     }
     const consumer = this.consumers.get(type);
     // 旧业务单据已通过审批事务回写，CMS 使用独立发布任务。
-    if (!consumer && (type === 'cms/content' || type === 'order/test')) return;
+    if (
+      !consumer &&
+      (type === 'cms/content' ||
+        type === 'order/test' ||
+        type === 'purchasing/supplier')
+    )
+      return;
     if (!consumer) throw new Error('审批业务回调尚未注册');
     await consumer.approved({ businessId, eventKey, leave }, manager);
   }
