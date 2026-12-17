@@ -6135,11 +6135,7 @@
       "InspectWorkflowBody": {
         "properties": {
           "businessType": {
-            "enum": [
-              "cms/content",
-              "order/test",
-              "purchasing/supplier"
-            ],
+            "maxLength": 64,
             "type": "string"
           },
           "designer": {
@@ -13011,6 +13007,12 @@
           },
           "exportEnabled": {
             "type": "boolean"
+          },
+          "reviewFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "scopeEnabled": {
             "type": "boolean"
@@ -20080,11 +20082,7 @@
           },
           "businessType": {
             "description": "业务单据",
-            "enum": [
-              "cms/content",
-              "order/test",
-              "purchasing/supplier"
-            ],
+            "maxLength": 64,
             "nullable": true,
             "type": "string"
           },
@@ -20208,11 +20206,7 @@
       "WorkflowDefinitionInput": {
         "properties": {
           "businessType": {
-            "enum": [
-              "cms/content",
-              "order/test",
-              "purchasing/supplier"
-            ],
+            "maxLength": 64,
             "type": "string"
           },
           "category": {
@@ -20388,11 +20382,7 @@
           },
           "businessType": {
             "description": "业务单据",
-            "enum": [
-              "cms/content",
-              "order/test",
-              "purchasing/supplier"
-            ],
+            "maxLength": 64,
             "nullable": true,
             "type": "string"
           },
@@ -21841,11 +21831,7 @@
       "WorkflowSource": {
         "properties": {
           "businessType": {
-            "enum": [
-              "cms/content",
-              "order/test",
-              "purchasing/supplier"
-            ],
+            "maxLength": 64,
             "type": "string"
           },
           "fields": {

@@ -30,7 +30,7 @@ export abstract class DocumentReviewService<T extends ReviewRow>
   implements OnModuleInit
 {
   protected abstract readonly entity: Type<T>;
-  protected abstract readonly source: 'order/test' | 'purchasing/supplier';
+  protected abstract readonly source: string;
   protected abstract readonly fields: ReadonlyArray<{
     field: keyof T & string;
     title: string;

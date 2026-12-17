@@ -23,3 +23,11 @@ description: 在 Jim NestJS Admin 中给已有 CRUD 单据接入审批或审查�
 - 在隔离测试库参照 test/stage6-smoke.e2e-spec.ts 的 T86、T107，覆盖越权、字段脱敏、重复请求、回写失败回滚、撤回与驳回重提。禁止对真实账号或单据试写。
 - 参考 admin/test/supplier.browser.mjs，核验无权限入口、未发布禁用、确认参数、窄屏及敏感字段不进入快照。
 - 同步中英文指南和接口索引，单列未验证的流程分支和迁移步骤。未授权不得推送、发布或执行迁移。
+
+## 有审批的业务模块
+
+先在 server 下执行 `node dist/scripts/jim.js plan <spec.json> --approval`。检查 review.generated，单独传 --approval 不会启用模板。
+
+- [单表领用示例](references/access.json) 选择 options.reviewFields。要求 single、scopeEnabled、软删除、非空布尔 enabled。快照仅选明确公开的非空标量。生成器生成状态列、审批服务、菜单权限、送审入口和显示配置。注册模块、迁移、导航，重新导出 API。管理员为来源发布可用流程后再验收。不要直接授予权限。
+- [采购主子表示例](references/procurement.json) 只生成骨架。服务端逐行验证供应商可见性、数量、单价，在事务中用分或精确定点数计算行金额及单头合计，拒绝客户端金额覆盖。送审锁定版本和行，按版本保存 product、quantity、unitPrice、amount 的结构化数组。历史页只读授权快照，旧格式无法解析时按文本显示。
+- 开发者注册 BusinessSources 后，送审前查 review-plan，缺少流程时提示管理员。普通详情、送审确认、审批页共用 BusinessDocument。按一行、两行、100 行、掩码、无权限、已退回后改量重提回归。核对申请人与各审批人角色，不默认允许自批。

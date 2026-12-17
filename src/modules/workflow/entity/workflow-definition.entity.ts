@@ -48,14 +48,14 @@ export class WorkflowDefinition extends BaseEntity {
   revision!: number;
   @ApiProperty({
     type: String,
-    enum: ['cms/content', 'order/test', 'purchasing/supplier'],
+    maxLength: 64,
     nullable: true,
   })
   @CrudField({ label: '业务单据', edit: 'add', list: false, nullable: true })
   @IsOptional()
-  @IsIn(['cms/content', 'order/test', 'purchasing/supplier'])
+  @Matches(/^(?=.{3,64}$)[a-z][a-z0-9-]*\/[a-z][a-z0-9-]*$/)
   @Column({ type: 'varchar', length: 64, nullable: true })
-  businessType!: 'cms/content' | 'order/test' | 'purchasing/supplier' | null;
+  businessType!: string | null;
   @ApiProperty({ type: String, nullable: true })
   @CrudField({ label: '审批对象', edit: 'add', nullable: true })
   @IsOptional()

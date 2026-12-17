@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "moduleName": "asset",
+  "businessName": "access",
+  "title": "设备领用",
+  "permissionPrefix": "asset:access",
+  "tableName": "asset_access",
+  "template": "single",
+  "options": {
+    "scopeEnabled": true,
+    "deleteMode": "soft",
+    "exportEnabled": false,
+    "reviewFields": [
+      "device",
+      "reason"
+    ]
+  },
+  "fields": [
+    {
+      "property": "device",
+      "column": "device",
+      "label": "设备名称",
+      "type": "string",
+      "length": 100
+    },
+    {
+      "property": "reason",
+      "column": "reason",
+      "label": "领用事由",
+      "type": "string",
+      "length": 200
+    },
+    {
+      "property": "enabled",
+      "column": "enabled",
+      "label": "启用",
+      "type": "boolean",
+      "defaultValue": true
+    }
+  ]
+}

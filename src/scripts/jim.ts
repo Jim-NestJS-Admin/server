@@ -18,10 +18,11 @@ import {
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { supplier } from './codegen-guide.js';
+import { auditModule } from './module-audit.js';
 import { modulePlan } from './module-plan.js';
 
 const help =
-  'npm run jim -- doctor | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,order,supplier] [--apply]';
+  'npm run jim -- doctor | audit <spec.json> [--approval] [--grants grants.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,order,supplier] [--apply]';
 export function selectModules(list: string | undefined) {
   const modules = new Set(
     list === undefined ? [] : list.split(',').map((s) => s.trim()),
@@ -86,15 +87,34 @@ function inside(root: string, target: string) {
 export function runJim(argv: string[], server = process.cwd()) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === '--help') return { help };
-  if (cmd === 'plan') {
+  if (cmd === 'plan' || cmd === 'audit') {
     const { values, positionals } = parseArgs({
       args: rest,
       allowPositionals: true,
-      options: { approval: { type: 'boolean' } },
+      options: {
+        approval: { type: 'boolean' },
+        ...(cmd === 'audit' ? { grants: { type: 'string' as const } } : {}),
+      },
     });
     if (positionals.length !== 1) throw Error(help);
     const name = positionals[0];
     if (name !== 'supplier' && !name.endsWith('.json')) throw Error(help);
+    if (cmd === 'audit') {
+      const grants = values.grants
+        ? (JSON.parse(readFileSync(String(values.grants), 'utf8')) as unknown)
+        : undefined;
+      if (
+        grants !== undefined &&
+        (!Array.isArray(grants) || !grants.every((p) => typeof p === 'string'))
+      )
+        throw Error('套餐权限应为字符串数组');
+      return auditModule(
+        name === 'supplier' ? supplier : JSON.parse(readFileSync(name, 'utf8')),
+        !!values.approval,
+        grants,
+        server,
+      );
+    }
     return modulePlan(
       name === 'supplier' ? supplier : JSON.parse(readFileSync(name, 'utf8')),
       values.approval,
@@ -179,6 +199,19 @@ export function runJim(argv: string[], server = process.cwd()) {
   writeFileSync(
     join(target, 'jim-project.json'),
     JSON.stringify({ ...result, created: true, target: name }, null, 2) + '\n',
+    { flag: 'wx' },
+  );
+  writeFileSync(
+    join(target, 'START.md'),
+    [
+      '# Jim · Local development / 本地开发',
+      '1. server 和 admin 分别初始化 Git 并运行 pnpm install --frozen-lockfile。Use separate Git repositories.',
+      '2. Copy .env.example locally. 配置独立 MySQL、测试库、Redis 和随机密钥，禁止提交 .env。确认目标后运行 pnpm bootstrap:local。',
+      '3. server: pnpm build && pnpm jim doctor. Start server and admin separately. 按需配置业务租户、菜单、套餐和角色。',
+      '4. node dist/scripts/jim.js plan supplier --approval → inspect_module → preview_spec → review → write_spec → audit. Review individual files before writing.',
+      '5. 复核工作流、历史快照和字段权限，测试桌面、中英文及窄屏。Never grant menus automatically.',
+      'Skills: https://github.com/Jim-NestJS-Admin/skills',
+    ].join('\n') + '\n',
     { flag: 'wx' },
   );
   return { ...result, created: true };

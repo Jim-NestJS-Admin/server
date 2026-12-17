@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { BusinessSources } from '../../workflow/service/business-sources.js';
+import { Injectable, Optional } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 
 export interface NotificationReference {
@@ -37,6 +38,7 @@ export interface WorkflowBusinessConsumer {
 
 @Injectable()
 export class NotificationBusinessRegistry {
+  constructor(@Optional() private readonly sources?: BusinessSources) {}
   private readonly consumers = new Map<string, WorkflowBusinessConsumer>();
   register(consumer: WorkflowBusinessConsumer) {
     if (this.consumers.has(consumer.type))
@@ -61,7 +63,8 @@ export class NotificationBusinessRegistry {
       !consumer &&
       (type === 'cms/content' ||
         type === 'order/test' ||
-        type === 'purchasing/supplier')
+        type === 'purchasing/supplier' ||
+        this.sources?.keepsSnapshot(type))
     )
       return;
     if (!consumer) throw new Error('审批业务回调尚未注册');

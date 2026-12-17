@@ -72,11 +72,45 @@ export function renderAdmin(
       Object.fromEntries(c.fields.map((f) => [f.name, f.label])),
     ),
   };
+  const keys = c.options?.reviewFields;
   return [
+    ...(keys
+      ? [
+          {
+            project: 'admin' as const,
+            path:
+              'src/views/' +
+              c.module +
+              '/' +
+              c.business +
+              '/review.document.json',
+            content:
+              JSON.stringify(
+                {
+                  source: key,
+                  title: c.label,
+                  labels: Object.fromEntries(
+                    c.fields
+                      .filter((f) => keys.includes(f.name))
+                      .map((f) => [f.name, f.label]),
+                  ),
+                },
+                null,
+                2,
+              ) + '\n',
+          },
+        ]
+      : []),
     {
       project: 'admin',
       path: `src/views/${c.module}/${c.business}/index.vue`,
-      content: fill(t.page, vars, TEMPLATE_FILES.page),
+      content: c.options?.reviewFields
+        ? `<script setup lang="ts">
+import ReviewCrudPage from "../../workflow/ReviewCrudPage.vue";
+const review={prefix:${vars.operationPrefixJson},fields:${JSON.stringify(c.options.reviewFields)}};
+</script>
+<template><ReviewCrudPage source="${key}" :adapter="review" /></template>`
+        : fill(t.page, vars, TEMPLATE_FILES.page),
     },
   ];
 }

@@ -65,6 +65,18 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
       privateFields: ['contactPhone'],
       review: { submitPermission: 'purchasing:supplier:submit' },
     });
+    const audit = JSON.parse(
+      await request('tools/call', {
+        name: 'audit_module',
+        arguments: { spec: supplier, approval: true, grants: [] },
+      }),
+    );
+    expect(JSON.parse(audit.content[0].text)).toMatchObject({
+      scope: 'static',
+      ready: false,
+      checks: { package: false },
+      missingGrants: expect.arrayContaining(['purchasing:supplier:submit']),
+    });
     expect(call).not.toHaveBeenCalled();
     call.mockResolvedValue([
       { command: 'pnpm lint', ok: false, output: 'failed' },

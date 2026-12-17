@@ -155,6 +155,7 @@ export class SpecOptions {
   @ApiPropertyOptional({ enum: ['soft', 'hard'] }) deleteMode?: 'soft' | 'hard';
   @ApiPropertyOptional() scopeEnabled?: boolean;
   @ApiPropertyOptional() exportEnabled?: boolean;
+  @ApiPropertyOptional({ type: [String] }) reviewFields?: string[];
 }
 export class ModuleSpec {
   @ApiProperty({ enum: [1] }) version!: 1;
@@ -513,7 +514,7 @@ export function validateSpec(raw: unknown): SpecError[] {
     raw.options !== undefined &&
     keys(
       raw.options,
-      ['deleteMode', 'scopeEnabled', 'exportEnabled'],
+      ['deleteMode', 'scopeEnabled', 'exportEnabled', 'reviewFields'],
       'options',
     )
   ) {
@@ -526,6 +527,46 @@ export function validateSpec(raw: unknown): SpecError[] {
       )
     )
       bad('options.deleteMode', '删除方式无效');
+    const review = raw.options.reviewFields;
+    if (review !== undefined) {
+      const list = Array.isArray(raw.fields) ? raw.fields.filter(object) : [];
+      const valid = new Set(
+        list
+          .filter(
+            (f) =>
+              !f.fieldPerm &&
+              !f.nullable &&
+              ['string', 'int', 'money', 'decimal', 'date'].includes(
+                String(f.type),
+              ),
+          )
+          .map((f) => f.property),
+      );
+      if (
+        raw.template !== 'single' ||
+        raw.options.scopeEnabled !== true ||
+        raw.options.deleteMode === 'hard' ||
+        !list.some(
+          (f) =>
+            f.property === 'enabled' && f.type === 'boolean' && !f.nullable,
+        ) ||
+        list.some(
+          (f) =>
+            ['approvalStatus', 'approvalId'].includes(String(f.property)) ||
+            ['approval_status', 'approval_id'].includes(String(f.column)),
+        ) ||
+        !Array.isArray(review) ||
+        !review.length ||
+        review.length > 20 ||
+        new Set(review).size !== review.length ||
+        review.some((x) => typeof x !== 'string' || !valid.has(x)) ||
+        String(raw.permissionPrefix).length > 64
+      )
+        bad(
+          'options.reviewFields',
+          '自动审批仅支持启用组织隔离和软删除的单表，需要非空 enabled 布尔列、1–20 个不重复且非空的公开标量字段。审批状态和实例列由模板维护',
+        );
+    }
     for (const k of ['scopeEnabled', 'exportEnabled'])
       if (raw.options[k] !== undefined && typeof raw.options[k] !== 'boolean')
         bad(`options.${k}`, '必须是布尔值');
@@ -663,6 +704,7 @@ export function specToConfig(s: ModuleSpec): CodegenConfig {
       deleteMode: s.options?.deleteMode ?? 'soft',
       dataScope: s.options?.scopeEnabled ?? false,
       export: s.options?.exportEnabled ?? true,
+      ...(s.options?.reviewFields && { reviewFields: s.options.reviewFields }),
       formMode: 'drawer',
     },
   };
@@ -741,6 +783,7 @@ export function migrateLegacyConfig(c: CodegenConfig): ModuleSpec {
       deleteMode: c.options?.deleteMode ?? 'soft',
       scopeEnabled: c.options?.dataScope ?? false,
       exportEnabled: c.options?.export ?? true,
+      ...(c.options?.reviewFields && { reviewFields: c.options.reviewFields }),
     },
   };
 }

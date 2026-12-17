@@ -1,4 +1,5 @@
 import type { CodegenConfig, CodegenField } from './codegen.types.js';
+import { crudResourceName } from '../../core/crud/crud-meta.js';
 import { tableDefinition } from './table-definition.js';
 import { uniqueIndexName } from './sql-values.js';
 export { sqlDefault, uniqueIndexName } from './sql-values.js';
@@ -124,7 +125,10 @@ function column(
 }
 
 function entity(
-  c: Pick<CodegenConfig, 'module' | 'business' | 'table' | 'fields'>,
+  c: Pick<
+    CodegenConfig,
+    'module' | 'business' | 'table' | 'fields' | 'options'
+  >,
   foreignKey?: string,
   treeParent?: string,
 ): string {
@@ -184,13 +188,25 @@ import { BaseEntity, CrudField${c.fields.some((f) => f.type === 'decimal' || f.t
 ${c.fields.some((f) => f.fieldPerm?.default) ? "import { FieldPerm } from '../../../core/field-perm/field-perm.decorator.js';\n" : ''}
 @Entity(${lit(c.table)})
 ${idx}export class ${name} extends BaseEntity {
-${fk}${body}
+${fk}${body}${
+    c.options?.reviewFields
+      ? `
+@CrudField({label:'审批状态',edit:'none',form:false})
+@Column({name:'approval_status',type:'varchar',length:16,default:'draft'})
+approvalStatus!:'draft'|'running'|'approved'|'returned'|'withdrawn';
+@CrudField({label:'最近审批',edit:'none',form:false,list:false,nullable:true})
+@Column({name:'approval_id',type:'bigint',unsigned:true,nullable:true})
+approvalId!:string|null;`
+      : ''
+  }
 }
 `;
 }
 
 function controller(c: CodegenConfig): string {
   const name = pascal(c.business);
+  const operation = camel(crudResourceName(c.permPrefix.replace(/:/g, '/')));
+  const review = c.options?.reviewFields;
   const tree = c.template === 'tree' ? c.tree : null;
   const treeOption = tree
     ? `\n  tree: { parentField: ${lit(tree.parentField)}, nameField: ${lit(tree.nameField)}${tree.sortField ? `, sortField: ${lit(tree.sortField)}` : ''} },`
@@ -232,10 +248,21 @@ function controller(c: CodegenConfig): string {
 import { BaseController, CrudController } from '../../../../core/crud/index.js';
 import { ${name}Entity } from '../../entity/${c.business}.entity.js';
 ${kidImports}
+${
+  review
+    ? `
+import {Body,HttpCode,Post} from '@nestjs/common';
+import { ApiOperation } from '@nestjs/swagger';
+import {Perms} from '../../../../core/permission/perms.decorator.js';
+import {ApiResult} from '../../../../core/swagger/api-result.js';
+import {OrderReviewBody,OrderReviewPlan,OrderReviewReceipt} from '../../../workflow/dto/document-review.dto.js';
+import {${name}Review} from '../../${c.business}.review.js';`
+    : ''
+}
 @CrudController({
   prefix: ${lit(c.permPrefix.replace(/:/g, '/'))},
   label: ${lit(c.label)},
-  entity: ${name}Entity,
+  entity: ${name}Entity,${review ? ' service: ' + name + 'Review,' : ''}
   api: [${api.map(lit).join(', ')}],
   delete: ${lit(c.options?.deleteMode ?? 'soft')},${c.options?.dataScope ? '\n  dataScope: true,' : ''}
   pageQuery: {
@@ -243,7 +270,19 @@ ${kidImports}
     fieldEq: [${fieldEq.join(', ')}],
   },${kidOptions}${treeOption}
 })
-export class ${name}Controller extends BaseController<${name}Entity> {}
+export class ${name}Controller extends BaseController<${name}Entity> {${
+    review
+      ? `
+constructor(private readonly review:${name}Review){super();}
+@Post('review-plan') @HttpCode(200) @Perms(${lit(c.permPrefix + ':submit')},{risk:'high'})
+@ApiOperation({operationId:${lit(operation + 'ReviewPlan')},summary:'查看审批流程'}) @ApiResult(OrderReviewPlan)
+plan(){return this.review.plan();}
+@Post('submit') @HttpCode(200) @Perms(${lit(c.permPrefix + ':submit')},{risk:'high'})
+@ApiOperation({operationId:${lit(operation + 'Submit')},summary:'按版本送审'}) @ApiResult(OrderReviewReceipt)
+submit(@Body() body:OrderReviewBody){return this.review.submit(body);}
+`
+      : ''
+  }}
 `;
 }
 
@@ -258,8 +297,15 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ${name}Controller } from './controller/admin/${c.business}.controller.js';
 import { ${name}Entity } from './entity/${c.business}.entity.js';
 ${kids.map((b) => `import { ${pascal(b)}Entity } from './entity/${b}.entity.js';\n`).join('')}
+${
+  c.options?.reviewFields
+    ? `import {WorkflowModule} from '../workflow/workflow.module.js';
+import {${name}Review} from './${c.business}.review.js';`
+    : ''
+}
 @Module({
-  imports: [TypeOrmModule.forFeature([${[name, ...kids.map(pascal)].map((k) => `${k}Entity`).join(', ')}])],
+  ${c.options?.reviewFields ? 'providers:[' + name + 'Review],' : ''}
+  imports: [${c.options?.reviewFields ? 'WorkflowModule,' : ''}TypeOrmModule.forFeature([${[name, ...kids.map(pascal)].map((k) => `${k}Entity`).join(', ')}])],
   controllers: [${name}Controller],
 })
 export class ${name}Module {}
@@ -267,7 +313,10 @@ export class ${name}Module {}
 }
 
 function migration(
-  c: Pick<CodegenConfig, 'module' | 'business' | 'table' | 'fields'>,
+  c: Pick<
+    CodegenConfig,
+    'module' | 'business' | 'table' | 'fields' | 'options'
+  >,
   stamp: number,
   foreignKey?: string,
   treeParent?: string,
@@ -303,6 +352,7 @@ function menu(c: CodegenConfig): string {
       ? []
       : ['recycle', 'restore', 'purge']),
     ...(c.options?.export ? ['export'] : []),
+    ...(c.options?.reviewFields ? ['submit'] : []),
   ];
   const titles: Record<string, string> = {
     page: '查看',
@@ -314,6 +364,7 @@ function menu(c: CodegenConfig): string {
     restore: '恢复',
     purge: '彻底删除',
     export: '导出',
+    submit: '送审',
   };
   return (
     JSON.stringify(
@@ -351,6 +402,31 @@ const treeParentOf = (c: CodegenConfig) =>
 export function renderServer(c: CodegenConfig, stamp: number): GeneratedFile[] {
   const base = `src/modules/${c.module}`;
   const kids: GeneratedFile[] = [];
+  if (c.options?.reviewFields) {
+    const name = pascal(c.business);
+    const fields = c.options.reviewFields.map((key) => {
+      const f = c.fields.find((f) => f.name === key);
+      if (!f || f.fieldPerm) throw Error('未授权的审批字段');
+      return { field: key, title: f.label, queryable: false };
+    });
+    kids.push({
+      project: 'server',
+      path: base + '/' + c.business + '.review.ts',
+      content: `
+import { Injectable } from '@nestjs/common';
+import { DocumentReviewService } from '../workflow/service/document-review.service.js';
+import { ${name}Entity } from './entity/${c.business}.entity.js';
+@Injectable()
+export class ${name}Review extends DocumentReviewService<${name}Entity>{
+protected readonly entity=${name}Entity;
+protected readonly source=${lit(c.permPrefix.replace(/:/g, '/'))};
+protected readonly enabledField='enabled';
+protected readonly fields=${JSON.stringify(fields)} as const;
+protected isEnabled(row:${name}Entity){return row.enabled;}
+}
+`,
+    });
+  }
   if (c.template === 'master-detail')
     (c.children ?? []).forEach((k, i) => {
       const b = childBusiness(c, k.table);

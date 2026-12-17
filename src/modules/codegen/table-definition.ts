@@ -6,7 +6,7 @@ const snake = (v: string) => v.replace(/[A-Z]/g, (s) => `_${s.toLowerCase()}`);
 
 /** 渲染迁移和数据库增量计划共用的结构定义；不连接数据库、不执行 SQL。 */
 export function tableDefinition(
-  c: Pick<CodegenConfig, 'table' | 'fields'>,
+  c: Pick<CodegenConfig, 'table' | 'fields' | 'options'>,
   foreignKey?: string,
   treeParent?: string,
 ): TableOptions {
@@ -98,6 +98,22 @@ export function tableDefinition(
         ? [{ name: snake(foreignKey), type: 'bigint', unsigned: true }]
         : []),
       ...c.fields.map(field),
+      ...(c.options?.reviewFields
+        ? [
+            {
+              name: 'approval_status',
+              type: 'varchar',
+              length: '16',
+              default: "'draft'",
+            },
+            {
+              name: 'approval_id',
+              type: 'bigint',
+              unsigned: true,
+              isNullable: true,
+            },
+          ]
+        : []),
     ],
     indices: [
       { columnNames: ['tenant_id'] },

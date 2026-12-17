@@ -19,3 +19,7 @@ description: 在 Jim NestJS Admin 中从需求或已有表设计、预览、生�
 - 核对模块注册和菜单权限，使用后端 OpenAPI 导出及前端 gen:api、gen:crud-schema，禁止手改生成客户端。复用 CrudPage、PlusForm 和现有双语组件。
 - 如需单据审批，参考 BusinessSources 的读权限和版本检查。结果回写与节点钩子分开。未实现的扩展明确列为手工作业。
 - run_checks 只检查后端部分项目。补前后端类型、测试、构建和隔离环境权限回归，尤其是其他组织、敏感字段和旧版本。报告实际执行与尚未验证的范围。
+
+## 业务单据
+
+涉及审批先看 [jim-approval](../jim-approval/SKILL.md)。先确认服务端计价、字段权限和历史快照，复用 BusinessDocument、ReviewCrudPage 与 ReviewTrail。主子表启用明细增删改后立即核对数量与合计。不要把多行明细拼接成大段文字。

@@ -1,3 +1,5 @@
+import { supplier } from './codegen-guide.js';
+import { modulePlan } from './module-plan.js';
 import { runJim, selectModules } from './jim.js';
 import { execFileSync } from 'node:child_process';
 import { onTestFinished } from 'vitest';
@@ -84,3 +86,36 @@ it('初始化只导出两个仓库的已跟踪源码，预览、目录保护和�
     runJim(['init', join(root, 'second'), '--apply'], server),
   ).toThrow();
 }, 30000);
+
+it('单表审批必须显式选择公开字段，生成菜单、服务和显示配置', () => {
+  const plan = (reviewFields: string[]) =>
+    modulePlan(
+      Object.assign({}, supplier, {
+        options: Object.assign({}, supplier.options, { reviewFields }),
+      }),
+    );
+  expect(plan(['name'])).toMatchObject({
+    valid: true,
+    review: { generated: true },
+    files: expect.arrayContaining([
+      'server/src/modules/purchasing/supplier.review.ts',
+      'admin/src/views/purchasing/supplier/review.document.json',
+    ]),
+    permissions: expect.arrayContaining(['purchasing:supplier:submit']),
+  });
+  for (const keys of [
+    [],
+    ['contactPhone'],
+    ['name', 'name'],
+    ['unknown'],
+    ['approvalStatus'],
+  ])
+    expect(plan(keys).valid).toBe(false);
+});
+it('缺少套餐权限清单时不会判断为已交付', () => {
+  expect(runJim(['audit', 'supplier', '--approval'])).toMatchObject({
+    valid: true,
+    ready: false,
+    checks: { menu: true, approval: true, package: null },
+  });
+});
