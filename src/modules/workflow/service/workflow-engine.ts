@@ -53,6 +53,8 @@ export async function advanceWorkflow(input: {
   decisions: Record<string, string>;
   state?: BpmnEngineExecutionState;
   signal?: WorkflowWait;
+  /** 只能由服务端根据原实例确定，不接受请求传入。 */
+  replayPrefix?: readonly string[];
 }): Promise<WorkflowAdvance> {
   const nodes = runtimeNodes(input.designer);
   if (![1, 2].includes(input.compilerVersion))
@@ -211,6 +213,27 @@ export async function advanceWorkflow(input: {
         throw new Error('流程推进超时');
     };
     await settle();
+    // 新一轮只在内存中走过已完成的直线前缀，不重复做表单提交、派单或发送通知。
+    for (const nodeId of input.replayPrefix ?? []) {
+      const current = waits();
+      const wait = current[0];
+      if (
+        input.state ||
+        input.signal ||
+        current.length !== 1 ||
+        wait?.nodeId !== nodeId ||
+        wait.index !== 0 ||
+        input.actors[nodeId]?.length !== 1 ||
+        copies.length
+      )
+        throw crudErrors.versionConflict();
+      execution.signal({
+        id: 'node_' + nodeId,
+        executionId: wait.executionId,
+        approved: true,
+      });
+      await settle();
+    }
     if (input.signal) {
       if (
         !waits().some(

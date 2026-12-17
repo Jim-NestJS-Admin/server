@@ -11681,6 +11681,37 @@
         ],
         "type": "object"
       },
+      "RewindWorkflowBody": {
+        "properties": {
+          "attachmentIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "comment": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "instanceVersion": {
+            "description": "打开详情时的实例版本，id 和 version 对应本人任务",
+            "type": "number"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "instanceVersion"
+        ],
+        "type": "object"
+      },
       "RuntimeSnapshot": {
         "properties": {
           "database": {
@@ -20178,11 +20209,20 @@
             },
             "type": "array"
           },
+          "recallUntil": {
+            "description": "本人已办允许收回的截止时间",
+            "format": "date-time",
+            "type": "string"
+          },
           "requireRejectComment": {
             "type": "boolean"
           },
           "resumeRejected": {
             "type": "boolean"
+          },
+          "reworkTarget": {
+            "description": "跨并行退回时将重新办理的节点或并行组名称",
+            "type": "string"
           },
           "taskForm": {
             "$ref": "#/components/schemas/WorkflowFormView"
@@ -20995,6 +21035,8 @@
               "empty_pass",
               "repeat_pass",
               "reject",
+              "recall",
+              "rework",
               "transfer",
               "delegate",
               "pre_sign",
@@ -21109,6 +21151,8 @@
               "empty_pass",
               "repeat_pass",
               "reject",
+              "recall",
+              "rework",
               "transfer",
               "delegate",
               "pre_sign",
@@ -46429,6 +46473,102 @@
         }
       }
     },
+    "/admin/workflow/task/recall": {
+      "post": {
+        "operationId": "workflowTaskRecall",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RewindWorkflowBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/WorkflowInstance"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4003：没有权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4004：数据不存在或无权访问"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4009：数据已被他人修改，请刷新后重试"
+          }
+        },
+        "summary": "本人收回尚未被下游办理的同意操作",
+        "tags": [
+          "workflow/task 我的审批任务"
+        ],
+        "x-permission": {
+          "code": "workflow:task:recall",
+          "risk": "high"
+        }
+      }
+    },
     "/admin/workflow/task/reject": {
       "post": {
         "operationId": "workflowTaskReject",
@@ -46521,6 +46661,102 @@
         ],
         "x-permission": {
           "code": "workflow:task:reject",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/workflow/task/rework": {
+      "post": {
+        "operationId": "workflowTaskRework",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RewindWorkflowBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/WorkflowInstance"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4003：没有权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4004：数据不存在或无权访问"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4009：数据已被他人修改，请刷新后重试"
+          }
+        },
+        "summary": "跨并行退回，取消旧轮待办并重新派单",
+        "tags": [
+          "workflow/task 我的审批任务"
+        ],
+        "x-permission": {
+          "code": "workflow:task:rework",
           "risk": "high"
         }
       }
@@ -47107,7 +47343,9 @@
         "workflow:definition:publish",
         "workflow:instance:withdraw",
         "workflow:task:approve",
+        "workflow:task:recall",
         "workflow:task:reject",
+        "workflow:task:rework",
         "workflow:task:transfer"
       ]
     }

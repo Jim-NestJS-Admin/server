@@ -312,6 +312,8 @@ const ACTION_TITLES: Record<string, string> = {
   publish: '发布流程',
   approve: '同意',
   reject: '驳回',
+  recall: '收回已办',
+  rework: '跨并行退回',
   transfer: '转交',
   withdraw: '撤回',
   resubmit: '重新提交',

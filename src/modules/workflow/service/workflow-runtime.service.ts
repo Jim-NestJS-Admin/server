@@ -1,3 +1,4 @@
+import { rewindPlan } from './workflow-rewind.js';
 import { WorkflowDelegationService } from './workflow-delegation.service.js';
 import type { DelegationBody } from '../dto/workflow-delegation.dto.js';
 import { nextReminder } from './workflow-deadline.js';
@@ -40,6 +41,7 @@ import type {
   ApproveWorkflowBody,
   TransferWorkflowBody,
   WorkflowInstanceActionBody,
+  RewindWorkflowBody,
   ResubmitWorkflowBody,
 } from '../dto/workflow-runtime.dto.js';
 import {
@@ -642,6 +644,86 @@ export class WorkflowRuntimeService {
     });
   }
 
+  rewind(action: 'recall' | 'rework', body: RewindWorkflowBody) {
+    return this.transaction(async (manager) => {
+      const userId = this.currentUser();
+      const task = await this.tasks.locked(body.id, manager);
+      if (
+        task.assigneeId !== userId ||
+        task.kind !== 'approve' ||
+        !(await this.directory.workflowEnabledUsers([userId], manager)).length
+      )
+        throw crudErrors.notFound();
+      if (task.version !== body.version) throw crudErrors.versionConflict();
+      // 与正常审批保持待办在前、实例在后的锁顺序，避免收回和下游提交互相等待。
+      if (action === 'recall') await this.pending(task.instanceId, manager);
+      const instance = await this.instances.locked(task.instanceId, manager);
+      if (instance.version !== body.instanceVersion)
+        throw crudErrors.versionConflict();
+      const tasks = await this.repos
+        .for(WorkflowTask)
+        .query('t', manager)
+        .andWhere('t.instanceId = :id AND t.round = :round', {
+          id: instance.id,
+          round: instance.round,
+        })
+        .orderBy('t.id', 'ASC')
+        .setLock('pessimistic_write')
+        .getMany();
+      const plan = rewindPlan(instance, task, tasks);
+      if (!plan || plan.action !== action)
+        throw this.conflict('已超过收回时限或审批进度发生变化，请刷新后重试');
+      const ids = body.attachmentIds ?? [];
+      if (!body.comment?.trim())
+        throw crudErrors.badRequest('请填写收回或退回原因');
+      if (!(await this.attachments.owned(ids, userId, manager)))
+        throw crudErrors.badRequest('附件必须是本人已上传且仍有效的文件');
+      if (action === 'rework') await this.finishTask(task, 'rejected', manager);
+      await this.record(
+        instance,
+        action,
+        userId,
+        task,
+        body.comment.trim(),
+        ids,
+        manager,
+      );
+      await this.cancelPending(instance, manager);
+      // 旧轮审批和表单变更保留在历史中。只有直线前缀沿用人员快照，目标及后续节点重新确定办理人。
+      instance.round++;
+      instance.actors = Object.fromEntries(
+        plan.prefix.map((id) => [id, instance.actors[id]!]),
+      );
+      instance.decisions = {};
+      const advanced = await this.advance(
+        instance,
+        manager,
+        undefined,
+        undefined,
+        true,
+        plan.prefix,
+      );
+      const expected =
+        plan.target.type === 'parallel'
+          ? plan.target.branches!.map((b) => b.nodes[0]!.id)
+          : [plan.target.id];
+      const waiting = new Set(advanced.waits.map((w) => w.nodeId));
+      if (
+        advanced.ended ||
+        advanced.automatic.length ||
+        advanced.copies.length ||
+        waiting.size !== expected.length ||
+        !expected.every((id) => waiting.has(id)) ||
+        (action === 'recall' && instance.actors[task.nodeId]?.[0] !== userId)
+      )
+        throw this.conflict('重新派单位置与原审批不一致');
+      instance.engineState = advanced.state;
+      await this.sync(instance, advanced, manager);
+      await this.save(instance, manager);
+      return this.instances.result(instance.id, manager);
+    });
+  }
+
   withdraw(body: WorkflowInstanceActionBody) {
     return this.transaction(async (manager) => {
       const instance = await this.lockApplicant(body, manager);
@@ -957,6 +1039,10 @@ export class WorkflowRuntimeService {
       ],
       manager,
     );
+    const rewind =
+      selected && !previewValues
+        ? rewindPlan(instance, selected, allTasks)
+        : undefined;
     const progress = workflowProgress(instance.designer.nodes, (node) => {
       const descendants = runtimeNodes({
         schemaVersion: 1,
@@ -998,6 +1084,10 @@ export class WorkflowRuntimeService {
     });
     return {
       instance: visible,
+      ...(rewind?.action === 'recall' ? { recallUntil: rewind.until } : {}),
+      ...(rewind?.action === 'rework'
+        ? { reworkTarget: rewind.target.name }
+        : {}),
       ...(instance.designer.resumeRejected ? { resumeRejected: true } : {}),
       ...(activeNode
         ? {
@@ -1352,6 +1442,7 @@ export class WorkflowRuntimeService {
     signal?: WorkflowWait,
     approver?: string,
     fresh = false,
+    replayPrefix?: readonly string[],
   ) {
     const actors = await this.planner.plan(instance, manager);
     const values = instance.submissionId
@@ -1413,6 +1504,7 @@ export class WorkflowRuntimeService {
       approvedBy,
       decisions: structuredClone(instance.decisions),
       state: fresh ? undefined : instance.engineState,
+      replayPrefix,
       signal,
     });
     instance.decisions = advanced.decisions;

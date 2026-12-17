@@ -2728,6 +2728,224 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       }).expect(200);
     }
   });
+  it('T93 回退：本人收回、跨分支退回、汇合后整组重审与旧待办隔离', async () => {
+    const token = tokens[0]!;
+    await context.run({ tenantId: tenants[0] }, () =>
+      app.get(CodeRuleService).ensureDocumentDefaults(),
+    );
+    const form = (
+      await post('form/definition/add', token, {
+        data: {
+          name: '收回与并行复核',
+          designer: {
+            schemaVersion: 1,
+            rule: [
+              { type: 'input', field: 'memo', title: '说明', $required: true },
+            ],
+          },
+        },
+      }).expect(200)
+    ).body.data;
+    const step = (id: string, user: string) => ({
+      id,
+      name: id,
+      type: 'approve',
+      actor: { type: 'users', ids: [user] },
+      mode: 'all',
+      empty: 'stop',
+      skipRepeated: false,
+      rejectTo: 'applicant',
+      fieldPermissions: { memo: id === 'check' ? 'editable' : 'readonly' },
+      timeout: { minutes: 30, action: 'remind' },
+    });
+    const owner = users[0]!;
+    const nodes = [
+      step('first', owner),
+      step('check', peerId),
+      step('lead', owner),
+      {
+        id: 'joint',
+        name: '联合评审',
+        type: 'parallel',
+        branches: [
+          { id: 'finance', name: '财务', nodes: [step('money', peerId)] },
+          { id: 'legal', name: '法务', nodes: [step('law', owner)] },
+        ],
+      },
+      step('final', peerId),
+    ];
+    const def = (
+      await post('workflow/definition/add', token, {
+        data: {
+          name: '回退测试',
+          category: '行政',
+          description: '核对办理顺序',
+          formDefinitionId: form.id,
+          designer: { schemaVersion: 1, nodes },
+        },
+      }).expect(200)
+    ).body.data;
+    await post('workflow/definition/publish', token, {
+      id: def.id,
+      version: def.version,
+    }).expect(200);
+    const start = async () =>
+      (
+        await post('workflow/instance/start-application', token, {
+          definitionId: def.id,
+          values: { memo: '原文' },
+        }).expect(200)
+      ).body.data.id as string;
+    let id = await start();
+    const pending = async (who: string) =>
+      (
+        await post('workflow/task/page', who, {
+          eq: { instanceId: id, status: 'pending', kind: 'approve' },
+        }).expect(200)
+      ).body.data.list[0];
+    const show = async (who: string, taskId?: string) =>
+      (
+        await post('workflow/instance/document', who, { id, taskId }).expect(
+          200,
+        )
+      ).body.data;
+    const info = async (who: string, taskId: string) =>
+      (await post('workflow/task/info', who, { id: taskId }).expect(200)).body
+        .data;
+    const key = (t: { id: string; version: number }) => ({
+      id: t.id,
+      version: t.version,
+    });
+    const approve = async (who: string, nodeId: string, values?: object) => {
+      const t = await pending(who);
+      expect(t?.nodeId).toBe(nodeId);
+      await post('workflow/task/approve', who, { ...key(t), values }).expect(
+        200,
+      );
+      return t;
+    };
+    const attempt = async (who: string, taskId: string) => {
+      const t = await info(who, taskId);
+      const doc = await show(who, taskId);
+      return {
+        doc,
+        body: {
+          ...key(t),
+          instanceVersion: doc.instance.version,
+          comment: '请复核',
+        },
+      };
+    };
+    await approve(token, 'first');
+    const check = await approve(peerToken, 'check', { memo: '已核对' });
+    const lead = await pending(token);
+    const recall = 'workflow/task/recall',
+      rework = 'workflow/task/rework';
+    const first = await attempt(peerToken, check.id);
+    expect(first.doc.recallUntil).toBeTruthy();
+    for (const who of [token, tokens[1]!])
+      await post(recall, who, first.body).expect(404);
+    await post(recall, peerToken, { ...first.body, comment: ' ' }).expect(400);
+    await post(recall, peerToken, { ...first.body, instanceVersion: 1 }).expect(
+      409,
+    );
+    await post(rework, peerToken, first.body).expect(409);
+    const once = randomUUID();
+    for (let i = 0; i < 2; i++)
+      await post(recall, peerToken, first.body)
+        .set('Idempotency-Key', once)
+        .expect(200);
+    await post(recall, peerToken, first.body).expect(409);
+    await post('workflow/task/approve', token, key(lead)).expect(409);
+    expect(
+      (
+        await db
+          .getRepository(WorkflowTimer)
+          .findOneByOrFail({ taskId: lead.id })
+      ).status,
+    ).toBe('cancelled');
+    const newTask = await pending(peerToken);
+    expect(newTask.round).toBe(2);
+    expect((await show(peerToken, newTask.id)).form.values.memo).toBe('已核对');
+    await approve(peerToken, 'check');
+    await approve(token, 'lead');
+    const finance = await pending(peerToken);
+    const oldLaw = await pending(token);
+    const inside = await attempt(peerToken, finance.id);
+    expect(inside.doc.reworkTarget).toBe('lead');
+    await post(rework, peerToken, { ...inside.body, comment: '' }).expect(400);
+    await post(rework, peerToken, inside.body).expect(200);
+    await post('workflow/task/approve', token, key(oldLaw)).expect(409);
+    await approve(token, 'lead');
+    await approve(token, 'law');
+    await approve(peerToken, 'money');
+    const final = await pending(peerToken);
+    const joined = await attempt(peerToken, final.id);
+    expect(joined.doc.reworkTarget).toBe('联合评审');
+    await post(rework, peerToken, joined.body).expect(200);
+    expect((await pending(token)).round).toBe(4);
+    await approve(peerToken, 'money');
+    expect(await pending(peerToken)).toBeUndefined();
+    await approve(token, 'law');
+    await approve(peerToken, 'final');
+    expect((await show(token)).instance.status).toBe('approved');
+    const history = (
+      await post('workflow/record/page', token, {
+        eq: { instanceId: id },
+        size: 50,
+      }).expect(200)
+    ).body.data.list as { action: string }[];
+    expect(history.filter((r) => r.action === 'recall')).toHaveLength(1);
+    expect(history.filter((r) => r.action === 'rework')).toHaveLength(2);
+    expect((await show(peerToken, final.id)).reworkTarget).toBeUndefined();
+    await post(
+      rework,
+      peerToken,
+      (await attempt(peerToken, final.id)).body,
+    ).expect(409);
+
+    id = await start();
+    const expired = await approve(token, 'first');
+    await context.run({ tenantId: tenants[0] }, () =>
+      repos.for(WorkflowTask).update([expired.id], {
+        completedAt: new Date(Date.now() - 11 * 60000),
+      }),
+    );
+    const timed = await attempt(token, expired.id);
+    expect(timed.doc.recallUntil).toBeUndefined();
+    await post(recall, token, timed.body).expect(409);
+    await approve(peerToken, 'check');
+    await approve(token, 'lead');
+    const branch = await pending(peerToken);
+    const stale = await attempt(peerToken, branch.id);
+    await approve(token, 'law');
+    await post(rework, peerToken, stale.body).expect(409);
+    await post(
+      rework,
+      peerToken,
+      (await attempt(peerToken, branch.id)).body,
+    ).expect(200);
+    await approve(token, 'lead');
+    expect((await pending(token)).nodeId).toBe('law');
+    expect((await pending(peerToken)).nodeId).toBe('money');
+
+    // 同时收回与同意只能成功一个，不能出现两个有效轮次。
+    id = await start();
+    const firstStep = await approve(token, 'first');
+    const racing = await attempt(token, firstStep.id);
+    const downstream = await pending(peerToken);
+    const results = await Promise.all([
+      post(recall, token, racing.body),
+      post('workflow/task/approve', peerToken, key(downstream)),
+    ]);
+    expect(results.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+      200, 409,
+    ]);
+    expect((await pending(token)).nodeId).toBe(
+      results[0]!.status === 200 ? 'first' : 'lead',
+    );
+  });
+
   it('T93 仅补充说明时回到驳回人，修改主单后从第一步重新审批', async () => {
     const token = tokens[0]!;
     await context.run({ tenantId: tenants[0] }, () =>

@@ -133,6 +133,21 @@ export class WorkflowInstanceActionBody {
   @MaxLength(1000)
   comment?: string;
 }
+export class RewindWorkflowBody extends WorkflowInstanceActionBody {
+  @ApiProperty({
+    description: '打开详情时的实例版本，id 和 version 对应本人任务',
+  })
+  @IsInt()
+  @Min(1)
+  instanceVersion!: number;
+  @ApiPropertyOptional({ type: [String], maxItems: 10 })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ArrayUnique()
+  @Matches(ID_PATTERN, { each: true })
+  attachmentIds?: string[];
+}
 export class ResubmitWorkflowBody extends WorkflowInstanceActionBody {
   @ApiPropertyOptional({ type: 'object', additionalProperties: true })
   @IsOptional()
@@ -263,6 +278,12 @@ export class TaskFormRecord {
   @ApiProperty({ type: WorkflowFormView }) form!: WorkflowFormView;
 }
 export class WorkflowDocumentResult {
+  @ApiPropertyOptional({ description: '本人已办允许收回的截止时间' })
+  recallUntil?: Date;
+  @ApiPropertyOptional({
+    description: '跨并行退回时将重新办理的节点或并行组名称',
+  })
+  reworkTarget?: string;
   @ApiPropertyOptional() allowCollaboration?: boolean;
   @ApiPropertyOptional({ enum: ['sign', 'consult'] }) collaboration?:
     'sign' | 'consult';

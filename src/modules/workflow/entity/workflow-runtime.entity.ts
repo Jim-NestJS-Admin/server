@@ -257,6 +257,8 @@ export class WorkflowRecord extends BaseEntity {
       { value: 'empty_pass', label: '无办理人自动通过' },
       { value: 'repeat_pass', label: '相邻重复自动通过' },
       { value: 'reject', label: '驳回申请人' },
+      { value: 'recall', label: '收回已办' },
+      { value: 'rework', label: '跨并行退回' },
       { value: 'transfer', label: '转交' },
       { value: 'delegate', label: '休假委托' },
       { value: 'pre_sign', label: '前置加签' },
@@ -277,6 +279,8 @@ export class WorkflowRecord extends BaseEntity {
       'empty_pass',
       'repeat_pass',
       'reject',
+      'recall',
+      'rework',
       'delegate',
       'transfer',
       'pre_sign',
@@ -296,6 +300,8 @@ export class WorkflowRecord extends BaseEntity {
     | 'empty_pass'
     | 'repeat_pass'
     | 'reject'
+    | 'recall'
+    | 'rework'
     | 'delegate'
     | 'transfer'
     | 'pre_sign'
