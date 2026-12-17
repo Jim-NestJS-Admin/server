@@ -90,6 +90,7 @@ export interface CodegenConfig {
     formMode?: 'dialog' | 'drawer';
     export?: boolean;
     reviewFields?: string[];
+    reviewLines?: { fields: string[]; quantity: string; unitPrice: string };
     import?: boolean;
     parentMenuId?: string | null;
     dataScope?: boolean;

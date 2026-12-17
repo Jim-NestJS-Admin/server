@@ -140,6 +140,19 @@ node dist/scripts/jim.js plan .agents/skills/jim-approval/references/access.json
 
 [业务单据开发指南](https://jim-nestjs-admin.github.io/doc/starter.html) · [本地开发 MCP 与 CLI](https://jim-nestjs-admin.github.io/doc/codegen.html)
 
+### 物资领用与本机诊断
+
+[领用单规格](.agents/skills/jim-approval/references/supply.json) 演示用 `masterDetail`、`reviewFields` 和 `reviewLines` 生成一张主单和一张明细表。保存时校验 1–200 行，按分计算，审批通过后按实例与版本回写总额和状态。申请人不能办理自己的明细单。普通审批可在节点选择「禁止申请人自审」。驳回后从业务列表改量重提，历史金额保持原值。
+
+```sh
+pnpm build
+pnpm jim plan .agents/skills/jim-approval/references/supply.json
+pnpm jim doctor
+pnpm jim doctor .agents/skills/jim-approval/references/supply.json --grants grants.json --evidence evidence.json --live
+```
+
+前两项诊断参数文件请按[生成器指南](https://jim-nestjs-admin.github.io/doc/codegen.html#module-audit)准备。开发 MCP 的 `project_doctor` 共用离线检查。CLI 还检查 Git，`--live` 仅允许 development 下的回环 IP，只读取迁移表并向 Redis 发送 PING。不会自动补授权、执行迁移或发布流程。
+
 ## 参与贡献
 
 欢迎提交 Issue 和 Pull Request，请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。发现安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。

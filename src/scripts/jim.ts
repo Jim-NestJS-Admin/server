@@ -17,12 +17,13 @@ import {
 } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { localChecks, projectDoctor } from './project-doctor.js';
 import { supplier } from './codegen-guide.js';
 import { auditEvidence, auditModule } from './module-audit.js';
 import { modulePlan } from './module-plan.js';
 
 const help =
-  'npm run jim -- doctor | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,order,supplier] [--apply]';
+  'npm run jim -- doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,order,supplier] [--apply]';
 export function selectModules(list: string | undefined) {
   const modules = new Set(
     list === undefined ? [] : list.split(',').map((s) => s.trim()),
@@ -84,60 +85,95 @@ function inside(root: string, target: string) {
   const part = relative(root, target);
   return !isAbsolute(part) && !/^\.\.(?:[\\/]|$)/.test(part);
 }
+function runJimAudit(args: string[], server: string) {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      approval: { type: 'boolean' },
+      grants: { type: 'string' },
+      evidence: { type: 'string' },
+    },
+  });
+  const [name] = positionals;
+  if (
+    positionals.length !== 1 ||
+    !(name === 'supplier' || name.endsWith('.json'))
+  )
+    throw Error(help);
+  const grants = values.grants
+    ? (JSON.parse(readFileSync(String(values.grants), 'utf8')) as unknown)
+    : undefined;
+  if (
+    grants !== undefined &&
+    (!Array.isArray(grants) || !grants.every((p) => typeof p === 'string'))
+  )
+    throw Error('套餐权限应为字符串数组');
+  return auditModule(
+    name === 'supplier' ? supplier : JSON.parse(readFileSync(name, 'utf8')),
+    !!values.approval,
+    grants,
+    server,
+    values.evidence
+      ? auditEvidence.parse(
+          JSON.parse(readFileSync(String(values.evidence), 'utf8')),
+        )
+      : undefined,
+  );
+}
 export function runJim(argv: string[], server = process.cwd()) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === '--help') return { help };
-  if (cmd === 'plan' || cmd === 'audit') {
+  if (cmd === 'doctor') {
+    const sources = projects.map((project) => {
+      const root = resolve(server, '..', project);
+      if (!existsSync(join(root, '.git'))) return { project, versioned: false };
+      const { revision, files, dirty } = source(root);
+      return { project, versioned: true, revision, files: files.length, dirty };
+    });
+    const audit = rest.length ? runJimAudit(rest, server) : undefined;
+    const report = projectDoctor(server, audit);
+    const clean = !sources.some((s) => s.dirty);
+    report.checks.push(
+      clean
+        ? { name: 'git.clean', status: 'pass' }
+        : {
+            name: 'git.clean',
+            status: 'fail',
+            hint: '存在已跟踪文件修改，请先审查差异再初始化项目',
+          },
+    );
+    return {
+      ...report,
+      sources,
+      ready: report.ready && clean,
+    };
+  }
+  if (cmd === 'audit') return runJimAudit(rest, server);
+  if (cmd === 'plan') {
     const { values, positionals } = parseArgs({
       args: rest,
       allowPositionals: true,
       options: {
         approval: { type: 'boolean' },
-        ...(cmd === 'audit'
-          ? {
-              grants: { type: 'string' as const },
-              evidence: { type: 'string' as const },
-            }
-          : {}),
       },
     });
     if (positionals.length !== 1) throw Error(help);
     const name = positionals[0];
     if (name !== 'supplier' && !name.endsWith('.json')) throw Error(help);
-    if (cmd === 'audit') {
-      const grants = values.grants
-        ? (JSON.parse(readFileSync(String(values.grants), 'utf8')) as unknown)
-        : undefined;
-      if (
-        grants !== undefined &&
-        (!Array.isArray(grants) || !grants.every((p) => typeof p === 'string'))
-      )
-        throw Error('套餐权限应为字符串数组');
-      return auditModule(
-        name === 'supplier' ? supplier : JSON.parse(readFileSync(name, 'utf8')),
-        !!values.approval,
-        grants,
-        server,
-        values.evidence
-          ? auditEvidence.parse(
-              JSON.parse(readFileSync(String(values.evidence), 'utf8')),
-            )
-          : undefined,
-      );
-    }
+
     return modulePlan(
       name === 'supplier' ? supplier : JSON.parse(readFileSync(name, 'utf8')),
       values.approval,
     );
   }
-  if (cmd !== 'doctor' && cmd !== 'init') throw Error(help);
+  if (cmd !== 'init') throw Error(help);
   const { values, positionals } = parseArgs({
     args: rest,
     allowPositionals: true,
     options: { modules: { type: 'string' }, apply: { type: 'boolean' } },
   });
-  if (cmd === 'doctor' ? rest.length : positionals.length !== 1)
-    throw Error(help);
+  if (positionals.length !== 1) throw Error(help);
   const sources = projects.map((project) =>
     source(resolve(server, '..', project)),
   );
@@ -147,14 +183,6 @@ export function runJim(argv: string[], server = process.cwd()) {
     files: files.length,
     dirty,
   }));
-  if (cmd === 'doctor')
-    return {
-      node: process.version,
-      ready:
-        Number(process.versions.node.split('.')[0]) >= 22 &&
-        sources.every((s) => !s.dirty),
-      sources: summary,
-    };
   const selected = selectModules(values.modules);
   const dest = resolve(server, positionals[0]);
   const name = basename(dest);
@@ -231,7 +259,15 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   try {
-    const result = runJim(process.argv.slice(2));
+    const args = process.argv.slice(2);
+    const live = args[0] === 'doctor' && args.includes('--live');
+    const result = runJim(live ? args.filter((v) => v !== '--live') : args);
+    if (live && 'checks' in result && 'sources' in result) {
+      const extra = await localChecks(process.cwd());
+      result.checks.push(...extra);
+      result.ready &&= extra.every((c) => c.status === 'pass');
+      result.scope = 'local';
+    }
     console.log(JSON.stringify(result, null, 2));
     if (
       ('valid' in result && !result.valid) ||
@@ -239,7 +275,11 @@ if (
     )
       process.exitCode = 1;
   } catch (error) {
-    console.error((error as Error).message);
+    console.error(
+      process.argv[2] === 'doctor'
+        ? '诊断失败，请检查参数、JSON 和项目目录。'
+        : (error as Error).message,
+    );
     process.exitCode = 1;
   }
 }

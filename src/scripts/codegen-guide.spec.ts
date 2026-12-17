@@ -53,6 +53,25 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
         arguments: {},
       }),
     ).toContain('purchasing_supplier');
+    const supply = await request('resources/read', {
+      uri: 'jim://codegen/examples/supply',
+    });
+    expect(
+      validateSpec(JSON.parse(JSON.parse(supply).contents[0].text)),
+    ).toEqual([]);
+    const report = JSON.parse(
+      await request('tools/call', {
+        name: 'project_doctor',
+        arguments: { spec: supplier },
+      }),
+    );
+    expect(JSON.parse(report.content[0].text)).toMatchObject({
+      scope: 'offline',
+      ready: false,
+      checks: expect.arrayContaining([
+        expect.objectContaining({ name: 'module.runtime', status: 'fail' }),
+      ]),
+    });
     const inspect = JSON.parse(
       await request('tools/call', {
         name: 'inspect_module',

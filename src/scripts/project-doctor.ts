@@ -1,0 +1,215 @@
+import 'reflect-metadata';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parseEnv } from 'node:util';
+import { validateEnv } from '../core/config/env.validation.js';
+import { auditModule } from './module-audit.js';
+
+type Audit = ReturnType<typeof auditModule>;
+type Check = {
+  name: string;
+  status: 'pass' | 'fail' | 'skipped';
+  hint?: string;
+};
+function check(name: string, ok: boolean | null, hint: string): Check {
+  return ok === true
+    ? { name, status: 'pass' }
+    : { name, status: ok === null ? 'skipped' : 'fail', hint };
+}
+function envFile(server: string) {
+  return validateEnv(parseEnv(readFileSync(join(server, '.env'), 'utf8')));
+}
+function sorted(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(sorted);
+  if (!v || typeof v !== 'object') return v;
+  return Object.fromEntries(
+    Object.keys(v)
+      .sort()
+      .map((k) => [k, sorted((v as Record<string, unknown>)[k])]),
+  );
+}
+export function apiHash(text: string) {
+  return createHash('sha256')
+    .update(JSON.stringify(sorted(JSON.parse(text))))
+    .digest('hex');
+}
+function contract(server: string, admin: string) {
+  const hash = (file: string) => apiHash(readFileSync(file, 'utf8'));
+  const manifest = JSON.parse(
+    readFileSync(join(admin, 'src/api/manifest.json'), 'utf8'),
+  ) as { schemaSha256: string };
+  return (
+    hash(join(server, 'openapi/admin.json')) === manifest.schemaSha256 &&
+    hash(join(admin, 'api-source/admin.json')) === manifest.schemaSha256
+  );
+}
+function safe(fn: () => boolean) {
+  try {
+    return fn();
+  } catch {
+    return false;
+  }
+}
+export function projectDoctor(server: string, audit?: Audit) {
+  const admin = join(server, '..', 'admin');
+  const checks: Check[] = [
+    check(
+      'node',
+      Number(process.versions.node.split('.')[0]) >= 22,
+      '安装 Node.js 22 或更高版本',
+    ),
+    ...[server, admin].map((dir, i) =>
+      check(
+        i ? 'admin.dependencies' : 'server.dependencies',
+        existsSync(
+          join(dir, 'node_modules', i ? 'vue' : '@nestjs/core', 'package.json'),
+        ) && existsSync(join(dir, 'node_modules/typescript/package.json')),
+        '在对应目录执行 pnpm install --frozen-lockfile',
+      ),
+    ),
+    check(
+      'server.env',
+      safe(() => !!envFile(server)),
+      '检查 server/.env 必填项及环境限制，勿粘贴密钥',
+    ),
+    check(
+      'api.contract',
+      safe(() => contract(server, admin)),
+      '先运行 server 的 pnpm openapi:export，再运行 admin 的 pnpm gen:api 和 pnpm gen:api:check',
+    ),
+  ];
+  if (audit) {
+    checks.push(
+      check(
+        'module.static',
+        audit.valid && Object.values(audit.checks).every((v) => v === true),
+        '检查模块注册、迁移、菜单和套餐权限，提供 --grants',
+      ),
+      check(
+        'module.runtime',
+        audit.valid && audit.runtime
+          ? audit.runtime.menu &&
+              audit.runtime.workflow &&
+              !audit.runtime.missingMigrations.length &&
+              !audit.runtime.missingPermissions.length
+          : false,
+        '提供 --evidence，核对已执行迁移、实际菜单、角色权限和发布流程',
+      ),
+    );
+  }
+  return {
+    node: process.version,
+    checks,
+    ...(audit ? { audit } : {}),
+    ready: checks.every((c) => c.status === 'pass'),
+    scope: 'offline',
+  };
+}
+
+// 仅匹配 bootstrap 中实际启用的迁移，绝不导入或执行初始化脚本。
+export function registeredMigrations(bootstrap: string, examples: string) {
+  const body = bootstrap
+    .split('migrations: process.argv')[1]
+    ?.split('namingStrategy:')[0];
+  if (!body) return [];
+  const selected = examples.split('export const examples')[0];
+  const active = body.replace(
+    /\.\.\.\(examples\.includes\(['"](\w+)['"]\)\s*\?\s*\[([^\]]+)\]\s*:\s*\[\]\)/g,
+    (_, name: string, list: string) =>
+      selected.includes("'" + name + "'") || selected.includes('"' + name + '"')
+        ? list
+        : '',
+  );
+  return [...new Set(active.match(/\b[A-Za-z]\w*\d{13}\b/g) ?? [])];
+}
+export async function localChecks(server: string): Promise<Check[]> {
+  let env: ReturnType<typeof validateEnv>;
+  try {
+    env = envFile(server);
+    if (
+      env.NODE_ENV !== 'development' ||
+      ![env.DB_HOST, env.REDIS_HOST].every((h) =>
+        ['127.0.0.1', '::1'].includes(h),
+      )
+    )
+      throw Error();
+  } catch {
+    return [
+      check(
+        'live.guard',
+        false,
+        '仅限 .env 为 development 且 MySQL、Redis 均使用回环 IP',
+      ),
+    ];
+  }
+  const checks: Check[] = [];
+  try {
+    const { createConnection } = await import('mysql2/promise');
+    const db = await createConnection({
+      host: env.DB_HOST,
+      port: env.DB_PORT,
+      user: env.DB_USER,
+      password: env.DB_PASSWORD,
+      database: env.DB_NAME,
+      connectTimeout: 3000,
+    });
+    try {
+      checks.push(check('mysql', true, ''));
+      const [applied] = await db.query<import('mysql2').RowDataPacket[]>({
+        sql: 'SELECT name FROM migrations',
+        timeout: 3000,
+      });
+      const registered = registeredMigrations(
+        readFileSync(join(server, 'src/scripts/bootstrap-local.ts'), 'utf8'),
+        readFileSync(join(server, 'src/examples.ts'), 'utf8'),
+      );
+      const missing = registered.filter(
+        (name) => !applied.some((row) => row.name === name),
+      );
+      checks.push(
+        check(
+          'migrations',
+          !!registered.length && !missing.length,
+          '核对迁移注册及缺失项 ' + missing.join(', '),
+        ),
+      );
+    } finally {
+      db.destroy();
+    }
+  } catch {
+    checks.push(
+      check(
+        checks.length ? 'migrations' : 'mysql',
+        false,
+        '检查本机 MySQL 连接和 migrations 表只读访问权限',
+      ),
+    );
+  }
+  try {
+    const { Redis } = await import('ioredis');
+    const redis = new Redis({
+      host: env.REDIS_HOST,
+      port: env.REDIS_PORT,
+      password: env.REDIS_PASSWORD || undefined,
+      db: env.REDIS_DB,
+      connectTimeout: 3000,
+      commandTimeout: 3000,
+      retryStrategy: () => null,
+      lazyConnect: true,
+      enableReadyCheck: false,
+    });
+    redis.on('error', () => undefined);
+    try {
+      await redis.connect();
+      checks.push(
+        check('redis', (await redis.ping()) === 'PONG', '检查本机 Redis PING'),
+      );
+    } finally {
+      redis.disconnect();
+    }
+  } catch {
+    checks.push(check('redis', false, '检查本机 Redis 连接与 PING 权限'));
+  }
+  return checks;
+}

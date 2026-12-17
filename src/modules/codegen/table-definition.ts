@@ -98,6 +98,17 @@ export function tableDefinition(
         ? [{ name: snake(foreignKey), type: 'bigint', unsigned: true }]
         : []),
       ...c.fields.map(field),
+      ...(c.options?.reviewLines
+        ? [
+            {
+              name: 'review_total',
+              type: 'decimal',
+              precision: 16,
+              scale: 2,
+              default: '0.00',
+            },
+          ]
+        : []),
       ...(c.options?.reviewFields
         ? [
             {

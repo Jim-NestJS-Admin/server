@@ -1,0 +1,59 @@
+import {
+  apiHash,
+  registeredMigrations,
+  localChecks,
+  projectDoctor,
+} from './project-doctor.js';
+import { readFileSync } from 'node:fs';
+import { modulePlan } from './module-plan.js';
+import { renderServer } from '../modules/codegen/render-server.js';
+import {
+  specToConfig,
+  validateSpec,
+  type ModuleSpec,
+} from '../modules/codegen/module-spec.js';
+const supply = JSON.parse(
+  readFileSync('.agents/skills/jim-approval/references/supply.json', 'utf8'),
+) as ModuleSpec;
+it('契约忽略对象键顺序，保留数组顺序', () => {
+  expect(apiHash('{"b":0,"a":[1,2]}')).toBe(apiHash('{"a":[1,2],"b":0}'));
+  expect(apiHash('[1,2]')).not.toBe(apiHash('[2,1]'));
+});
+it('缺少本机环境时报告修复指引，不连接数据库', async () => {
+  expect(projectDoctor('missing-server').ready).toBe(false);
+  expect(await localChecks('missing-server')).toEqual([
+    expect.objectContaining({ name: 'live.guard', status: 'fail' }),
+  ]);
+  const text = readFileSync('src/scripts/bootstrap-local.ts', 'utf8');
+  const names = registeredMigrations(text, '');
+  expect(names).toContain('InitialSystem1793926800000');
+  expect(names).not.toContain('CreateOrderTest1814906215522');
+  expect(registeredMigrations(text, "['order']")).toContain(
+    'CreateOrderTest1814906215522',
+  );
+});
+it('领用单生成与离线规划共用明细和核价契约', () => {
+  expect(validateSpec(supply)).toEqual([]);
+  expect(modulePlan(supply)).toMatchObject({
+    valid: true,
+    document: {
+      total: 'reviewTotal',
+      preventSelfReview: true,
+      lines: { resource: 'line' },
+    },
+  });
+  const files = renderServer(specToConfig(supply), 0);
+  expect(files.find((f) => f.path.endsWith('.review.ts'))?.content).toContain(
+    'readonly lines',
+  );
+  expect(files.some((f) => f.content.includes('review_total'))).toBe(true);
+  for (const line of [
+    { fields: ['quantity', 'unitPrice'] },
+    { quantity: 'item' },
+    { unitPrice: 'quantity' },
+  ]) {
+    const invalid = structuredClone(supply);
+    Object.assign(invalid.options!.reviewLines!, line);
+    expect(validateSpec(invalid).length).toBeGreaterThan(0);
+  }
+});

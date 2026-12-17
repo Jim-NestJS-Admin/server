@@ -2813,7 +2813,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     const definition = (hooks: string[]) =>
       post('workflow/definition/add', token, {
         data: {
-          name: '时长复核',
+          name: hooks.includes('no-self-review.v1') ? '独立复核' : '时长复核',
           category: '行政',
           description: '核对时长',
           formDefinitionId: form.id,
@@ -2867,6 +2867,17 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       total: 1.5,
       reason: '首日上午在岗',
     };
+    // 同一申请人兼任审批人，仅启用禁自审的流程拒绝启动，原有节点不受影响。
+    const guarded = (await definition(['no-self-review.v1']).expect(200)).body
+      .data;
+    await post('workflow/definition/publish', token, {
+      id: guarded.id,
+      version: guarded.version,
+    }).expect(200);
+    await post('workflow/instance/start-application', token, {
+      definitionId: guarded.id,
+      values: { period },
+    }).expect(400);
     const start = (automatic: number) =>
       post('workflow/instance/start-application', token, {
         definitionId: def.id,

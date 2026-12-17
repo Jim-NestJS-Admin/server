@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type ts from 'typescript';
 import { crudResourceName } from '../../core/crud/crud-meta.js';
 import type { CodegenConfig } from './codegen.types.js';
-import type { GeneratedFile } from './render-server.js';
+import { reviewLineConfig, type GeneratedFile } from './render-server.js';
 
 /** 前端模板（admin 项目 codegen-templates/，Codex 维护，契约 codegen.md 第 6 节） */
 export interface AdminTemplates {
@@ -73,6 +73,8 @@ export function renderAdmin(
     ),
   };
   const keys = c.options?.reviewFields;
+  const lines = reviewLineConfig(c);
+  const group = c.children?.[0];
   return [
     ...(keys
       ? [
@@ -89,6 +91,20 @@ export function renderAdmin(
                 {
                   source: key,
                   title: c.label,
+                  ...(lines && group
+                    ? {
+                        lines: {
+                          ...lines,
+                          title: group.label,
+                          columns: lines.fields.map((field) => {
+                            const f = group.fields.find(
+                              (x) => x.name === field,
+                            )!;
+                            return { field, label: f.label, type: f.type };
+                          }),
+                        },
+                      }
+                    : {}),
                   labels: Object.fromEntries(
                     c.fields
                       .filter((f) => keys.includes(f.name))

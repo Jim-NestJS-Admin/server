@@ -17,7 +17,7 @@ const camel = (s: string) => pascal(s).replace(/^./, (c) => c.toLowerCase());
 const kebab = (s: string) => s.replace(/_/g, '-');
 const snake = (s: string) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 /** 子表的业务名：表名去掉模块前缀，如 crm_customer_contact → customer_contact */
-const childBusiness = (c: CodegenConfig, table: string) =>
+export const childBusiness = (c: CodegenConfig, table: string) =>
   table.startsWith(`${c.module}_`) ? table.slice(c.module.length + 1) : table;
 /** 文字一律按 JSON 字符串转义写进代码，不会拼成可执行的内容 */
 const lit = (s: unknown) => JSON.stringify(s);
@@ -196,7 +196,14 @@ ${fk}${body}${
 approvalStatus!:'draft'|'running'|'approved'|'returned'|'withdrawn';
 @CrudField({label:'最近审批',edit:'none',form:false,list:false,nullable:true})
 @Column({name:'approval_id',type:'bigint',unsigned:true,nullable:true})
-approvalId!:string|null;`
+approvalId!:string|null;${
+          c.options.reviewLines
+            ? `
+@CrudField({label:'合计金额',edit:'none',form:false})
+@Column({name:'review_total',type:'decimal',precision:16,scale:2,default:'0.00'})
+reviewTotal!:string;`
+            : ''
+        }`
       : ''
   }
 }
@@ -399,16 +406,47 @@ function menu(c: CodegenConfig): string {
 const treeParentOf = (c: CodegenConfig) =>
   c.template === 'tree' ? c.tree?.parentField : undefined;
 
+export function reviewLineConfig(c: CodegenConfig) {
+  const lines = c.options?.reviewLines;
+  if (!lines) return;
+  const child = c.children?.[0];
+  if (
+    !child ||
+    c.template !== 'master-detail' ||
+    c.children?.length !== 1 ||
+    !c.options?.reviewFields ||
+    lines.fields.some(
+      (k) =>
+        !child.fields.some((f) => f.name === k && !f.fieldPerm && !f.nullable),
+    )
+  )
+    throw Error('无效的审批明细配置');
+  return { ...lines, resource: camel(childBusiness(c, child.table)) };
+}
+
 export function renderServer(c: CodegenConfig, stamp: number): GeneratedFile[] {
   const base = `src/modules/${c.module}`;
   const kids: GeneratedFile[] = [];
   if (c.options?.reviewFields) {
     const name = pascal(c.business);
-    const fields = c.options.reviewFields.map((key) => {
+    const lines = reviewLineConfig(c);
+    const fields: {
+      field: string;
+      title: string;
+      queryable: boolean;
+      numeric?: boolean;
+    }[] = c.options.reviewFields.map((key) => {
       const f = c.fields.find((f) => f.name === key);
       if (!f || f.fieldPerm) throw Error('未授权的审批字段');
       return { field: key, title: f.label, queryable: false };
     });
+    if (lines)
+      fields.push({
+        field: 'reviewTotal',
+        title: '合计金额',
+        numeric: true,
+        queryable: true,
+      });
     kids.push({
       project: 'server',
       path: base + '/' + c.business + '.review.ts',
@@ -422,6 +460,7 @@ protected readonly entity=${name}Entity;
 protected readonly source=${lit(c.permPrefix.replace(/:/g, '/'))};
 protected readonly enabledField='enabled';
 protected readonly fields=${JSON.stringify(fields)} as const;
+${lines ? 'protected override readonly lines=' + JSON.stringify(lines) + ' as const;' : ''}
 protected isEnabled(row:${name}Entity){return row.enabled;}
 }
 `,
