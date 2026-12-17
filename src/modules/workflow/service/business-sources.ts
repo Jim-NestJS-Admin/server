@@ -11,6 +11,18 @@ export type DocumentResult = Pick<WorkflowInstance, 'id' | 'businessId'> & {
 };
 interface Source extends WorkflowSource {
   permission: string;
+  previewSubmission?: (
+    id: string,
+    manager: EntityManager,
+  ) => Promise<{
+    id: string;
+    version: number;
+    definitionId: string;
+    revision: number;
+    name: string | null;
+    fields: Record<string, unknown>;
+    total?: string;
+  }>;
   preventSelfReview?: boolean;
   read: (
     versionId: string,
@@ -35,6 +47,9 @@ export class BusinessSources {
     if (this.sources.has(source.businessType))
       throw new Error('单据类型重复注册');
     this.sources.set(source.businessType, source);
+  }
+  supportsSubmission(type: string) {
+    return !!this.sources.get(type)?.previewSubmission;
   }
   async catalog() {
     const { codes } = await this.permissions.permissions();

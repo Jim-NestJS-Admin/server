@@ -30,6 +30,6 @@ description: 在 Jim NestJS Admin 中从需求或已有表设计、预览、生�
 
 ## 从规划到验收
 
-先在 server 构建，运行 `node dist/scripts/codegen-mcp.js --offline`。用 module_dependencies 展开依赖，search_guide 和 read_guide 查询[本地中文指南](references/guide.zh.md)或[英文指南](references/guide.en.md)。区分 version（指南摘要）和 contract（本地 OpenAPI 摘要），缺契约先报告。inspect_module 与 CLI 的 `jim plan` 共用 installation.steps。离线模式不提供预览写入或命令执行。
+先在 server 构建，运行 `node dist/scripts/codegen-mcp.js --offline`。用 module_dependencies 展开依赖，search_guide 和 read_guide 查询[本地中文指南](references/guide.zh.md)或[英文指南](references/guide.en.md)。区分 version（指南摘要）和 contract（本地 OpenAPI 摘要），缺契约先报告。inspect_module 与 CLI 的 `jim plan` 共用 installation.steps。离线模式不提供 preview_spec、write_spec 或命令执行。写入后先调用 preview_install，再从 server 运行 pnpm jim install spec.json。核对摘要及三个登记文件后，才用相同参数加 --apply <digest>。--requires area/item 声明其他已安装组件，--disable 停用且保留数据。重建前后端再重启。数据库迁移、菜单同步和授权独立确认。
 
 在可信开发项目中再用完整 stdio，核对 preview_spec 冲突、指纹和授权后才能 write_spec。run_checks 执行前后端固定脚本，失败时本地复查。跳过、缺少证据、未运行端到端或浏览器时不要宣称已全部验收。

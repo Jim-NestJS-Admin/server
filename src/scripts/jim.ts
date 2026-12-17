@@ -22,10 +22,12 @@ import { supplier } from './codegen-guide.js';
 import { auditEvidence, auditModule } from './module-audit.js';
 import { catalog, resolveModules } from './module-catalog.js';
 import { searchGuide, readGuide } from './local-guide.js';
+import { reviewSteps } from './review-assistant.js';
+import { installation } from './module-install.js';
 import { modulePlan } from './module-plan.js';
 
 const help =
-  'npm run jim -- modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,order,supplier] [--apply]';
+  'npm run jim -- workflow | install <spec.json> [--requires area/key,...] [--disable] [--apply digest] | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,order,supplier] [--apply]';
 export function selectModules(list: string | undefined) {
   const modules = new Set(
     list === undefined ? [] : list.split(',').map((s) => s.trim()),
@@ -122,6 +124,16 @@ function runJimAudit(args: string[], server: string) {
 export function runJim(argv: string[], server = process.cwd()) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === '--help') return { help };
+  if (cmd === 'workflow') {
+    if (rest.length) throw Error(help);
+    return {
+      mode: 'offline',
+      steps: reviewSteps,
+      host: 'dist/scripts/review-assistant.js',
+      prompt: 'review-submission',
+      automaticConfirmation: false,
+    };
+  }
   if (cmd === 'modules') {
     if (rest.length > 1) throw Error(help);
     return {
@@ -177,6 +189,24 @@ export function runJim(argv: string[], server = process.cwd()) {
       sources,
       ready: report.ready && clean,
     };
+  }
+  if (cmd === 'install') {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: {
+        requires: { type: 'string' },
+        disable: { type: 'boolean' },
+        apply: { type: 'string' },
+      },
+    });
+    if (positionals.length !== 1 || !positionals[0].endsWith('.json'))
+      throw Error(help);
+    return installation(
+      server,
+      JSON.parse(readFileSync(positionals[0], 'utf8')),
+      { ...values, requires: values.requires?.split(',') },
+    );
   }
   if (cmd === 'audit') return runJimAudit(rest, server);
   if (cmd === 'plan') {
@@ -283,7 +313,7 @@ export function runJim(argv: string[], server = process.cwd()) {
       '1. server 和 admin 分别初始化 Git 并运行 pnpm install --frozen-lockfile。Use separate Git repositories. 导出 OpenAPI 后先核对并在 server 提交，再运行前端 gen:api。Commit the reviewed server contract before generating the client.',
       '2. Copy .env.example locally. 配置独立 MySQL、测试库、Redis 和随机密钥，禁止提交 .env。确认目标后运行 pnpm bootstrap:local。',
       '3. server: pnpm build && pnpm jim doctor. Start server and admin separately. 按需配置业务租户、菜单、套餐和角色。',
-      '4. node dist/scripts/jim.js plan supplier --approval → inspect_module → preview_spec → review → write_spec → audit. Review individual files before writing.',
+      '4. node dist/scripts/jim.js plan supplier --approval → inspect_module → preview_spec → review → write_spec → preview_install → jim install spec.json → audit. Review individual files before writing.',
       '5. 复核工作流、历史快照和字段权限，测试桌面、中英文及窄屏。Never grant menus automatically.',
       '6. pnpm jim modules member → pnpm jim docs approval --lang en → pnpm jim read approval --lang en. 查看依赖与当前版本的本地指南。',
       'Skills: https://github.com/Jim-NestJS-Admin/skills',

@@ -5,5 +5,6 @@
 ## generator 生成与安装
 先 module_dependencies 查看依赖，例如 member 需要 cms。用 inspect_module 或 pnpm jim plan spec.json 核对 installation.steps。--approval 只附加接入建议，生成审批需要显式设置 reviewFields。离线工具不会读取数据库。
 用开发环境的 preview_spec 复核差异。仅经确认后将同一规格和指纹交给 write_spec。登记模块、迁移、菜单、导航与双语文案，更新 OpenAPI 和客户端。迁移执行和权限变更需独立授权。
+写入后先调用 preview_install，再从 server 运行 pnpm jim install spec.json。核对摘要及三个登记文件后，才用相同参数加 --apply <digest>。--requires area/item 声明其他已安装组件，--disable 停用且保留数据。重建前后端再重启。数据库迁移、菜单同步和授权独立确认。
 ## verification 检查与验收
 运行 project_doctor 和 audit_module。audit_module 未就绪时返回 isError=true，查看 ready 和缺项。grants 只传权限码。run_checks 会执行受信任项目的固定脚本，先确认项目来源。缺少运行证据时不能声称已上线。测试审批权限、撤权、失败回滚、并发、桌面和窄屏。业务 MCP 和开发工具不共享访问令牌。

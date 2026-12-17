@@ -67,7 +67,8 @@ export function auditModule(
         ...new Set([...required, ...(plan.review?.requiredPermissions ?? [])]),
       ].filter((p) => !grants.includes(p))
     : null;
-  const bootstrap = read('src/scripts/bootstrap-local.ts');
+  const registry = read('src/installed.ts');
+  const bootstrap = read('src/scripts/bootstrap-local.ts') + registry;
   const files = safe('src/database/migrations');
   const migrations = files
     ? readdirSync(files).filter((f) => /^\d{13}-[\w-]+\.ts$/.test(f))
@@ -134,8 +135,12 @@ export function auditModule(
       selected.includes("'" + example + "'") ||
       selected.includes('"' + example + '"'),
     appModule:
-      !!imported &&
-      app.split('@Module(').at(-1)?.includes(imported[1]) === true,
+      (app.includes('...installedModules') &&
+        registry.includes(
+          'modules/' + spec.moduleName + '/' + spec.businessName + '.module.js',
+        )) ||
+      (!!imported &&
+        app.split('@Module(').at(-1)?.includes(imported[1]) === true),
     migrations: states.every(
       (x) => (x.afterMetadata || x.metadataProvider !== null) && x.registered,
     ),

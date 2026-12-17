@@ -164,6 +164,10 @@ export async function localChecks(server: string): Promise<Check[]> {
         readFileSync(join(server, 'src/scripts/bootstrap-local.ts'), 'utf8'),
         readFileSync(join(server, 'src/examples.ts'), 'utf8'),
       );
+      const installed = readFileSync(join(server, 'src/installed.ts'), 'utf8');
+      registered.push(
+        ...new Set(installed.match(/\bCreate\w+\d{13}\b/g) ?? []),
+      );
       const missing = registered.filter(
         (name) => !applied.some((row) => row.name === name),
       );
