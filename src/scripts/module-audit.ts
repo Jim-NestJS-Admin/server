@@ -76,7 +76,7 @@ export function auditModule(
     spec.tableName,
     ...(spec.children ?? []).map((child) => child.tableName),
   ];
-  const states = tables.map((table) => {
+  const tableFiles = tables.map((table) => {
     const name = table.replace(/(^|_)([a-z0-9])/g, (_, p, c: string) =>
       c.toUpperCase(),
     );
@@ -92,6 +92,25 @@ export function auditModule(
         bootstrap.split('Create' + name + id).length >= 3,
     };
   });
+  // 已落库的旧项目不能重排迁移。只认已登记、在业务表之前显式建元数据表的迁移。
+  const provider = tableFiles
+    .filter((x) => x.registered && x.file && !x.afterMetadata)
+    .map((x) => x.file!)
+    .sort()
+    .find((f) => {
+      const up = read('src/database/migrations/' + f)
+        .split(/async\s+up\s*\(/)[1]
+        ?.split(/async\s+down\s*\(/)[0];
+      const firstTable = up?.match(
+        /await\s+\w+\.createTable\s*\(\s*new Table\s*\(\s*\{\s*name:\s*['"]([^'"]+)['"]/,
+      );
+      return firstTable?.[1] === 'typeorm_metadata';
+    });
+  const states = tableFiles.map((x) => ({
+    ...x,
+    metadataProvider:
+      x.file && provider && provider <= x.file ? provider : null,
+  }));
   const controller = read(
     base + 'controller/admin/' + spec.businessName + '.controller.ts',
   );
@@ -117,7 +136,9 @@ export function auditModule(
     appModule:
       !!imported &&
       app.split('@Module(').at(-1)?.includes(imported[1]) === true,
-    migrations: states.every((x) => x.afterMetadata && x.registered),
+    migrations: states.every(
+      (x) => (x.afterMetadata || x.metadataProvider !== null) && x.registered,
+    ),
     menu: component === plan.component && !missingMenu.length,
     approval:
       !plan.review ||

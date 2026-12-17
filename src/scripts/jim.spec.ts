@@ -160,3 +160,32 @@ it('实际权限缺口、未发布来源与程序注册分开核对', () => {
     },
   });
 });
+
+it('旧项目在业务表前显式创建元数据表可通过，缺失时阻断', () => {
+  const root = mkdtempSync(join(tmpdir(), 'jim-legacy-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, 'src/database/migrations');
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(join(root, 'src/scripts'));
+  const name = '1792193351160-CreatePurchasingSupplier';
+  writeFileSync(
+    join(root, 'src/scripts/bootstrap-local.ts'),
+    "import {CreatePurchasingSupplier1792193351160} from '../database/migrations/" +
+      name +
+      ".js';const migrations=[CreatePurchasingSupplier1792193351160];",
+  );
+  const file = join(dir, name + '.ts');
+  const check = (table: string, ok: boolean) => {
+    writeFileSync(
+      file,
+      "async up(q){ await q.createTable(new Table({ name: '" +
+        table +
+        "' })); }",
+    );
+    expect(auditModule(supplier, false, [], root)).toMatchObject({
+      checks: { migrations: ok },
+    });
+  };
+  check('purchasing_supplier', false);
+  check('typeorm_metadata', true);
+});
