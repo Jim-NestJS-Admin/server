@@ -3173,7 +3173,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         db.transaction((m) => original(spy.mock.calls[0]![0], m)),
       );
       expect(await records()).toMatchObject([
-        { instanceId: id, date, applicantId: users[0] },
+        { instanceId: id, date, endDate: null, applicantId: users[0] },
       ]);
     } finally {
       failures.mockRestore();
@@ -3182,6 +3182,140 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       spy.mockRestore();
     }
   });
+  it('T90 多日请假在发起、重提和审批改期时校验区间，按最终值只登记一次', async () => {
+    const token = tokens[0]!;
+    const run = <T>(fn: () => Promise<T>) =>
+      context.run({ tenantId: tenants[0] }, fn);
+    await run(() => app.get(CodeRuleService).ensureDocumentDefaults());
+    const form = (
+      await post('form/definition/add', token, {
+        data: {
+          name: '区间请假',
+          designer: {
+            schemaVersion: 1,
+            rule: ['leaveStart', 'leaveEnd'].map((field, i) => ({
+              type: 'datePicker',
+              field,
+              title: i ? '结束日期' : '开始日期',
+              props: { valueFormat: 'YYYY-MM-DD' },
+              $required: true,
+            })),
+          },
+        },
+      }).expect(200)
+    ).body.data;
+    const flow = (
+      await post('workflow/definition/add', token, {
+        data: {
+          name: '请假日期复核',
+          category: '人事',
+          formDefinitionId: form.id,
+          designer: {
+            schemaVersion: 1,
+            attendanceDateField: 'leaveStart',
+            attendanceEndDateField: 'leaveEnd',
+            nodes: [
+              {
+                id: 'review',
+                name: '核对',
+                type: 'approve',
+                actor: { type: 'users', ids: [peerId] },
+                mode: 'all',
+                empty: 'stop',
+                skipRepeated: false,
+                rejectTo: 'applicant',
+                fieldPermissions: {
+                  leaveStart: 'readonly',
+                  leaveEnd: 'editable',
+                },
+              },
+            ],
+          },
+        },
+      }).expect(200)
+    ).body.data;
+    await post('workflow/definition/publish', token, {
+      id: flow.id,
+      version: flow.version,
+    }).expect(200);
+    const start = (leaveEnd: string) =>
+      post('workflow/instance/start-application', token, {
+        definitionId: flow.id,
+        values: { leaveStart: '2028-02-29', leaveEnd },
+      });
+    await start('2028-02-28').expect(400);
+    const id = (await start('2028-02-29').expect(200)).body.data.id;
+    const task = async () =>
+      (
+        await post('workflow/task/page', peerToken, {
+          eq: { instanceId: id, status: 'pending', kind: 'approve' },
+        }).expect(200)
+      ).body.data.list[0];
+    const initial = await task();
+    await post('workflow/task/reject', peerToken, {
+      id: initial.id,
+      version: initial.version,
+      comment: '补充结束时间',
+    }).expect(200);
+    const show = async () =>
+      (await post('workflow/instance/document', token, { id }).expect(200)).body
+        .data;
+    const version = (await show()).instance.version;
+    const resubmit = (leaveEnd: string) =>
+      post('workflow/instance/resubmit', token, {
+        id,
+        version,
+        values: { leaveEnd },
+      });
+    await resubmit('2028-02-28').expect(400);
+    await resubmit('2028-03-01').expect(200);
+    const review = await task();
+    const approve = (leaveEnd: string) =>
+      post('workflow/task/approve', peerToken, {
+        id: review.id,
+        version: review.version,
+        values: { leaveEnd },
+        comment: '核对结束日期',
+      });
+    await approve('2028-02-27').expect(400);
+    expect((await task()).version).toBe(review.version);
+    await approve('2028-03-03').expect(200);
+    expect((await show()).attendanceStatus).toBe('pending');
+    const worker = app.get(NotifyWorkerService);
+    await run(async () => {
+      for (let i = 0; i < 12; i++) await worker['consume']();
+      const records = await repos
+        .for(AttendanceLeave)
+        .query('r')
+        .andWhere('r.instanceId = :id', { id })
+        .getMany();
+      expect(records).toMatchObject([
+        { date: '2028-02-29', endDate: '2028-03-03', applicantId: users[0] },
+      ]);
+      const row = records[0]!;
+      await expect(
+        db.transaction((manager) =>
+          app.get(AttendanceResult).approved(
+            {
+              businessId: row.submissionId,
+              eventKey: row.eventKey,
+              leave: {
+                instanceId: id,
+                submissionId: row.submissionId,
+                orgId: row.orgId,
+                applicantId: row.applicantId,
+                date: row.date,
+                endDate: '2028-03-04',
+              },
+            },
+            manager,
+          ),
+        ),
+      ).rejects.toThrow('考勤结果不一致');
+    });
+    expect((await show()).attendanceStatus).toBe('recorded');
+  });
+
   it('T89 租户查询、认领和退避写入失败不阻塞其他计时器', async () => {
     const scheduler = app.get(WorkflowTimerService);
     const timers = repos.for(WorkflowTimer);

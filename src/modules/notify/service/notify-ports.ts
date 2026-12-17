@@ -24,6 +24,7 @@ export interface ApprovedLeave {
   submissionId: string;
   applicantId: string;
   date: string;
+  endDate?: string;
   orgId: string | null;
 }
 export interface WorkflowBusinessConsumer {

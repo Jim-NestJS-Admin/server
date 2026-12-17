@@ -333,6 +333,7 @@ export class WorkflowRecord extends BaseEntity {
 export class WorkflowOutbox extends BaseEntity {
   @Column({ type: 'json', nullable: true }) attendance!: {
     date: string;
+    endDate?: string;
     applicantId: string;
     submissionId: string;
     orgId: string | null;

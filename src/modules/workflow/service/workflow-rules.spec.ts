@@ -247,3 +247,42 @@ it('T93 返回驳回节点只适用无办理表单的单人直线流程', () => 
   ])
     expect(() => resume(patch)).toThrow();
 });
+
+it('考勤区间必须绑定两个不同的可读必填日期，旧单日流程无需结束字段', () => {
+  const fields = ['start', 'end', 'other'].map(
+    (field) =>
+      ({
+        field,
+        visible: true,
+        type: 'date',
+        required: true,
+      }) as typeof mainField,
+  );
+  const checked = (
+    start?: string,
+    end?: string,
+    limits: Record<string, 'hidden'> = {},
+  ) =>
+    parseWorkflow(
+      {
+        schemaVersion: 1,
+        nodes: [step],
+        ...(start ? { attendanceDateField: start } : {}),
+        ...(end ? { attendanceEndDateField: end } : {}),
+      },
+      fields,
+      'editable',
+      limits,
+    ).designer;
+  expect(checked('start').attendanceEndDateField).toBeUndefined();
+  expect(checked('start', 'end').attendanceEndDateField).toBe('end');
+  expect(() => checked(undefined, 'end')).toThrow();
+  expect(() => checked('start', 'start')).toThrow();
+  expect(() => checked('start', 'missing')).toThrow();
+  expect(() => checked('start', 'end', { end: 'hidden' })).toThrow();
+  expect(compileWorkflow(checked('start', 'end'), 'wf_leave').digest).not.toBe(
+    compileWorkflow(checked('start', 'other'), 'wf_leave').digest,
+  );
+  fields[1]!.required = false;
+  expect(() => checked('start', 'end')).toThrow();
+});

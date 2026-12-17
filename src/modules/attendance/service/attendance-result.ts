@@ -34,6 +34,7 @@ export class AttendanceResult
       if (
         found.eventKey !== eventKey ||
         found.date !== leave.date ||
+        found.endDate !== (leave.endDate ?? null) ||
         found.applicantId !== leave.applicantId ||
         found.submissionId !== leave.submissionId ||
         found.orgId !== leave.orgId

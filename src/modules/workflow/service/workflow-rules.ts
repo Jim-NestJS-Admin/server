@@ -111,6 +111,7 @@ export function parseWorkflow(
   const root = object(structuredClone(input), 'data.designer', [
     'schemaVersion',
     'attendanceDateField',
+    'attendanceEndDateField',
     'resumeRejected',
     'subprocessId',
     'nodes',
@@ -662,8 +663,21 @@ export function parseWorkflow(
       );
     designer.resumeRejected = root.resumeRejected;
   }
-  if (root.attendanceDateField !== undefined) {
-    const key = root.attendanceDateField;
+  if (
+    root.attendanceEndDateField !== undefined &&
+    (root.attendanceDateField === undefined ||
+      root.attendanceDateField === root.attendanceEndDateField)
+  )
+    workflowInvalid(
+      'data.designer.attendanceEndDateField',
+      '请先选择请假开始日期，再选择不同的结束日期字段',
+    );
+  for (const prop of [
+    'attendanceDateField',
+    'attendanceEndDateField',
+  ] as const) {
+    const key = root[prop];
+    if (key === undefined) continue;
     const field = typeof key === 'string' ? fieldMap.get(key) : undefined;
     if (
       !field ||
@@ -676,10 +690,10 @@ export function parseWorkflow(
       field.generated
     )
       workflowInvalid(
-        'data.designer.attendanceDateField',
+        'data.designer.' + prop,
         '请为请假考勤选择主表单的必填日期字段',
       );
-    designer.attendanceDateField = field.field;
+    designer[prop] = field.field;
   }
   // 独立办理表各写一份，共享主表的同一字段不能由并发任务覆盖。
   function writes(items: WorkflowNode[]): Set<string> {

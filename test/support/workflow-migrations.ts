@@ -3,6 +3,7 @@ import type { DataSource, QueryRunner, Table, TableColumn } from 'typeorm';
 import { expect } from 'vitest';
 import { WorkflowDeadline1814906215540 } from '../../src/database/migrations/1814906215540-WorkflowDeadline.js';
 import { AttendanceLeave1814906215541 } from '../../src/database/migrations/1814906215541-AttendanceLeave.js';
+import { AttendancePeriod1814906215543 } from '../../src/database/migrations/1814906215543-AttendancePeriod.js';
 import { WorkflowDelegation1814906215542 } from '../../src/database/migrations/1814906215542-WorkflowDelegation.js';
 import { assertTestDatabase } from './test-database.js';
 
@@ -80,6 +81,21 @@ export async function verifyWorkflowMigrations(db: DataSource) {
     await query(record);
     await expect(query(record)).rejects.toMatchObject({ code: 'ER_DUP_ENTRY' });
     await expect(leave.down(isolated)).rejects.toThrow('不允许回退');
+
+    const period = new AttendancePeriod1814906215543();
+    await period.up(isolated);
+    expect(await query('SELECT end_date FROM attendance_leave')).toEqual([
+      { end_date: null },
+    ]);
+    await period.down(isolated);
+    await period.up(isolated);
+    await query(
+      "UPDATE wf_outbox SET attendance=JSON_OBJECT('endDate','2026-01-03') WHERE id=1",
+    );
+    await expect(period.down(isolated)).rejects.toThrow('不允许回退');
+    await query('UPDATE wf_outbox SET attendance=NULL WHERE id=1');
+    await query("UPDATE attendance_leave SET end_date='2026-01-03'");
+    await expect(period.down(isolated)).rejects.toThrow('不允许回退');
 
     await delegation.up(isolated);
     await delegation.down(isolated);

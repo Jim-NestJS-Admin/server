@@ -154,6 +154,10 @@ export class WorkflowDesignerDto {
   @ApiPropertyOptional() resumeRejected?: boolean;
   @ApiPropertyOptional({ description: '请假考勤对应的主单日期字段' })
   attendanceDateField?: string;
+  @ApiPropertyOptional({
+    description: '请假结束日期字段，包含当日，省略时按单日登记',
+  })
+  attendanceEndDateField?: string;
   @ApiProperty({ enum: [1] }) schemaVersion!: 1;
   @ApiProperty({
     type: () => [WorkflowNode],

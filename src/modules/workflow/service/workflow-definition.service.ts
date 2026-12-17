@@ -411,12 +411,17 @@ export class WorkflowDefinitionService
         Object.entries(limits).map(([field, policy]) => [field, policy.cap]),
       ),
     );
-    const date = result.designer.attendanceDateField;
-    if (date && form.linkageTargets.includes(date))
-      workflowInvalid(
-        'data.designer.attendanceDateField',
-        '考勤日期不能是联动规则的目标',
-      );
+    for (const prop of [
+      'attendanceDateField',
+      'attendanceEndDateField',
+    ] as const) {
+      const date = result.designer[prop];
+      if (date && form.linkageTargets.includes(date))
+        workflowInvalid(
+          'data.designer.' + prop,
+          '考勤日期不能是联动规则的目标',
+        );
+    }
     return result;
   }
   protected override async beforeAdd(

@@ -1397,6 +1397,8 @@ export class WorkflowRuntimeService {
     for (const task of completed)
       (approvedBy[task.nodeId] ??= []).push(task.assigneeId);
     if (signal && approver) (approvedBy[signal.nodeId] ??= []).push(approver);
+    const effectiveValues = { ...values, ...instance.formChanges };
+    const attendance = this.attendancePeriod(instance, effectiveValues);
     const advanced = await advanceWorkflow({
       code: instance.code,
       revision: instance.revision,
@@ -1405,7 +1407,7 @@ export class WorkflowRuntimeService {
       digest: instance.digest,
       compilerVersion: instance.compilerVersion,
       actors,
-      values: { ...values, ...instance.formChanges },
+      values: effectiveValues,
       applicantOrgId: instance.applicantOrgId,
       applicantRoles: instance.applicantRoles,
       approvedBy,
@@ -1416,12 +1418,45 @@ export class WorkflowRuntimeService {
     instance.decisions = advanced.decisions;
     for (const nodeId of advanced.entered)
       instance.actors[nodeId] = actors[nodeId]!;
-    return advanced;
+    return { ...advanced, attendance };
+  }
+
+  // 发起、重提和节点补填均使用这次推进的主单快照，避免回写时再读一版。
+  private attendancePeriod(
+    instance: WorkflowInstance,
+    values: Record<string, unknown>,
+  ): WorkflowOutbox['attendance'] {
+    const { attendanceDateField: start, attendanceEndDateField: end } =
+      instance.designer;
+    if (!start) return null;
+    const readDate = (field: string) => {
+      const date = values[field];
+      if (
+        typeof date !== 'string' ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+        !Number.isFinite(Date.parse(date)) ||
+        new Date(date).toISOString().slice(0, 10) !== date ||
+        date < '1000-01-01'
+      )
+        throw crudErrors.badRequest('请填写有效的考勤日期');
+      return date;
+    };
+    const date = readDate(start);
+    const endDate = end ? readDate(end) : undefined;
+    if (endDate && endDate < date)
+      throw crudErrors.badRequest('请假结束日期不能早于开始日期');
+    return {
+      date,
+      ...(endDate ? { endDate } : {}),
+      applicantId: instance.applicantId,
+      submissionId: this.formSubmission(instance),
+      orgId: instance.applicantOrgId,
+    };
   }
 
   private async sync(
     instance: WorkflowInstance,
-    advanced: WorkflowAdvance,
+    advanced: WorkflowAdvance & { attendance: WorkflowOutbox['attendance'] },
     manager: EntityManager,
   ) {
     const tasks = await this.repos
@@ -1529,29 +1564,6 @@ export class WorkflowRuntimeService {
       }
     }
     if (advanced.ended) {
-      let attendance: WorkflowOutbox['attendance'] = null;
-      const key = instance.designer.attendanceDateField;
-      if (key) {
-        const submissionId = this.formSubmission(instance);
-        const { row } = await this.document(instance, () =>
-          this.submissions.workflowSnapshot(submissionId, manager),
-        );
-        const date = { ...row.values, ...instance.formChanges }[key];
-        if (
-          typeof date !== 'string' ||
-          !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
-          !Number.isFinite(Date.parse(date)) ||
-          new Date(date).toISOString().slice(0, 10) !== date ||
-          date < '1000-01-01'
-        )
-          throw crudErrors.badRequest('请填写有效的考勤日期');
-        attendance = {
-          date,
-          applicantId: instance.applicantId,
-          submissionId,
-          orgId: instance.applicantOrgId,
-        };
-      }
       await this.event(
         instance,
         'instance.approved',
@@ -1559,7 +1571,7 @@ export class WorkflowRuntimeService {
         null,
         manager,
         '',
-        attendance,
+        advanced.attendance,
       );
       await this.event(
         instance,
