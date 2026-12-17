@@ -97,6 +97,8 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
         arguments: { spec: supplier, approval: true, grants: [] },
       }),
     );
+    expect(audit.isError).toBe(true);
+    expect(audit.structuredContent).toEqual(JSON.parse(audit.content[0].text));
     expect(JSON.parse(audit.content[0].text)).toMatchObject({
       scope: 'static',
       ready: false,

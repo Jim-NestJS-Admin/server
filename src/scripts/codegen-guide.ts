@@ -191,7 +191,8 @@ export function registerGuide(server: McpServer) {
       );
       return {
         content: [{ type: 'text', text: JSON.stringify(result) }],
-        isError: !result.valid,
+        structuredContent: result,
+        isError: !result.valid || !result.ready,
       };
     },
   );

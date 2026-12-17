@@ -47,6 +47,8 @@ export function modulePlan(input: unknown, approval = false) {
         },
         {
           id: 'contract',
+          beforeClient:
+            '导出后先核对契约并在后端建立真实 Git 提交。新项目仅 git init 无法提供来源版本。',
           commands: [
             'server: pnpm openapi:export',
             'admin: pnpm gen:api',

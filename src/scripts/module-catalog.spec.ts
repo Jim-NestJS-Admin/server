@@ -33,6 +33,10 @@ it('中英文指南只允许固定主题和有效偏移，计划不执行', () =
       mode: 'preview',
       steps: expect.arrayContaining([
         expect.objectContaining({
+          id: 'contract',
+          beforeClient: expect.stringContaining('Git'),
+        }),
+        expect.objectContaining({
           id: 'migrations',
           requiresConfirmation: true,
         }),

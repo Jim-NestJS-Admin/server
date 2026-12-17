@@ -280,7 +280,7 @@ export function runJim(argv: string[], server = process.cwd()) {
     join(target, 'START.md'),
     [
       '# Jim · Local development / 本地开发',
-      '1. server 和 admin 分别初始化 Git 并运行 pnpm install --frozen-lockfile。Use separate Git repositories.',
+      '1. server 和 admin 分别初始化 Git 并运行 pnpm install --frozen-lockfile。Use separate Git repositories. 导出 OpenAPI 后先核对并在 server 提交，再运行前端 gen:api。Commit the reviewed server contract before generating the client.',
       '2. Copy .env.example locally. 配置独立 MySQL、测试库、Redis 和随机密钥，禁止提交 .env。确认目标后运行 pnpm bootstrap:local。',
       '3. server: pnpm build && pnpm jim doctor. Start server and admin separately. 按需配置业务租户、菜单、套餐和角色。',
       '4. node dist/scripts/jim.js plan supplier --approval → inspect_module → preview_spec → review → write_spec → audit. Review individual files before writing.',

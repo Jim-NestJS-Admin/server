@@ -45,18 +45,25 @@ export class McpPrimitivesService {
     name: 'list_resources',
     outputSchema,
     description:
-      '列出当前权限、scope及租户策略允许的资源。结构 URI 为 jim-admin://schema/{resource}',
-    inputSchema: z.object({}),
+      '列出当前授权下的资源。review 可选返回需复核的高风险及推断动作。结构 URI 为 jim-admin://schema/{resource}',
+    inputSchema: z.object({ review: z.boolean().optional() }),
     annotations: readOnly,
   })
-  listResources(_input: object, ctx: McpContext) {
-    return this.runTool(ctx, async (identity) => ({
-      resources: [
-        ...new Set(
-          (await this.mcp.visible(identity)).map((action) => action.resource),
-        ),
-      ],
-    }));
+  listResources(input: { review?: boolean }, ctx: McpContext) {
+    return this.runTool(ctx, async (identity) => {
+      const actions = await this.mcp.visible(identity);
+      const resources = [...new Set(actions.map((a) => a.resource))];
+      if (!input.review) return { resources };
+      const review = actions
+        .filter((a) => a.classification !== 'declared')
+        .map(({ resource, action, classification, read }) => ({
+          resource,
+          action,
+          classification,
+          read,
+        }));
+      return { resources, review };
+    });
   }
 
   @Tool({
