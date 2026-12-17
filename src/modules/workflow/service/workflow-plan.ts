@@ -25,7 +25,13 @@ export function validateWorkflowSelections(
   mode: 'draft' | 'preview' | 'start',
 ) {
   const selectable = new Set(
-    nodes.filter((n) => n.actor?.type === 'self_select').map((n) => n.id),
+    nodes
+      .filter(
+        (n) =>
+          n.actor?.type === 'self_select' &&
+          (!n.actor.field || mode === 'preview'),
+      )
+      .map((n) => n.id),
   );
   if (Object.keys(selections).some((key) => !selectable.has(key)))
     throw crudErrors.badRequest('自选审批人只能填写流程声明的自选节点');
@@ -149,6 +155,7 @@ export class WorkflowPlanner {
   ) {
     const actor = node.actor;
     if (actor?.type !== 'self_select' || !actor.candidateType) return;
+    if (actor.candidateType === 'orgs') return;
     return actor.candidateType === 'roles'
       ? this.directory.workflowActors(
           'roles',
@@ -160,6 +167,41 @@ export class WorkflowPlanner {
         )
       : this.directory.workflowEnabledUsers(actor.ids!, manager);
   }
+  async choices(
+    nodes: WorkflowNode[],
+    userId: string,
+    orgId: string | null,
+    manager: EntityManager,
+  ) {
+    const orgs = nodes.some((n) => n.actor?.candidateType === 'orgs')
+      ? await this.directory.workflowOrganizations()
+      : [];
+    const ids = new Map<string, string[]>();
+    for (const node of nodes) {
+      const allowed = await this.candidates(node, userId, orgId, manager);
+      if (allowed) ids.set(node.id, allowed);
+    }
+    const names = await this.directory.workflowMemberSummaries(
+      [...new Set([...ids.values()].flat())],
+      manager,
+    );
+    return new Map(
+      nodes.map(
+        ({ id, actor }) =>
+          [
+            id,
+            actor?.candidateType === 'orgs'
+              ? orgs
+                  .filter((o) => actor.ids!.includes(o.id))
+                  .map((o) => ({ id: o.id, name: o.label }))
+              : ids.get(id)?.flatMap((key) => {
+                  const user = names.get(key);
+                  return user ? [{ id: key, name: user.name }] : [];
+                }),
+          ] as const,
+      ),
+    );
+  }
   async plan(
     input: {
       designer: WorkflowDesignerDto;
@@ -167,6 +209,7 @@ export class WorkflowPlanner {
       applicantOrgId: string | null;
       selections: Record<string, string[]>;
       actors: Record<string, string[]>;
+      mainValues?: Record<string, unknown>;
     },
     manager: EntityManager,
     mode: 'start' | 'preview' = 'start',
@@ -183,15 +226,41 @@ export class WorkflowPlanner {
         actor.type === 'applicant' ||
         actor.type === 'self_select'
       ) {
+        const fieldValue = actor.field
+          ? input.mainValues?.[actor.field]
+          : undefined;
         const selected =
-          actor.type === 'users'
-            ? actor.ids!
-            : actor.type === 'applicant'
-              ? [input.applicantId]
-              : input.selections[node.id];
+          actor.field && mode === 'start'
+            ? typeof fieldValue === 'string'
+              ? [fieldValue]
+              : undefined
+            : actor.type === 'users'
+              ? actor.ids!
+              : actor.type === 'applicant'
+                ? [input.applicantId]
+                : input.selections[node.id];
         if (mode === 'preview' && !selected?.length) continue;
         if (!selected)
           throw crudErrors.badRequest(`请为“${node.name}”选择办理人`);
+        if (actor.field && selected.length !== 1)
+          throw crudErrors.badRequest('主单选人仅支持单选');
+        if (actor.candidateType === 'orgs') {
+          const org = selected[0]!;
+          const leaders = actor.ids!.includes(org)
+            ? await this.directory.workflowActors(
+                'department_leader',
+                input.applicantId,
+                org,
+                [],
+                1,
+                manager,
+              )
+            : [];
+          if (mode === 'start' && !leaders.length)
+            throw crudErrors.badRequest('所选部门不在范围内或缺少有效负责人');
+          actors[node.id] = leaders;
+          continue;
+        }
         const allowed = await this.candidates(
           node,
           input.applicantId,

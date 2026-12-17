@@ -105,23 +105,11 @@ export class WorkflowDefinitionService
           const selections = runtimeNodes(row.designer).filter(
             (n) => n.actor?.type === 'self_select',
           );
-          const candidates = new Map<string, string[]>();
           const { userId, orgId } = this.crud.context.current();
-          if (body.id && userId) {
-            for (const node of selections) {
-              const ids = await this.planner.candidates(
-                node,
-                userId,
-                orgId,
-                manager,
-              );
-              if (ids) candidates.set(node.id, ids);
-            }
-          }
-          const names = await this.directory.workflowMemberSummaries(
-            [...new Set([...candidates.values()].flat())],
-            manager,
-          );
+          const choices =
+            body.id && userId
+              ? await this.planner.choices(selections, userId, orgId, manager)
+              : undefined;
           return {
             id: row.id,
             name: visible.name,
@@ -129,14 +117,12 @@ export class WorkflowDefinitionService
             code: visible.code,
             revision: visible.revision,
             formDefinitionId: row.formDefinitionId,
-            selections: selections.map(({ id, name, minApprovals }) => ({
+            selections: selections.map(({ id, name, minApprovals, actor }) => ({
+              field: actor?.field,
               minApprovals,
               id,
               name,
-              candidates: candidates.get(id)?.flatMap((id) => {
-                const user = names.get(id);
-                return user ? [{ id, name: user.name }] : [];
-              }),
+              candidates: choices?.get(id),
             })),
             ...(body.id
               ? {
@@ -244,10 +230,7 @@ export class WorkflowDefinitionService
     const childId = parsed.designer.subprocessId;
     if (childId) {
       if (businessType || !formDefinitionId)
-        workflowInvalid(
-          'data.designer.subprocessId',
-          '子流程需要绑定同一版本的主表单',
-        );
+        workflowInvalid('data.designer.subprocessId', '子流程必须绑定表单');
       if (
         !(await this.permissionService.permissions()).codes.includes(
           'workflow:definition:info',
@@ -256,8 +239,8 @@ export class WorkflowDefinitionService
         throw crudErrors.notFound();
       const source = await this.select(manager, 'info')
         .andWhere(
-          'e.id=:childId AND e.status=:published AND e.formDefinitionId=:formId',
-          { childId, published: 'published', formId: formDefinitionId },
+          'e.id=:childId AND e.status=:published AND e.formDefinitionId IS NOT NULL',
+          { childId, published: 'published' },
         )
         .setLock('pessimistic_read')
         .getOne();
@@ -272,6 +255,32 @@ export class WorkflowDefinitionService
       )
         throw crudErrors.notFound();
       const child = visible.designer;
+      if (
+        !visible.formDefinitionId ||
+        visible.formDefinitionId !== source.formDefinitionId
+      )
+        throw crudErrors.notFound();
+      const separate = visible.formDefinitionId !== formDefinitionId;
+      if (separate) {
+        const first = child.nodes[0];
+        if (
+          child.nodes.length !== 1 ||
+          first?.type !== 'approve' ||
+          first.taskFormId ||
+          first.allowCollaboration ||
+          first.allowDelegation ||
+          first.empty !== 'stop' ||
+          first.actor?.field ||
+          !(
+            first.actor?.type === 'applicant' ||
+            (first.actor?.type === 'users' && first.actor.ids?.length === 1)
+          )
+        )
+          workflowInvalid(
+            'data.designer.subprocessId',
+            '跨表单子流程请选择只有一个指定成员或发起人审批且未绑定办理表单的版本',
+          );
+      }
       const code = this.saving.getStore()?.code ?? binding.code;
       if (
         source.code === code ||
@@ -297,8 +306,22 @@ export class WorkflowDefinitionService
         );
       if (!requiresApproval(main))
         workflowInvalid('data.designer.nodes', '主流程须包含审批节点');
+      // 不配置字段会继承办理人对主单的普通读取权限，独立填表明确隐藏主单全部字段。
+      const separatePermissions = separate
+        ? Object.fromEntries(
+            (
+              await this.forms.forWorkflow(formDefinitionId, manager)
+            ).fields.map((f) => [f.field, 'hidden' as const]),
+          )
+        : undefined;
       const appended = child.nodes.map((n, index) =>
         Object.assign(structuredClone(n), {
+          ...(separate
+            ? {
+                taskFormId: visible.formDefinitionId,
+                fieldPermissions: separatePermissions,
+              }
+            : {}),
           id: prefix + index,
           name: (
             '[' +
@@ -310,6 +333,8 @@ export class WorkflowDefinitionService
           ).slice(0, 50),
         }),
       );
+      // 跨表单只复用审批节点。主单同名字段不能继承第二张表的读写权限。
+      if (separate) for (const item of appended) delete item.requiredFields;
       parsed = await this.parseForm(
         formDefinitionId,
         Object.assign(parsed.designer, { nodes: [...main, ...appended] }),
@@ -411,6 +436,9 @@ export class WorkflowDefinitionService
         Object.entries(limits).map(([field, policy]) => [field, policy.cap]),
       ),
     );
+    for (const item of runtimeNodes(result.designer))
+      if (item.actor?.field && form.linkageTargets.includes(item.actor.field))
+        workflowInvalid('data.designer.nodes', '选人字段不能是联动目标');
     for (const prop of [
       'attendanceDateField',
       'attendanceEndDateField',

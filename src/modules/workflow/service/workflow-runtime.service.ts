@@ -1013,6 +1013,33 @@ export class WorkflowRuntimeService {
             manager,
           );
         });
+    if (form) {
+      const bound = nodes.filter(
+        (n) =>
+          n.actor?.field &&
+          ['readonly', 'editable'].includes(
+            form.fieldStates[n.actor.field] ?? '',
+          ),
+      );
+      if (bound.length) {
+        const options = await this.planner.choices(
+          bound,
+          instance.applicantId,
+          instance.applicantOrgId,
+          manager,
+        );
+        for (const node of bound) {
+          const field = form.fields.find((f) => f.field === node.actor!.field);
+          if (!field) continue;
+          const mayChoose =
+            applicant && form.fieldStates[field.field] === 'editable';
+          field.options = (options.get(node.id) ?? [])
+            .filter((o) => mayChoose || o.id === form.values[field.field])
+            .map((o) => ({ label: o.name, value: o.id }));
+          field.component = 'select';
+        }
+      }
+    }
     await this.audit.configuration(
       manager,
       'workflow.document.view',
@@ -1444,7 +1471,6 @@ export class WorkflowRuntimeService {
     fresh = false,
     replayPrefix?: readonly string[],
   ) {
-    const actors = await this.planner.plan(instance, manager);
     const values = instance.submissionId
       ? (
           await this.document(instance, () =>
@@ -1459,6 +1485,17 @@ export class WorkflowRuntimeService {
           instance.businessId,
           manager,
         );
+    const actors = await this.planner.plan(
+      {
+        designer: instance.designer,
+        applicantId: instance.applicantId,
+        applicantOrgId: instance.applicantOrgId,
+        selections: instance.selections,
+        actors: instance.actors,
+        mainValues: values,
+      },
+      manager,
+    );
     if (
       !instance.id &&
       !instance.submissionId &&

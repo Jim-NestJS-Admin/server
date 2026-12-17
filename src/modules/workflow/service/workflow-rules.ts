@@ -128,8 +128,15 @@ export function parseWorkflow(
   let requiresManualInput = false;
   let nodeCount = 0,
     approvals = 0;
+  const routingFields = new Set<string>();
   function actor(value: unknown, path: string): WorkflowActor {
-    const a = object(value, path, ['type', 'ids', 'level', 'candidateType']);
+    const a = object(value, path, [
+      'type',
+      'ids',
+      'level',
+      'candidateType',
+      'field',
+    ]);
     if (
       ![
         'users',
@@ -141,10 +148,38 @@ export function parseWorkflow(
       ].includes(String(a.type))
     )
       workflowInvalid(`${path}.type`, '请选择有效的审批人或抄送人来源');
+    if (a.field !== undefined) {
+      const field =
+        typeof a.field === 'string' ? fieldMap.get(a.field) : undefined;
+      if (
+        !field ||
+        !a.candidateType ||
+        field.component !== 'input' ||
+        field.type !== 'string' ||
+        !field.required ||
+        !field.visible ||
+        field.multilingual ||
+        field.multiple ||
+        field.generated ||
+        field.business ||
+        field.reference ||
+        routingFields.has(field.field) ||
+        STATE_RANK[delegable] < STATE_RANK.readonly ||
+        STATE_RANK[fieldLimits?.[field.field] ?? 'editable'] <
+          STATE_RANK.readonly
+      )
+        workflowInvalid(
+          path + '.field',
+          '请选择未被占用的主单必填单行文本字段，并限制候选范围',
+        );
+      routingFields.add(field.field);
+    }
     if (a.candidateType !== undefined) {
       if (
         a.type !== 'self_select' ||
-        (a.candidateType !== 'users' && a.candidateType !== 'roles') ||
+        (a.candidateType !== 'users' &&
+          a.candidateType !== 'roles' &&
+          !(a.candidateType === 'orgs' && a.field)) ||
         a.level !== undefined
       )
         workflowInvalid(path, '仅发起人自选可限制候选成员或角色');
@@ -330,7 +365,23 @@ export function parseWorkflow(
             `${p}.actor`,
             `请配置节点「${String(n.name)}」的办理人员`,
           );
-        actor(n.actor, `${p}.actor`);
+        const source = actor(n.actor, p + '.actor');
+        if (
+          source.field &&
+          (n.type !== 'approve' ||
+            n.empty !== 'stop' ||
+            n.skipRepeated ||
+            n.minApprovals !== undefined ||
+            n.allowTransfer !== false ||
+            n.allowCollaboration ||
+            n.allowDelegation ||
+            (n.timeout as { action?: string } | undefined)?.action ===
+              'supervisor')
+        )
+          workflowInvalid(
+            p + '.actor.field',
+            '主单选人须单人审批，空人停止，不允许自动跳过、转交或协作',
+          );
         if (n.type === 'approve') {
           approvals++;
           if (n.minApprovals !== undefined) {
@@ -734,7 +785,15 @@ export function parseWorkflow(
     }
     return result;
   }
-  if (requiresManualInput) writes(designer.nodes);
+  if (requiresManualInput || routingFields.size) {
+    const writable = writes(designer.nodes);
+    for (const key of routingFields)
+      if (writable.has(key))
+        workflowInvalid(
+          'data.designer.nodes',
+          '选人字段不能在审批节点修改：' + key,
+        );
+  }
   if (!approvals)
     workflowInvalid('data.designer.nodes', '流程至少包含一个审批节点');
   return {

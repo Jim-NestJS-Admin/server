@@ -2536,7 +2536,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       }
     },
   );
-  it('T96 复用已发布流程，必须同一主表单，父子节点独立且不可嵌套', async () => {
+  it('T96 复用已发布流程，跨表单由子流程审批人独立填表，父子节点不可嵌套', async () => {
     const token = tokens[0]!;
     await context.run({ tenantId: tenants[0] }, () =>
       app.get(CodeRuleService).ensureDocumentDefaults(),
@@ -2619,7 +2619,57 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         },
       }).expect(200)
     ).body.data;
-    await add('不同主单', users[0]!, child.id, other.id).expect(404);
+    const separate = (
+      await add('不同主单', users[0]!, child.id, other.id).expect(200)
+    ).body.data;
+    await publish(separate);
+    const instanceId = (
+      await post('workflow/instance/start-application', token, {
+        definitionId: separate.id,
+        values: { memo: '主表内容' },
+      }).expect(200)
+    ).body.data.id;
+    const current = async (who: string) =>
+      (
+        await post('workflow/task/page', who, {
+          eq: { instanceId, status: 'pending', kind: 'approve' },
+        }).expect(200)
+      ).body.data.list[0];
+    const mainTask = await current(token);
+    await post('workflow/task/approve', token, {
+      id: mainTask.id,
+      version: mainTask.version,
+    }).expect(200);
+    const childTask = await current(peerToken);
+    const readChild = async () =>
+      (
+        await post('workflow/instance/document', peerToken, {
+          id: instanceId,
+          taskId: childTask.id,
+        }).expect(200)
+      ).body.data;
+    const second = await readChild();
+    expect(second.taskForm).toMatchObject({
+      definitionId: form.id,
+      values: {},
+    });
+    expect(second.form.values.memo).toBeUndefined();
+    const approval = { id: childTask.id, version: childTask.version };
+    await post('workflow/task/approve', peerToken, {
+      ...approval,
+      taskValues: {},
+    }).expect(400);
+    await post('workflow/task/approve', peerToken, {
+      ...approval,
+      taskValues: { memo: '独立审核意见' },
+    }).expect(200);
+    const after = (
+      await post('workflow/instance/document', token, {
+        id: instanceId,
+      }).expect(200)
+    ).body.data;
+    expect(after.form.values.memo).toBe('主表内容');
+    expect((await readChild()).taskForms).toHaveLength(1);
     const parent = (await add('合同审查', users[0]!, child.id).expect(200)).body
       .data;
     await revise(child, input('自己不能引用自己', users[0]!, child.id)).expect(
@@ -3119,6 +3169,94 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     const role = await context.run({ tenantId: tenants[0] }, () =>
       db.getRepository(SystemUserRole).findOneByOrFail({ userId: peerId }),
     );
+    await context.run({ tenantId: tenants[0] }, () =>
+      db.transaction((manager) =>
+        repos.for(SystemOrg).update([orgs[0]!], { leaderId: peerId }, manager),
+      ),
+    );
+    for (const kind of ['users', 'roles', 'orgs']) {
+      const selected = kind === 'orgs' ? orgs[0]! : peerId;
+      const actor = {
+        type: 'self_select',
+        field: 'title',
+        candidateType: kind,
+        ids: [kind === 'roles' ? role.roleId : selected],
+      };
+      const step = {
+        id: 'routing',
+        name: '指定复核',
+        type: 'approve',
+        actor,
+        mode: 'all',
+        empty: 'stop',
+        allowTransfer: false,
+        skipRepeated: false,
+        rejectTo: 'applicant',
+      };
+      const create = (node: object) =>
+        post('workflow/definition/add', token, {
+          data: {
+            name: '主单选人' + kind,
+            description: '主单派单',
+            category: '行政',
+            formDefinitionId: form.id,
+            designer: { schemaVersion: 1, nodes: [node] },
+          },
+        });
+      await create({ ...step, actor: { ...actor, field: 'missing' } }).expect(
+        400,
+      );
+      await create({ ...step, allowTransfer: true }).expect(400);
+      await create({ ...step, fieldPermissions: { title: 'editable' } }).expect(
+        400,
+      );
+      const flow = (await create(step).expect(200)).body.data;
+      await post('workflow/definition/publish', token, {
+        id: flow.id,
+        version: flow.version,
+      }).expect(200);
+      const preview = (
+        await post('workflow/definition/available', token, {
+          id: flow.id,
+          selections: { routing: [selected] },
+        }).expect(200)
+      ).body.data.list[0];
+      expect(preview.selections[0].field).toBe('title');
+      expect(
+        preview.selections[0].candidates.map((o: { id: string }) => o.id),
+      ).toContain(selected);
+      expect(preview.progress[0].members[0].id).toBe(peerId);
+      const launch = (value: string, extra = {}) =>
+        post('workflow/instance/start-application', token, {
+          definitionId: flow.id,
+          values: { title: value },
+          ...extra,
+        });
+      await launch('99999999999').expect(400);
+      await launch(selected, { selections: { routing: [users[0]] } }).expect(
+        400,
+      );
+      const instanceId = (await launch(selected).expect(200)).body.data.id;
+      const task = (
+        await post('workflow/task/page', peerToken, {
+          eq: { instanceId, status: 'pending' },
+        }).expect(200)
+      ).body.data.list[0];
+      expect(task.nodeId).toBe('routing');
+      const pendingView = (
+        await post('workflow/instance/document', peerToken, {
+          id: instanceId,
+          taskId: task.id,
+        }).expect(200)
+      ).body.data;
+      expect(pendingView.form.fields[0].options).toMatchObject([
+        { value: selected },
+      ]);
+      await post('workflow/task/approve', peerToken, {
+        id: task.id,
+        version: task.version,
+      }).expect(200);
+    }
     for (const candidateType of ['users', 'roles']) {
       const node = {
         id: 'review',

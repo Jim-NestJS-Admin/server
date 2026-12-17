@@ -37,6 +37,7 @@ export class WorkflowCandidate {
   @ApiProperty() name!: string;
 }
 export class WorkflowSelection {
+  @ApiPropertyOptional() field?: string;
   @ApiPropertyOptional({ minimum: 2, maximum: 50 }) minApprovals?: number;
   @ApiPropertyOptional({ type: [WorkflowCandidate] })
   candidates?: WorkflowCandidate[];

@@ -20,8 +20,10 @@ import { Type } from 'class-transformer';
 import { ID_PATTERN } from '../../../core/crud/crud.dto.js';
 
 export class WorkflowActor {
-  @ApiPropertyOptional({ enum: ['users', 'roles'] }) candidateType?:
-    'users' | 'roles';
+  @ApiPropertyOptional({ enum: ['users', 'roles', 'orgs'] }) candidateType?:
+    'users' | 'roles' | 'orgs';
+  @ApiPropertyOptional({ description: '取主单指定字段的成员编号或组织编号' })
+  field?: string;
   @ApiProperty({
     enum: [
       'users',

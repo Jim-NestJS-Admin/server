@@ -19285,8 +19285,13 @@
           "candidateType": {
             "enum": [
               "users",
-              "roles"
+              "roles",
+              "orgs"
             ],
+            "type": "string"
+          },
+          "field": {
+            "description": "取主单指定字段的成员编号或组织编号",
             "type": "string"
           },
           "ids": {
@@ -21263,6 +21268,9 @@
               "$ref": "#/components/schemas/WorkflowCandidate"
             },
             "type": "array"
+          },
+          "field": {
+            "type": "string"
           },
           "id": {
             "type": "string"
