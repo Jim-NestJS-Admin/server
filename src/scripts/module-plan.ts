@@ -30,6 +30,66 @@ export function modulePlan(input: unknown, approval = false) {
   return {
     valid: true as const,
     component,
+    installation: {
+      version: 1,
+      mode: 'preview',
+      steps: [
+        {
+          id: 'register',
+          target: 'server/src/app.module.ts',
+          source: 'src/modules/' + c.module + '/' + c.business + '.module.ts',
+        },
+        {
+          id: 'migrations',
+          target: 'server/src/scripts/bootstrap-local.ts',
+          tables: [c.table, ...(c.children ?? []).map((child) => child.table)],
+          requiresConfirmation: true,
+        },
+        {
+          id: 'contract',
+          beforeClient:
+            '导出后先核对契约并在后端建立真实 Git 提交。新项目仅 git init 无法提供来源版本。',
+          commands: [
+            'server: pnpm openapi:export',
+            'admin: pnpm gen:api',
+            'admin: pnpm gen:crud-schema:check',
+          ],
+        },
+        {
+          id: 'navigation',
+          target: 'admin/src/platform/navigation.ts',
+          component,
+          view: '@/views/' + c.module + '/' + c.business + '/index.vue',
+        },
+        {
+          id: 'translations',
+          targets: ['admin/locales/zh-CN.yaml', 'admin/locales/en.yaml'],
+          documentKey: approval
+            ? 'documents.' + component.replaceAll('/', '.')
+            : null,
+        },
+        {
+          id: 'menu',
+          target:
+            'server/src/modules/' + c.module + '/' + c.business + '.menu.json',
+          requiresConfirmation: true,
+        },
+        ...(approval
+          ? [
+              {
+                id: 'workflow',
+                source: component,
+                generated: !!c.options?.reviewFields,
+                requiresConfirmation: true,
+              },
+            ]
+          : []),
+        {
+          id: 'verify',
+          checks: ['audit_module', 'project_doctor', 'run_checks', 'browser'],
+        },
+      ],
+    },
     table: c.table,
     files: [
       ...files.map(

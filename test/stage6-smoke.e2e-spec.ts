@@ -4480,6 +4480,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       400,
     );
   });
+  let comparisonIds: { previousInstanceId: string; currentInstanceId: string };
   it('T86 送审锁单、驳回再送、撤回、审批回写失败回滚和历史快照', async () => {
     const token = tokens[0]!;
     await context.run({ tenantId: tenants[0] }, () =>
@@ -4579,6 +4580,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     const second = (await submit(4).expect(200)).body.data.instanceId;
     const doc = await read(second);
     expect(doc.businessSnapshot.qty).toBe('9');
+    comparisonIds = { previousInstanceId: first, currentInstanceId: second };
     await post('workflow/instance/withdraw', token, {
       id: second,
       version: doc.instance.version,
@@ -5904,7 +5906,14 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       enabled: true,
       authMethod: 'none',
       redirectUris: ['https://client.example/callback'],
-      scopes: ['system:read', 'system:write', 'system:risk', 'ai:read'],
+      scopes: [
+        'system:read',
+        'system:write',
+        'system:risk',
+        'ai:read',
+        'order:read',
+        'workflow:read',
+      ],
     }).expect(200);
     const info = await post('oauth/client/info', tokens[0], {
       id: created.body.data.id,
@@ -5947,10 +5956,14 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       : result.body;
     expect(message.result?.isError).not.toBe(true);
     expect(JSON.parse(message.result.content[0].text)).toHaveProperty('list');
-    const protocolRequest = async (method: string, params: object = {}) => {
+    const protocolRequest = async (
+      method: string,
+      params: object = {},
+      bearer = mcpToken,
+    ) => {
       const reply = await http()
         .post('/mcp')
-        .set('Authorization', `Bearer ${mcpToken}`)
+        .set('Authorization', `Bearer ${bearer}`)
         .set('Accept', 'application/json, text/event-stream')
         .send({ jsonrpc: '2.0', id: randomUUID(), method, params })
         .expect(200);
@@ -5959,13 +5972,39 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         .findLast((line) => line.startsWith('data: '));
       return event ? JSON.parse(event.slice(6)) : reply.body;
     };
+    const available = await protocolRequest('tools/list');
+    const names = available.result.tools.map((t: { name: string }) => t.name);
+    expect(names).toContain('query');
+    expect(names).not.toContain('workflow.compare_submissions');
     const discovered = await protocolRequest('tools/call', {
       name: 'list_resources',
       arguments: {},
     });
+    expect(discovered.result.structuredContent.data).toEqual(
+      JSON.parse(discovered.result.content[0].text),
+    );
     expect(JSON.parse(discovered.result.content[0].text).resources).toContain(
       'system.parameter',
     );
+    expect(discovered.result.structuredContent.data.review).toBeUndefined();
+    const review = (
+      await protocolRequest('tools/call', {
+        name: 'list_resources',
+        arguments: { review: true },
+      })
+    ).result.structuredContent.data.review;
+    expect(review).toContainEqual(
+      expect.objectContaining({
+        resource: 'system.parameter',
+        action: 'page',
+        classification: 'inferred',
+      }),
+    );
+    expect(
+      review.every((a: { resource: string }) =>
+        discovered.result.structuredContent.data.resources.includes(a.resource),
+      ),
+    ).toBe(true);
     const concreteResources = await protocolRequest('resources/list');
     expect(concreteResources.result.resources).toEqual([]);
     const templates = await protocolRequest('resources/templates/list');
@@ -5994,6 +6033,46 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     });
     expect(hidden.error).toBeDefined();
     expect(hidden.result).toBeUndefined();
+    const compare = 'workflow.compare_submissions';
+    const restricted = (await authorizeOAuth(['workflow:read'])).result.body
+      .access_token as string;
+    const denied = await protocolRequest(
+      'tools/call',
+      { name: compare, arguments: comparisonIds },
+      restricted,
+    );
+    expect(denied.result.isError).toBe(true);
+    expect(denied.result.structuredContent?.data).toBeUndefined();
+    const readToken = (await authorizeOAuth(['workflow:read', 'order:read']))
+      .result.body.access_token as string;
+    const readTools = await protocolRequest('tools/list', {}, readToken);
+    const readNames = readTools.result.tools.map(
+      (t: { name: string }) => t.name,
+    );
+    expect(readNames).toContain(compare);
+    expect(readNames).not.toContain('delete');
+    const compared = await protocolRequest(
+      'tools/call',
+      { name: compare, arguments: comparisonIds },
+      readToken,
+    );
+    expect(compared.result.structuredContent.data.changes).toContainEqual({
+      field: 'qty',
+      previous: '3',
+      current: '9',
+    });
+    const reversed = await protocolRequest(
+      'tools/call',
+      {
+        name: compare,
+        arguments: {
+          previousInstanceId: comparisonIds.currentInstanceId,
+          currentInstanceId: comparisonIds.previousInstanceId,
+        },
+      },
+      readToken,
+    );
+    expect(reversed.result.isError).toBe(true);
     await expect(
       mcpCall('system.parameter', 'add', { data: { key: '', value: 1 } }),
     ).rejects.toThrow();

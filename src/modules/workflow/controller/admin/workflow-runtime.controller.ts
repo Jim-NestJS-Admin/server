@@ -134,7 +134,7 @@ export class WorkflowInstanceController extends BaseController<WorkflowInstance>
   }
   @Post('document')
   @HttpCode(200)
-  @Perms('workflow:instance:info')
+  @Perms('workflow:instance:info', { effect: 'read' })
   @ApiOperation({
     operationId: 'workflowInstanceDocument',
     summary: '按当前待办或已办只读授权查看单据，记录访问审计',
@@ -147,7 +147,7 @@ export class WorkflowInstanceController extends BaseController<WorkflowInstance>
   }
   @Post('submission-history')
   @HttpCode(200)
-  @Perms('workflow:instance:info')
+  @Perms('workflow:instance:info', { effect: 'read' })
   @ApiOperation({
     operationId: 'workflowInstanceSubmissionHistory',
     summary: '分页查看同一业务单据中本人参与的历次送审',

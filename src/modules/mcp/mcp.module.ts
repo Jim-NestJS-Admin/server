@@ -1,3 +1,4 @@
+import { visibility } from './service/mcp-visibility.js';
 import { Module } from '@nestjs/common';
 import { McpModule as NestMcpModule } from '@nestjs/mcp';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -31,6 +32,16 @@ import {
       // 现有入口负责精确 Origin 白名单、OAuth 校验和限流，再交给官方传输服务。
       path: false,
       include: [McpModule],
+      filter: (all, serving) => {
+        const scope = visibility(serving.request);
+        return {
+          tools: all.tools.filter((t) => scope?.tools.has(t.name)),
+          prompts: scope?.canWrite ? all.prompts : [],
+          resourceTemplates: scope?.tools.has('describe_resource')
+            ? all.resourceTemplates
+            : [],
+        };
+      },
       http: { allowedOrigins: false, maxRequestBodySize: 1024 * 1024 },
     }),
     OAuthModule,

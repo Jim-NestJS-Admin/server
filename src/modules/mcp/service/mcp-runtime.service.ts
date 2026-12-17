@@ -19,6 +19,7 @@ import {
 } from '../../oauth/service/oauth-runtime.service.js';
 import { OAuthScopesService } from '../../oauth/service/oauth-scopes.service.js';
 import { buildOpenApiDocument } from '../../../core/swagger/swagger.js';
+import { expose } from './mcp-visibility.js';
 import { McpService } from './mcp.service.js';
 import { BusinessException } from '../../../core/exceptions/business.exception.js';
 
@@ -144,14 +145,16 @@ export class McpRuntimeService {
             this.audience,
             async (identity) => {
               authenticated = true;
-              await this.mcp.gate(identity);
+              const actions = await this.mcp.visible(identity);
               await this.mcp.rate(identity);
               // 官方模块处理协议和传输。请求身份只由本入口在 OAuth 校验和限流后绑定。
               this.internal.bind(req, identity);
+              const release = expose(req, actions);
               this.requests.set(req, identity);
               try {
                 await this.http.serve(req, res);
               } finally {
+                release();
                 this.requests.delete(req);
               }
             },
