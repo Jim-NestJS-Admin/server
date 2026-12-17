@@ -1,6 +1,8 @@
 import type { RegisteredAction } from '../../../core/endpoint/action-registry.js';
 
-type Visible = Pick<RegisteredAction, 'resource' | 'action' | 'read'>;
+type Visible = Pick<RegisteredAction, 'resource' | 'action' | 'read'> & {
+  submission?: boolean;
+};
 const common = new Map([
   ['page', 'query'],
   ['info', 'get'],
@@ -14,6 +16,17 @@ export function toolset(actions: Visible[]) {
   const tools = new Set(['list_resources', 'operation_status']);
   if (actions.length) tools.add('describe_resource');
   for (const action of actions) {
+    if (
+      action.submission &&
+      action.action === 'submit' &&
+      !action.read &&
+      actions.some(
+        (a) => a.resource === action.resource && a.action === 'info' && a.read,
+      )
+    ) {
+      tools.add('workflow.preview_submission');
+      tools.add('workflow.request_submission');
+    }
     const name = common.get(action.action);
     if (name && action.read === (name === 'query' || name === 'get'))
       tools.add(name);

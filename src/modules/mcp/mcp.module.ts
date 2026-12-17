@@ -1,3 +1,4 @@
+import { WorkflowModule } from '../workflow/workflow.module.js';
 import { visibility } from './service/mcp-visibility.js';
 import { Module } from '@nestjs/common';
 import { McpModule as NestMcpModule } from '@nestjs/mcp';
@@ -36,7 +37,13 @@ import {
         const scope = visibility(serving.request);
         return {
           tools: all.tools.filter((t) => scope?.tools.has(t.name)),
-          prompts: scope?.canWrite ? all.prompts : [],
+          prompts: scope?.canWrite
+            ? all.prompts.filter(
+                (p) =>
+                  p.name !== 'review-submission' ||
+                  scope.tools.has('workflow.preview_submission'),
+              )
+            : [],
           resourceTemplates: scope?.tools.has('describe_resource')
             ? all.resourceTemplates
             : [],
@@ -44,6 +51,7 @@ import {
       },
       http: { allowedOrigins: false, maxRequestBodySize: 1024 * 1024 },
     }),
+    WorkflowModule,
     OAuthModule,
     SystemModule,
     NotifyModule,

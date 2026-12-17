@@ -1,3 +1,4 @@
+import { installedMigrations } from '../installed.js';
 import { examples } from '../examples.js';
 import { WorkflowSnapshot1814906215545 } from '../database/migrations/1814906215545-WorkflowSnapshot.js';
 import { CreatePurchasingSupplier1814906215544 } from '../database/migrations/1814906215544-CreatePurchasingSupplier.js';
@@ -183,6 +184,7 @@ async function bootstrapLocal(): Promise<void> {
           AttendanceLeave1814906215541,
           WorkflowDelegation1814906215542,
           AttendancePeriod1814906215543,
+          ...installedMigrations,
           WorkflowSnapshot1814906215545,
           FileStorage1814906215530,
         ],

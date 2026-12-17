@@ -94,6 +94,33 @@ export abstract class DocumentReviewService<T extends ReviewRow>
           ...(priced ? { _reviewLines: priced.snapshot } : {}),
         };
       },
+      previewSubmission: async (id, manager) => {
+        const plan = await this.plan();
+        if (!plan.definitionId || plan.revision === null)
+          throw crudErrors.badRequest('尚无已发布的流程');
+        const visible = await this.readable(id, manager);
+        if (!visible) throw crudErrors.notFound();
+        const { row, priced } = visible;
+        this.ensureEditable(row);
+        if (!this.isEnabled(row))
+          throw crudErrors.badRequest('仅启用的单据可送审');
+        const writable = await this.select(manager, 'update')
+          .andWhere('e.id=:id', { id })
+          .getOne();
+        if (!writable || writable.version !== row.version)
+          throw crudErrors.versionConflict();
+        return {
+          id,
+          version: row.version,
+          definitionId: plan.definitionId,
+          name: plan.name,
+          revision: plan.revision,
+          fields: Object.fromEntries(
+            this.fields.map(({ field }) => [field, row[field]]),
+          ),
+          ...(priced ? { total: String(row.reviewTotal) } : {}),
+        };
+      },
       history: async (id, values, m) =>
         (await this.readable(id, m)) ? this.projectHistory(values) : undefined,
       writeBack: (result, m) => this.applyResult(result, m),

@@ -182,3 +182,11 @@ node dist/scripts/jim.js plan .agents/skills/jim-approval/references/supply.json
 开发时用`pnpm start:dev`，不要用`node dist/main.js`替代监听模式。每次自动重启会输出`CodeUsageDiagnostics`结构化日志：`registered`/`catalog_checked`说明声明登记与变更，`registration_failed`说明具体声明校验失败，`declaration_missing`说明上次声明本次缺失；`binding_checked`/`bindings_summary`按租户列出有效、待绑定、目标/规则缺失、规则停用及不兼容状态。保存规则、绑定、动态表单设计后，会在事务提交后重新检查并输出；回滚单独标明，诊断失败不影响已提交操作的结果。
 
 这些日志只读诊断，不自动删除或停用绑定。开发环境的`logs/code-usage-manifest.json`仅用于watch重启前后的代码声明差异；不是数据库注册表，`logs/`不纳入Git。直接运行开发命令时查看当前终端；本机由后台watch运行时，当前输出路径见`logs/dev-watch-current.json`，不同启动保留独立的`dev-watch-*.stdout.log`和stderr文件。未绑定是待配置告警，不等于登记失败。完整状态及验收步骤见文档仓库`contracts/code-rule.md`、`acceptance/T45-T46-business-code-fields-20261113.md`。
+
+## 连接 MCP 开发模块
+
+从 [MCP 开发入门](https://jim-nestjs-admin.github.io/doc/connect.html) 开始。在 server 执行 `pnpm build`，将编辑器的 stdio 命令设为 `node dist/scripts/codegen-mcp.js --offline`，工作目录选 server。先用 search_guide、inspect_module 做离线规划。完整开发模式在本地生成文件，业务 MCP 使用独立的 OAuth 授权。
+
+写入后先调用 preview_install，再从 server 运行 pnpm jim install spec.json。核对摘要及三个登记文件后，才用相同参数加 --apply <digest>。--requires area/item 声明其他已安装组件，--disable 停用且保留数据。重建前后端再重启。数据库迁移、菜单同步和授权独立确认。
+
+用 `pnpm jim workflow` 查看送审步骤。外部客户端可导入 `dist/scripts/review-assistant.js`，仅向模型传指定字段。workflow.preview_submission → 人工复核 → workflow.request_submission → 后台确认 → operation_status。通用 invoke_action 不能绕过已注册单据的预览。

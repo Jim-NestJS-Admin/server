@@ -33,6 +33,16 @@ export function modulePlan(input: unknown, approval = false) {
     installation: {
       version: 1,
       mode: 'preview',
+      registry: {
+        tool: 'preview_install',
+        command: 'jim install spec.json',
+        files: [
+          'server/src/installed.json',
+          'server/src/installed.ts',
+          'admin/src/platform/installed.ts',
+        ],
+        databaseChanged: false,
+      },
       steps: [
         {
           id: 'register',

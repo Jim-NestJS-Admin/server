@@ -1,3 +1,4 @@
+import { BusinessSources } from '../../workflow/service/business-sources.js';
 import { Injectable } from '@nestjs/common';
 import { effectiveOperationStatus } from './mcp-operation-status.js';
 import { createHash } from 'node:crypto';
@@ -38,6 +39,7 @@ import {
 } from '../entity/mcp.entity.js';
 
 interface Payload {
+  previewDigest?: string;
   identity: OAuthDelegation;
   input: Record<string, unknown>;
   targets: { id: string; version: number }[];
@@ -64,6 +66,7 @@ function needsConfirmation(
 @Injectable()
 export class McpService {
   constructor(
+    private readonly sources: BusinessSources,
     readonly registry: ActionRegistry,
     private readonly context: RequestContext,
     private readonly repos: TenantRepositoryFactory,
@@ -172,7 +175,13 @@ export class McpService {
               action.resource === item ||
               action.resource.startsWith(`${item}.`),
           ),
-      );
+      )
+      .map((a) => ({
+        ...a,
+        submission:
+          a.action === 'submit' &&
+          this.sources.supportsSubmission(a.resource.replaceAll('.', '/')),
+      }));
   }
   async describe(identity: OAuthDelegation, resource: string) {
     const actions = (await this.visible(identity)).filter(
@@ -250,12 +259,56 @@ export class McpService {
       operationId: null,
     });
   }
+  private async submission(
+    identity: OAuthDelegation,
+    resource: string,
+    id: unknown,
+    manager = this.db.manager,
+  ) {
+    if (typeof id !== 'string' || !/^[1-9]\d{0,19}$/.test(id))
+      throw crudErrors.badRequest('单据编号无效');
+    const actions = (await this.visible(identity)).filter(
+      (a) => a.resource === resource,
+    );
+    if (
+      !actions.some((a) => a.action === 'submit' && a.submission && !a.read) ||
+      !actions.some((a) => a.action === 'info' && a.read)
+    )
+      throw forbidden();
+    const source = await this.sources.require(resource.replaceAll('.', '/'));
+    if (!source.previewSubmission) throw forbidden();
+    const plan = await source.previewSubmission(id, manager);
+    const previewDigest = hash([
+      identity.tenantId,
+      identity.orgId,
+      identity.userId,
+      identity.clientId,
+      identity.grantId,
+      resource,
+      plan,
+    ]);
+    return { resource, ...plan, previewDigest, requiresConfirmation: true };
+  }
+  previewSubmission(identity: OAuthDelegation, resource: string, id: string) {
+    const action = this.registry.get(resource, 'submit');
+    return this.oauth.authorizeDelegation(
+      identity,
+      action.permission,
+      async () => {
+        await this.gate(identity, resource);
+        const plan = await this.submission(identity, resource, id);
+        await this.audit(identity, action, 'submission.preview');
+        return plan;
+      },
+    );
+  }
   async call(
     identity: OAuthDelegation,
     resource: string,
     name: string,
     input: Record<string, unknown>,
     requestId?: string,
+    previewDigest?: string,
   ) {
     const action = this.registry.get(resource, name);
     return this.oauth.authorizeDelegation(
@@ -307,7 +360,11 @@ export class McpService {
             identity.orgId,
             requestId,
           ]),
-          digest = hash([resource, name, input]);
+          digest = hash(
+            previewDigest
+              ? [resource, name, input, previewDigest]
+              : [resource, name, input],
+          );
         let row = await this.repos
           .for(McpOperation)
           .query('o')
@@ -318,6 +375,22 @@ export class McpService {
             throw crudErrors.versionConflict();
           return this.receipt(row);
         }
+        const submission =
+          name === 'submit' &&
+          this.sources.supportsSubmission(resource.replaceAll('.', '/'));
+        if (submission) {
+          if (!previewDigest)
+            throw crudErrors.badRequest(
+              '请先使用 workflow.preview_submission 预览，再通过 workflow.request_submission 请求确认',
+            );
+          const plan = await this.submission(identity, resource, input.id);
+          if (
+            plan.previewDigest !== previewDigest ||
+            plan.definitionId !== input.definitionId ||
+            plan.version !== input.version
+          )
+            throw crudErrors.versionConflict();
+        } else if (previewDigest !== undefined) throw forbidden();
         const targets = await this.registry.targets(action, input);
         const approver =
           identity.kind === 'human'
@@ -340,7 +413,7 @@ export class McpService {
               permission: action.permission,
               status: 'pending',
               payloadCipher: this.crypto.encrypt(
-                { identity, input, targets } satisfies Payload,
+                { identity, input, targets, previewDigest } satisfies Payload,
                 requestHash,
               ),
               receipt: null,
@@ -371,6 +444,7 @@ export class McpService {
           input,
           setting.confirmPermissions,
         );
+        if (submission) return this.receipt(row);
         if (high && !(await this.exemption(identity, action.permission)))
           return this.receipt(row);
         return this.execute(row.id, null, high);
@@ -485,7 +559,24 @@ export class McpService {
       { tenantId: actor.tenantId, userId: actor.userId, orgId: row.orgId },
       async () => {
         await this.permissions.authorize(row.permission);
-        return this.registry.preview(action, payload.input);
+        const parameters = this.registry.preview(action, payload.input);
+        if (payload.previewDigest) {
+          const source = await this.sources.require(
+            row.resource.replaceAll('.', '/'),
+          );
+          const doc = await source.previewSubmission?.(
+            String(payload.input.id),
+            this.db.manager,
+          );
+          if (
+            !doc ||
+            doc.version !== payload.input.version ||
+            doc.definitionId !== payload.input.definitionId
+          )
+            throw crudErrors.versionConflict();
+          return { ...parameters, submission: doc };
+        }
+        return parameters;
       },
     );
     return {
@@ -601,6 +692,22 @@ export class McpService {
                   payload.input,
                   manager,
                 );
+                if (
+                  row.action === 'submit' &&
+                  this.sources.supportsSubmission(
+                    row.resource.replaceAll('.', '/'),
+                  )
+                ) {
+                  if (!confirmer || !payload.previewDigest) throw forbidden();
+                  const plan = await this.submission(
+                    identity,
+                    row.resource,
+                    payload.input.id,
+                    manager,
+                  );
+                  if (plan.previewDigest !== payload.previewDigest)
+                    throw crudErrors.versionConflict();
+                }
                 if (hash(latest) !== hash(payload.targets))
                   throw crudErrors.versionConflict();
               },

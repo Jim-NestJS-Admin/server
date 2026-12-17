@@ -1,3 +1,4 @@
+import { installedModules } from './installed.js';
 import { examples } from './examples.js';
 import { SupplierModule } from './modules/purchasing/supplier.module.js';
 import { AttendanceModule } from './modules/attendance/attendance.module.js';
@@ -59,6 +60,7 @@ import {
     McpModule,
     RealtimeModule,
     TaskModule,
+    ...installedModules,
     ...(examples.includes('order') ? [OrderTestModule] : []),
     ...(examples.includes('supplier') ? [SupplierModule] : []),
     ...(examples.includes('cms') ? [CmsModule] : []),

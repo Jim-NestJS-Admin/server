@@ -69,6 +69,7 @@ import {
 import { DictionaryTags1794614400000 } from '../src/database/migrations/1794614400000-DictionaryTags.js';
 import { CommonCodeRuleStatus1794618000000 } from '../src/database/migrations/1794618000000-CommonCodeRuleStatus.js';
 import { NotifyWorkerService } from '../src/modules/notify/service/notify-worker.service.js';
+import { reviewAssistant } from '../src/scripts/review-assistant.js';
 import { clearTestRedis, rawRedis } from './support/test-redis.js';
 import { verifyRealtimePeers } from './support/realtime-peers.js';
 import { verifyWorkflowMigrations } from './support/workflow-migrations.js';
@@ -5912,6 +5913,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         'system:risk',
         'ai:read',
         'order:read',
+        'order:risk',
         'workflow:read',
       ],
     }).expect(200);
@@ -5925,6 +5927,8 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         'system:write',
         'system:risk',
         'ai:read',
+        'order:read',
+        'order:risk',
       ])
     ).result.body.access_token as string;
     await mcpCall('system.parameter', 'page', { page: 1, size: 5 });
@@ -6061,6 +6065,70 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       previous: '3',
       current: '9',
     });
+    // T133 同一对送审快照，交替采样；只记录响应字节与本地耗时，不输出单据内容。
+    const generic = (id: string, bearer = readToken) =>
+      protocolRequest(
+        'tools/call',
+        {
+          name: 'invoke_action',
+          arguments: {
+            resource: 'workflow.instance',
+            action: 'document',
+            input: { id },
+          },
+        },
+        bearer,
+      );
+    expect(
+      (await generic(comparisonIds.currentInstanceId, restricted)).result
+        .isError,
+    ).toBe(true);
+    const times = { generic: [] as number[], specialized: [] as number[] };
+    let bytes = 0,
+      compact = 0;
+    for (let round = 0; round < 3; round++) {
+      const baseline = async () => {
+        const start = performance.now();
+        const a = await generic(comparisonIds.previousInstanceId),
+          b = await generic(comparisonIds.currentInstanceId);
+        times.generic.push(Math.round(performance.now() - start));
+        bytes +=
+          Buffer.byteLength(JSON.stringify(a)) +
+          Buffer.byteLength(JSON.stringify(b));
+        const left = a.result.structuredContent.data.businessSnapshot,
+          right = b.result.structuredContent.data.businessSnapshot;
+        return Object.keys(left)
+          .filter(
+            (k) =>
+              k !== '_reviewLines' &&
+              Object.hasOwn(right, k) &&
+              left[k] !== right[k],
+          )
+          .map((field) => ({
+            field,
+            previous: left[field],
+            current: right[field],
+          }));
+      };
+      const dedicated = async () => {
+        const start = performance.now();
+        const result = await protocolRequest(
+          'tools/call',
+          { name: compare, arguments: comparisonIds },
+          readToken,
+        );
+        times.specialized.push(Math.round(performance.now() - start));
+        compact += Buffer.byteLength(JSON.stringify(result));
+        return result.result.structuredContent.data.changes;
+      };
+      if (round % 2) expect(await dedicated()).toEqual(await baseline());
+      else expect(await baseline()).toEqual(await dedicated());
+    }
+    expect(compact).toBeLessThan(bytes);
+    if (process.env.JIM_MCP_BENCH === '1')
+      process.stdout.write(
+        'T133 ' + JSON.stringify({ times, bytes, compact }) + '\n',
+      );
     const reversed = await protocolRequest(
       'tools/call',
       {
@@ -6073,6 +6141,97 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       readToken,
     );
     expect(reversed.result.isError).toBe(true);
+    const id = await context.run(
+      { tenantId: tenants[0], userId: users[0], orgId: orgs[0] },
+      () =>
+        db.transaction((manager) =>
+          repos
+            .for(TestEntity)
+            .insert(
+              { orderNo: 'T132-TEST', unitPrice: '2.50', qty: 3, state: '1' },
+              manager,
+            ),
+        ),
+    );
+    const submitToken = mcpToken;
+    const resource = 'order.test';
+    const preview = {
+      name: 'workflow.preview_submission',
+      arguments: { resource, id },
+    };
+    expect(readNames).not.toContain(preview.name);
+    const response = await protocolRequest('tools/call', preview, submitToken);
+    const plan = response.result.structuredContent.data;
+    expect(plan).toMatchObject({
+      id,
+      version: 1,
+      requiresConfirmation: true,
+      previewDigest: expect.any(String),
+    });
+    const { definitionId, version, previewDigest } = plan;
+    const request = {
+      name: 'workflow.request_submission',
+      arguments: {
+        id,
+        version,
+        definitionId,
+        resource,
+        previewDigest,
+        requestId: randomUUID(),
+      },
+    };
+    const send = (args: object) =>
+      protocolRequest('tools/call', args, submitToken);
+    expect(
+      (
+        await send({
+          ...request,
+          arguments: { ...request.arguments, version: 2 },
+        })
+      ).result.isError,
+    ).toBe(true);
+    expect(
+      (
+        await send({
+          name: 'invoke_action',
+          arguments: {
+            resource,
+            action: 'submit',
+            input: { id, version, definitionId },
+            requestId: randomUUID(),
+          },
+        })
+      ).result.isError,
+    ).toBe(true);
+    const assistant = await reviewAssistant(
+      async (name, args) => (await send({ name, arguments: args })).result,
+      async ({ data }) => ({ summary: String(data.qty), questions: [] }),
+      { resource, id },
+      ['qty'],
+    );
+    expect(assistant.advice.summary).toBe('3');
+    const receipt = await assistant.requestConfirmation({
+      reviewedDigest: previewDigest,
+      requestId: request.arguments.requestId,
+    });
+    expect(receipt.status).toBe('pending');
+    expect(
+      (await send(request)).result.structuredContent.data.operationId,
+    ).toBe(receipt.operationId);
+    const submissionInfo = async () =>
+      (await post('order/test/info', tokens[0], { id }).expect(200)).body.data;
+    expect((await submissionInfo()).version).toBe(1);
+    await post('mcp/operation/decide', tokens[0], {
+      id: receipt.operationId,
+      approve: true,
+    }).expect(200);
+    expect((await submissionInfo()).approvalStatus).toBe('running');
+    expect(await receipt.statusCheck()).toMatchObject({
+      operationId: receipt.operationId,
+    });
+    expect(
+      (await send(request)).result.structuredContent.data.operationId,
+    ).toBe(receipt.operationId);
     await expect(
       mcpCall('system.parameter', 'add', { data: { key: '', value: 1 } }),
     ).rejects.toThrow();
