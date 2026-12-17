@@ -1,3 +1,4 @@
+import { durationIssue } from './duration.js';
 import { validConfig } from './business-sources.js';
 import { ID_PATTERN } from '../../../core/crud/crud.dto.js';
 import { validateRows } from './detail-rows.js';
@@ -216,6 +217,7 @@ export function parseFormDesigner(input: unknown): {
           'filterable',
         ],
         attachments: ['max', 'disabled'],
+        duration: ['mode', 'adjustable', 'disabled'],
         detailTable: ['columns', 'max', 'disabled'],
         radio: ['disabled'],
         checkbox: ['disabled'],
@@ -227,11 +229,17 @@ export function parseFormDesigner(input: unknown): {
           'clearable',
         ],
       };
+      if (
+        type === 'duration' &&
+        (!['calendar', 'weekdays', 'hours'].includes(props.mode as string) ||
+          (rule.value != null && rule.value !== ''))
+      )
+        fail(p + '.props.mode', '请选择有效时长模式，且不能预设时长');
       keys(props, propKeys[type], `${p}.props`);
       for (const [key, value] of Object.entries(props)) {
         if (type === 'detailTable' && key === 'columns') continue;
         const pp = `${p}.props.${key}`;
-        if (['placeholder', 'type', 'valueFormat'].includes(key))
+        if (['placeholder', 'type', 'valueFormat', 'mode'].includes(key))
           text(value, pp);
         else if (
           ['min', 'max', 'step', 'precision', 'maxlength', 'rows'].includes(key)
@@ -272,17 +280,21 @@ export function parseFormDesigner(input: unknown): {
         fail(`${p}.options`, '选择组件必须有非空静态选项，其他组件不能带选项');
       if (new Set(choices.map((o) => typeof o.value)).size > 1)
         fail(`${p}.options`, '同一字段选项值类型必须一致');
-      const valueType = multiple
-        ? 'array'
-        : type === 'inputNumber'
-          ? 'number'
-          : type === 'switch'
-            ? 'boolean'
-            : type === 'datePicker'
-              ? 'date'
-              : choices.length
-                ? (typeof choices[0].value as 'string' | 'number' | 'boolean')
-                : 'string';
+      const valueType =
+        type === 'duration'
+          ? 'duration'
+          : multiple
+            ? 'array'
+            : type === 'inputNumber'
+              ? 'number'
+              : type === 'switch'
+                ? 'boolean'
+                : type === 'datePicker'
+                  ? 'date'
+                  : choices.length
+                    ? (typeof choices[0].value as
+                        'string' | 'number' | 'boolean')
+                    : 'string';
       const validation: FormValidationDto = {};
       if (type === 'inputNumber') {
         if (props.precision !== undefined) {
@@ -507,6 +519,16 @@ export function parseFormDesigner(input: unknown): {
       if (complex && meta.queryable === true)
         fail(p + '.meta.queryable', '附件和明细不能作为查询字段');
       fields.push({
+        ...(type === 'duration'
+          ? {
+              duration: {
+                mode: props.mode as NonNullable<
+                  FormFieldDto['duration']
+                >['mode'],
+                adjustable: props.adjustable === true,
+              },
+            }
+          : {}),
         ...(business ? { business } : {}),
         ...(columns ? { columns } : {}),
         ...(meta.reference === 'cms/content'
@@ -598,7 +620,12 @@ export function parseFormDesigner(input: unknown): {
       if (fields[source]?.business) fail(p, '业务引用不能作为联动条件');
       if (fields[source]?.generated || fields[target]?.generated)
         fail(p, '自动编号在保存时产生，不能参与条件联动');
-      if (source < 0 || target <= source || fields[source].multiple)
+      if (
+        source < 0 ||
+        target <= source ||
+        fields[source].multiple ||
+        fields[source].duration
+      )
         fail(p, '联动只能从前置标量字段指向后置字段，禁止循环依赖');
       if (!['eq', 'ne', 'in'].includes(v.operator as string))
         fail(`${p}.operator`, '条件仅支持eq/ne/in');
@@ -719,6 +746,11 @@ export function validateFormValues(
     effective[field.field] = value;
     if (empty) {
       if (field.required) add(field.field, '必填字段不能为空');
+      continue;
+    }
+    if (field.duration) {
+      const issue = durationIssue(field.duration, value);
+      if (issue) add(field.field, issue);
       continue;
     }
     const correct =

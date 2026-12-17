@@ -254,12 +254,15 @@ export function parseWorkflow(
           '请选择当前表单版本中可查询、可见的标量字段',
         );
       type =
-        f.type === 'number'
+        f.type === 'number' || f.type === 'duration'
           ? 'number'
           : f.type === 'boolean'
             ? 'boolean'
             : 'string';
-      ordered = f.type === 'number' || f.component === 'datePicker';
+      ordered =
+        f.type === 'number' ||
+        f.type === 'duration' ||
+        f.component === 'datePicker';
       for (const value of values) {
         if (f.component === 'datePicker') {
           const date =
@@ -330,6 +333,7 @@ export function parseWorkflow(
         'rejectTo',
         'timeout',
         'fieldPermissions',
+        'hooks',
         'requiredFields',
         'taskFormId',
         'reviewForms',
@@ -345,6 +349,25 @@ export function parseWorkflow(
         (n.taskFormId !== undefined || n.reviewForms !== undefined)
       )
         workflowInvalid(p, '仅审批节点可设置办理表单或查看办理记录');
+      if (n.hooks !== undefined) {
+        if (
+          n.type !== 'approve' ||
+          n.empty !== 'stop' ||
+          n.skipRepeated ||
+          !Array.isArray(n.hooks) ||
+          n.hooks.length < 1 ||
+          n.hooks.length > 8 ||
+          new Set(n.hooks).size !== n.hooks.length ||
+          n.hooks.some(
+            (k) => typeof k !== 'string' || !/^[a-z][a-z0-9.-]{1,63}$/.test(k),
+          )
+        )
+          workflowInvalid(
+            p + '.hooks',
+            '钩子仅支持不可自动跳过的人工审批节点，最多选择八个且不能重复',
+          );
+        requiresManualInput = true;
+      }
       if (n.reviewForms !== undefined && typeof n.reviewForms !== 'boolean')
         workflowInvalid(p + '.reviewForms', '办理记录可见性须为布尔值');
       if (n.taskFormId !== undefined) {
@@ -732,7 +755,12 @@ export function parseWorkflow(
     const field = typeof key === 'string' ? fieldMap.get(key) : undefined;
     if (
       !field ||
-      field.type !== 'date' ||
+      (field.type !== 'date' &&
+        !(
+          prop === 'attendanceDateField' &&
+          field.duration &&
+          root.attendanceEndDateField === undefined
+        )) ||
       STATE_RANK[delegable] < STATE_RANK.readonly ||
       STATE_RANK[fieldLimits?.[field.field] ?? 'editable'] <
         STATE_RANK.readonly ||

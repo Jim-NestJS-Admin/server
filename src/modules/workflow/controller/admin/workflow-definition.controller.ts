@@ -10,6 +10,7 @@ import {
   PublishWorkflowBody,
   WorkflowInspection,
   WorkflowSources,
+  WorkflowHooks,
 } from '../../dto/workflow.dto.js';
 import { WorkflowDefinition } from '../../entity/workflow-definition.entity.js';
 import { WorkflowDefinitionService } from '../../service/workflow-definition.service.js';
@@ -33,6 +34,17 @@ import {
 export class WorkflowDefinitionController extends BaseController<WorkflowDefinition> {
   constructor(private readonly definitions: WorkflowDefinitionService) {
     super();
+  }
+  @Post('hooks')
+  @HttpCode(200)
+  @Perms('workflow:definition:info')
+  @ApiOperation({
+    operationId: 'workflowDefinitionHooks',
+    summary: '审批节点可选钩子',
+  })
+  @ApiResult(WorkflowHooks)
+  hooks() {
+    return { list: this.definitions.hooks.catalog() };
   }
   @Post('sources')
   @HttpCode(200)

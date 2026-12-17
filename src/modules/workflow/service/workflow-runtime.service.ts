@@ -526,6 +526,20 @@ export class WorkflowRuntimeService {
           return this.instances.result(instance.id, manager);
         }
       }
+      const decision =
+        action === 'transfer' || !currentNode.hooks?.length
+          ? undefined
+          : {
+              instanceId: instance.id,
+              businessType: instance.businessType,
+              businessId: instance.businessId,
+              nodeId: task.nodeId,
+              round: task.round,
+              taskId: task.id,
+              actorId: userId,
+              action: action as 'approve' | 'reject',
+              comment: body.comment ?? '',
+            };
       const { taskFormId, requiredFields } = currentNode;
       if (
         body.taskValues !== undefined &&
@@ -610,6 +624,13 @@ export class WorkflowRuntimeService {
               manager,
             ),
           );
+        if (decision)
+          await this.definitions.hooks.run(
+            currentNode.hooks!,
+            'beforeApprove',
+            decision,
+            manager,
+          );
         const advanced = await this.advance(
           instance,
           manager,
@@ -639,6 +660,13 @@ export class WorkflowRuntimeService {
         await this.sync(instance, advanced, manager);
       }
       await this.save(instance, manager);
+      if (decision)
+        await this.definitions.hooks.run(
+          currentNode.hooks!,
+          'afterDecision',
+          decision,
+          manager,
+        );
       await completed?.(manager);
       return this.instances.result(instance.id, manager);
     });
@@ -1122,6 +1150,10 @@ export class WorkflowRuntimeService {
             collaboration: collaboration?.mode,
             allowTransfer:
               !collaboration?.mode && activeNode.allowTransfer !== false,
+            ...(!collaboration?.mode &&
+            activeNode.hooks?.includes('require-comment.v1')
+              ? { requireApproveComment: true }
+              : {}),
             requireRejectComment: activeNode.requireRejectComment === true,
           }
         : {}),
@@ -1570,6 +1602,24 @@ export class WorkflowRuntimeService {
         throw crudErrors.badRequest('请填写有效的考勤日期');
       return date;
     };
+    const period = values[start];
+    if (
+      period &&
+      typeof period === 'object' &&
+      'automatic' in period &&
+      'start' in period &&
+      'end' in period &&
+      typeof period.start === 'string' &&
+      typeof period.end === 'string'
+    ) {
+      return {
+        date: period.start.slice(0, 10),
+        endDate: period.end.slice(0, 10),
+        applicantId: instance.applicantId,
+        submissionId: this.formSubmission(instance),
+        orgId: instance.applicantOrgId,
+      };
+    }
     const date = readDate(start);
     const endDate = end ? readDate(end) : undefined;
     if (endDate && endDate < date)

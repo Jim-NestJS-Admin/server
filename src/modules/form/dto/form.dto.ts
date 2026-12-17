@@ -24,6 +24,7 @@ export const FORM_TYPES = [
   'datePicker',
   'attachments',
   'detailTable',
+  'duration',
 ] as const;
 export const VALUE_TYPES = [
   'string',
@@ -31,6 +32,7 @@ export const VALUE_TYPES = [
   'boolean',
   'array',
   'date',
+  'duration',
 ] as const;
 export class FormOptionDto {
   @ApiProperty() label!: string;
@@ -52,7 +54,13 @@ export class DetailColumnDto {
     'text' | 'number' | 'quantity' | 'price';
   @ApiProperty() required!: boolean;
 }
+export class DurationRule {
+  @ApiProperty({ enum: ['calendar', 'weekdays', 'hours'] }) mode!:
+    'calendar' | 'weekdays' | 'hours';
+  @ApiProperty() adjustable!: boolean;
+}
 export class FormFieldDto {
+  @ApiPropertyOptional({ type: DurationRule }) duration?: DurationRule;
   @ApiPropertyOptional({ type: ReferenceConfig }) business?: ReferenceConfig;
   @ApiPropertyOptional({ type: [DetailColumnDto] }) columns?: DetailColumnDto[];
 

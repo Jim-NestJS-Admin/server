@@ -291,6 +291,7 @@ export class WorkflowDocumentResult {
   @ApiPropertyOptional({ enum: ['pending', 'recorded'] }) attendanceStatus?:
     'pending' | 'recorded';
   @ApiPropertyOptional() allowTransfer?: boolean;
+  @ApiPropertyOptional() requireApproveComment?: boolean;
   @ApiPropertyOptional() requireRejectComment?: boolean;
   @ApiPropertyOptional({ type: WorkflowFormView }) taskForm?: WorkflowFormView;
   @ApiPropertyOptional({ type: [TaskFormRecord] }) taskForms?: TaskFormRecord[];

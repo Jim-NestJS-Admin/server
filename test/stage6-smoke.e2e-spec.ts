@@ -1,5 +1,7 @@
 import { AttendanceResult } from '../src/modules/attendance/service/attendance-result.js';
 import { AttendanceLeave } from '../src/modules/attendance/entity/leave.entity.js';
+import { WorkflowNodeHooks } from '../src/modules/workflow/service/node-hooks.js';
+import { crudErrors } from '../src/core/crud/crud.errors.js';
 import { WorkflowRuntimeService } from '../src/modules/workflow/service/workflow-runtime.service.js';
 import { WorkflowTimerService } from '../src/modules/workflow/service/workflow-timer.service.js';
 import { WorkflowTimer } from '../src/modules/workflow/entity/workflow-timer.entity.js';
@@ -2777,6 +2779,148 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         version: task.version,
       }).expect(200);
     }
+  });
+  it('T102 时长复算、节点钩子白名单、拦截后可继续办理和只读权限', async () => {
+    const token = tokens[0]!;
+    await context.run({ tenantId: tenants[0] }, () =>
+      app.get(CodeRuleService).ensureDocumentDefaults(),
+    );
+    const catalog = (
+      await post('workflow/definition/hooks', token, {}).expect(200)
+    ).body.data.list;
+    expect(catalog.map((h: { key: string }) => h.key)).toContain(
+      'require-comment.v1',
+    );
+    const form = (
+      await post('form/definition/add', token, {
+        data: {
+          name: '区间核对',
+          designer: {
+            schemaVersion: 1,
+            rule: [
+              {
+                type: 'duration',
+                field: 'period',
+                title: '时长',
+                $required: true,
+                props: { mode: 'weekdays', adjustable: true },
+              },
+            ],
+          },
+        },
+      }).expect(200)
+    ).body.data;
+    const definition = (hooks: string[]) =>
+      post('workflow/definition/add', token, {
+        data: {
+          name: '时长复核',
+          category: '行政',
+          description: '核对时长',
+          formDefinitionId: form.id,
+          designer: {
+            schemaVersion: 1,
+            nodes: [
+              {
+                id: 'check',
+                name: '复核',
+                type: 'approve',
+                actor: { type: 'users', ids: [users[0]] },
+                mode: 'all',
+                empty: 'stop',
+                skipRepeated: false,
+                rejectTo: 'applicant',
+                fieldPermissions: { period: 'readonly' },
+                hooks,
+              },
+            ],
+          },
+        },
+      });
+    await definition(['unregistered']).expect(400);
+    const decisions: string[] = [];
+    app.get(WorkflowNodeHooks).register({
+      key: 'verify-rollback.v1',
+      title: '验收',
+      titleEn: 'Verify rollback',
+      phase: 'afterDecision',
+      run: async ({ comment, action }) => {
+        if (comment === '模拟回滚') throw crudErrors.badRequest('回滚');
+        decisions.push(action);
+      },
+    });
+    const def = (
+      await definition([
+        'require-comment.v1',
+        'audit-decision.v1',
+        'verify-rollback.v1',
+      ]).expect(200)
+    ).body.data;
+    await post('workflow/definition/publish', token, {
+      id: def.id,
+      version: def.version,
+    }).expect(200);
+    const period = {
+      start: '2026-12-18',
+      end: '2026-12-21',
+      automatic: 2,
+      adjusted: 1.5,
+      total: 1.5,
+      reason: '首日上午在岗',
+    };
+    const start = (automatic: number) =>
+      post('workflow/instance/start-application', token, {
+        definitionId: def.id,
+        values: { period: { ...period, automatic } },
+      });
+    await start(5).expect(400);
+    const id = (await start(2).expect(200)).body.data.id;
+    const pending = async () =>
+      (
+        await post('workflow/task/page', token, {
+          eq: { instanceId: id, status: 'pending', kind: 'approve' },
+        }).expect(200)
+      ).body.data.list;
+    const task = (await pending())[0];
+    const ref = { id: task.id, version: task.version };
+    await post('workflow/task/approve', token, {
+      ...ref,
+      comment: '修改',
+      values: { period: { ...period, adjusted: 1, total: 1 } },
+    }).expect(400);
+    await post('workflow/task/approve', token, { ...ref, comment: ' ' }).expect(
+      400,
+    );
+    expect((await pending())[0].version).toBe(task.version);
+    const doc = (
+      await post('workflow/instance/document', token, {
+        id,
+        taskId: task.id,
+      }).expect(200)
+    ).body.data;
+    expect(doc.requireApproveComment).toBe(true);
+    expect(doc.form.values.period).toEqual(period);
+    await post('workflow/task/approve', token, {
+      ...ref,
+      comment: '模拟回滚',
+    }).expect(400);
+    expect((await pending())[0].version).toBe(task.version);
+    await post('workflow/task/approve', token, {
+      ...ref,
+      comment: '已核对',
+    }).expect(200);
+    expect(await pending()).toHaveLength(0);
+    const nextId = (await start(2).expect(200)).body.data.id;
+    const next = (
+      await post('workflow/task/page', token, {
+        eq: { instanceId: nextId, status: 'pending', kind: 'approve' },
+      }).expect(200)
+    ).body.data.list[0];
+    await post('workflow/task/reject', token, {
+      id: next.id,
+      version: next.version,
+      comment: '退回',
+    }).expect(200);
+    expect(decisions).toEqual(['approve', 'reject']);
   });
   it('T93 回退：本人收回、跨分支退回、汇合后整组重审与旧待办隔离', async () => {
     const token = tokens[0]!;

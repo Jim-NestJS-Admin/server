@@ -81,12 +81,16 @@ export function matchesCondition(
       : condition.conditions.some((c) =>
           matchesCondition(c, values, orgId, roleIds),
         );
-  const left =
+  const raw =
     condition.source === 'field'
       ? values[condition.field!]
       : condition.source === 'applicant_org'
         ? orgId
         : roleIds;
+  const left =
+    raw && typeof raw === 'object' && 'automatic' in raw && 'total' in raw
+      ? raw.total
+      : raw;
   const right = condition.value;
   const equal = (value: unknown) =>
     Array.isArray(left) ? left.includes(value) : left === value;

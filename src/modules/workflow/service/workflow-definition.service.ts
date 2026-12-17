@@ -17,6 +17,7 @@ import type {
   WorkflowNode,
 } from '../dto/workflow.dto.js';
 import type { WorkflowAvailableBody } from '../dto/workflow-available.dto.js';
+import { WorkflowNodeHooks } from './node-hooks.js';
 import { BusinessSources } from './business-sources.js';
 import {
   WorkflowPlanner,
@@ -183,6 +184,7 @@ export class WorkflowDefinitionService
   constructor(
     private readonly permissionService: PermissionService,
     readonly sources: BusinessSources,
+    readonly hooks: WorkflowNodeHooks,
     private readonly forms: FormDefinitionService,
     private readonly directory: SystemDirectory,
     private readonly fields: SystemFieldCatalog,
@@ -267,6 +269,7 @@ export class WorkflowDefinitionService
           child.nodes.length !== 1 ||
           first?.type !== 'approve' ||
           first.taskFormId ||
+          first.requiredFields?.length ||
           first.allowCollaboration ||
           first.allowDelegation ||
           first.empty !== 'stop' ||
@@ -278,7 +281,7 @@ export class WorkflowDefinitionService
         )
           workflowInvalid(
             'data.designer.subprocessId',
-            '跨表单子流程请选择只有一个指定成员或发起人审批且未绑定办理表单的版本',
+            '跨表单子流程请选择只有一个指定成员或发起人审批且未绑定办理表单、未设置主单节点必填的版本',
           );
       }
       const code = this.saving.getStore()?.code ?? binding.code;
@@ -342,6 +345,8 @@ export class WorkflowDefinitionService
       );
     }
     const nodes = runtimeNodes(parsed.designer);
+    for (const node of nodes)
+      for (const key of node.hooks ?? []) this.hooks.require(key);
     if (businessType && nodes.some((n) => n.allowDelegation))
       workflowInvalid('data.designer.nodes', '业务单据不支持自动委托');
     if (businessType && nodes.some((n) => n.allowCollaboration))

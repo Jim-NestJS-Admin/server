@@ -118,6 +118,7 @@ export class WorkflowNode {
   @ApiPropertyOptional() allowCollaboration?: boolean;
   @ApiPropertyOptional() allowDelegation?: boolean;
   @ApiPropertyOptional() requireRejectComment?: boolean;
+  @ApiPropertyOptional({ type: [String] }) hooks?: string[];
   @ApiPropertyOptional() skipRepeated?: boolean;
   @ApiPropertyOptional({ enum: ['applicant'] }) rejectTo?: 'applicant';
   @ApiPropertyOptional({ type: () => WorkflowTimeout })
@@ -172,6 +173,16 @@ export class WorkflowSource {
   @ApiProperty({ enum: ['cms/content', 'order/test'] }) businessType!:
     'cms/content' | 'order/test';
   @ApiProperty({ type: [FormFieldDto] }) fields!: FormFieldDto[];
+}
+export class WorkflowHookInfo {
+  @ApiProperty() key!: string;
+  @ApiProperty() title!: string;
+  @ApiProperty() titleEn!: string;
+  @ApiProperty({ enum: ['beforeApprove', 'afterDecision'] }) phase!:
+    'beforeApprove' | 'afterDecision';
+}
+export class WorkflowHooks {
+  @ApiProperty({ type: [WorkflowHookInfo] }) list!: WorkflowHookInfo[];
 }
 export class WorkflowSources {
   @ApiProperty({ type: [WorkflowSource] }) list!: WorkflowSource[];

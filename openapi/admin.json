@@ -4225,6 +4225,26 @@
         ],
         "type": "object"
       },
+      "DurationRule": {
+        "properties": {
+          "adjustable": {
+            "type": "boolean"
+          },
+          "mode": {
+            "enum": [
+              "calendar",
+              "weekdays",
+              "hours"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "adjustable"
+        ],
+        "type": "object"
+      },
       "FieldConfigurationChange": {
         "properties": {
           "delegable": {
@@ -5368,9 +5388,13 @@
               "checkbox",
               "datePicker",
               "attachments",
-              "detailTable"
+              "detailTable",
+              "duration"
             ],
             "type": "string"
+          },
+          "duration": {
+            "$ref": "#/components/schemas/DurationRule"
           },
           "field": {
             "type": "string"
@@ -5413,7 +5437,8 @@
               "number",
               "boolean",
               "array",
-              "date"
+              "date",
+              "duration"
             ],
             "type": "string"
           },
@@ -20219,6 +20244,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "requireApproveComment": {
+            "type": "boolean"
+          },
           "requireRejectComment": {
             "type": "boolean"
           },
@@ -20316,6 +20344,47 @@
         "required": [
           "id",
           "name"
+        ],
+        "type": "object"
+      },
+      "WorkflowHookInfo": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "phase": {
+            "enum": [
+              "beforeApprove",
+              "afterDecision"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "titleEn": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "titleEn",
+          "phase"
+        ],
+        "type": "object"
+      },
+      "WorkflowHooks": {
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowHookInfo"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "list"
         ],
         "type": "object"
       },
@@ -20785,6 +20854,12 @@
               "type": "string"
             },
             "type": "object"
+          },
+          "hooks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "id": {
             "type": "string"
@@ -44189,6 +44264,52 @@
         ],
         "x-permission": {
           "code": "workflow:instance:add",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/workflow/definition/hooks": {
+      "post": {
+        "operationId": "workflowDefinitionHooks",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/WorkflowHooks"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "审批节点可选钩子",
+        "tags": [
+          "workflow/definition 流程定义"
+        ],
+        "x-permission": {
+          "code": "workflow:definition:info",
           "risk": "normal"
         }
       }
