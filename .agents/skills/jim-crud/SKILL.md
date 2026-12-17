@@ -18,7 +18,7 @@ description: 在 Jim NestJS Admin 中从需求或已有表设计、预览、生�
 
 - 核对模块注册和菜单权限，使用后端 OpenAPI 导出及前端 gen:api、gen:crud-schema，禁止手改生成客户端。复用 CrudPage、PlusForm 和现有双语组件。
 - 如需单据审批，参考 BusinessSources 的读权限和版本检查。结果回写与节点钩子分开。未实现的扩展明确列为手工作业。
-- run_checks 只检查后端部分项目。补前后端类型、测试、构建和隔离环境权限回归，尤其是其他组织、敏感字段和旧版本。报告实际执行与尚未验证的范围。
+- run_checks 会执行项目脚本，只能在可信项目明确授权后运行。覆盖前后端类型及 Lint、后端生成器与脚本测试、前端测试和 API、CRUD 契约。补前后端类型、测试、构建和隔离环境权限回归，尤其是其他组织、敏感字段和旧版本。报告实际执行与尚未验证的范围。
 
 ## 业务单据
 
@@ -27,3 +27,9 @@ description: 在 Jim NestJS Admin 中从需求或已有表设计、预览、生�
 ## 带明细的审批模板
 
 物资领用先参考 [supply.json](../jim-approval/references/supply.json)。用 inspect_module 检查 document.lines、document.total、review.generated、localeKeys。模板生成单据与一张明细表，单价和数量从 reviewLines 指定的字段取值。复用 ReviewCrudPage 和 BusinessDocument。完整加载才允许汇总，未加载、遮罩或缺失时禁止推算。生成后运行 project_doctor 或 jim doctor，按清单检查权限与发布证据。仅在获得授权的隔离环境实办。
+
+## 从规划到验收
+
+先在 server 构建，运行 `node dist/scripts/codegen-mcp.js --offline`。用 module_dependencies 展开依赖，search_guide 和 read_guide 查询[本地中文指南](references/guide.zh.md)或[英文指南](references/guide.en.md)。区分 version（指南摘要）和 contract（本地 OpenAPI 摘要），缺契约先报告。inspect_module 与 CLI 的 `jim plan` 共用 installation.steps。离线模式不提供预览写入或命令执行。
+
+在可信开发项目中再用完整 stdio，核对 preview_spec 冲突、指纹和授权后才能 write_spec。run_checks 执行前后端固定脚本，失败时本地复查。跳过、缺少证据、未运行端到端或浏览器时不要宣称已全部验收。

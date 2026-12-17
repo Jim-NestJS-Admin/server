@@ -5959,10 +5959,17 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         .findLast((line) => line.startsWith('data: '));
       return event ? JSON.parse(event.slice(6)) : reply.body;
     };
+    const available = await protocolRequest('tools/list');
+    const names = available.result.tools.map((t: { name: string }) => t.name);
+    expect(names).toContain('query');
+    expect(names).not.toContain('workflow.compare_submissions');
     const discovered = await protocolRequest('tools/call', {
       name: 'list_resources',
       arguments: {},
     });
+    expect(discovered.result.structuredContent.data).toEqual(
+      JSON.parse(discovered.result.content[0].text),
+    );
     expect(JSON.parse(discovered.result.content[0].text).resources).toContain(
       'system.parameter',
     );

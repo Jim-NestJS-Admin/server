@@ -103,9 +103,31 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
       checks: { package: false },
       missingGrants: expect.arrayContaining(['purchasing:supplier:submit']),
     });
+    const docs = JSON.parse(
+      await request('tools/call', {
+        name: 'search_guide',
+        arguments: { query: 'approval', language: 'en' },
+      }),
+    );
+    expect(docs.structuredContent.results[0].id).toBe('approval');
+    const deps = JSON.parse(
+      await request('tools/call', {
+        name: 'module_dependencies',
+        arguments: { modules: ['member'] },
+      }),
+    );
+    expect(deps.structuredContent.order).toEqual(['cms', 'member']);
+    expect(inspect.structuredContent.installation.mode).toBe('preview');
     expect(call).not.toHaveBeenCalled();
     call.mockResolvedValue([
-      { command: 'pnpm lint', ok: false, output: 'failed' },
+      {
+        command: 'pnpm lint',
+        project: 'server',
+        startedAt: '2026-12-17',
+        status: 'failed',
+        ok: false,
+        output: 'failed',
+      },
     ]);
     expect((await callCodegenTool(tools, 'run_checks', {})).isError).toBe(true);
   } finally {

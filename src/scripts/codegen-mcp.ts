@@ -41,6 +41,7 @@ export async function callCodegenTool(
         Array.isArray(result.skipped) &&
         result.skipped.length));
   return {
+    structuredContent: { result },
     content: [{ type: 'text' as const, text: JSON.stringify(result) }],
     ...(failed ||
     (name === 'run_checks' &&
@@ -51,9 +52,10 @@ export async function callCodegenTool(
   };
 }
 
-export function createCodegenMcp(tools: LocalCodegenTools) {
+export function createCodegenMcp(tools?: LocalCodegenTools) {
   const server = new McpServer({ name: 'jim-local-codegen', version: '1.0.0' });
   registerGuide(server);
+  if (!tools) return server;
   for (const name of LOCAL_TOOLS) {
     const inputSchema =
       name === 'describe_table'
@@ -75,12 +77,14 @@ export function createCodegenMcp(tools: LocalCodegenTools) {
       name,
       {
         description:
-          name === 'write_spec'
-            ? '仅本地开发：携带 preview_spec 指纹写入白名单目录；不执行迁移或提交'
-            : `仅本地开发的代码生成工具：${name}`,
+          name === 'run_checks'
+            ? '在受信任项目中执行固定前后端和契约检查，需要执行权限。不会执行迁移或端到端测试。'
+            : name === 'write_spec'
+              ? '仅本地开发：携带 preview_spec 指纹写入白名单目录；不执行迁移或提交'
+              : `仅本地开发的代码生成工具：${name}`,
         inputSchema,
         annotations: {
-          readOnlyHint: name !== 'write_spec',
+          readOnlyHint: name !== 'write_spec' && name !== 'run_checks',
           destructiveHint: name === 'write_spec',
           openWorldHint: false,
         },
@@ -110,13 +114,17 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   try {
-    const runtime = await openLocalCodegen();
-    const handle = serveStdio(() => createCodegenMcp(runtime.tools), {
+    if (process.argv.slice(2).some((arg) => arg !== '--offline'))
+      throw Error('仅支持 --offline');
+    const runtime = process.argv.includes('--offline')
+      ? undefined
+      : await openLocalCodegen();
+    const handle = serveStdio(() => createCodegenMcp(runtime?.tools), {
       onerror: (e) => console.error(e.message),
     });
     const close = async () => {
       await handle.close();
-      await runtime.close();
+      await runtime?.close();
     };
     process.stdin.once('end', () => {
       void close();

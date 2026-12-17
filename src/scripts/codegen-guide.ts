@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { projectDoctor } from './project-doctor.js';
 import { auditEvidence, auditModule } from './module-audit.js';
+import { registerLocalGuide } from './local-guide.js';
 import { modulePlan } from './module-plan.js';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -48,9 +49,10 @@ const guide = [
   '预览时停止。仅开发者明确同意才调用 write_spec，使用同一规格和最新预览指纹，每个覆盖文件须单独核对。生成不执行迁移、不提交代码。',
   '单表且启用组织隔离、软删除和 enabled 布尔开关时，用 options.reviewFields 显式列出非敏感快照字段，由模板生成审批服务。主子单据参照 supply 示例配置 reviewFields 和 reviewLines，后端逐行核价、拒绝自审并保存快照。用 project_doctor 离线检查，缺少授权或运行证据时不要宣称可上线。复用 BusinessDocument 和 ReviewTrail。生成后调用 audit_module，grants 只传权限码数组，不发凭证。',
   '审批模块按 document.localeKeys 在两种语言中补标题和业务字段。菜单复用 title，审计列复用 businessDoc.fields。通过 _display 读取组织和申请人；用 workflowInstanceSubmissionHistory 按可见实例查看历次送审，打开旧单据仍需重新鉴权。验收驳回改动前后快照及他人不可见。',
-  '单独核对模块注册、迁移、菜单权限、OpenAPI 导出、前端客户端生成和双语文案。业务审批需显式登记 BusinessSources，节点钩子使用 WorkflowNodeHooks。run_checks 只覆盖后端类型、Lint 和生成器测试。',
+  '单独核对模块注册、迁移、菜单权限、OpenAPI 导出、前端客户端生成和双语文案。业务审批需显式登记 BusinessSources，节点钩子使用 WorkflowNodeHooks。先 search_guide 和 read_guide 查询本地指南，module_dependencies 核对依赖。run_checks 会执行项目脚本，须单独获得授权。缺项不能算通过。',
 ].join('\n');
 export function registerGuide(server: McpServer) {
+  registerLocalGuide(server);
   const supply = readFileSync(
     new URL(
       '../../.agents/skills/jim-approval/references/supply.json',
@@ -129,6 +131,7 @@ export function registerGuide(server: McpServer) {
     async ({ spec, approval }) => {
       const result = modulePlan(spec, approval);
       return {
+        structuredContent: { ...result },
         content: [{ type: 'text', text: JSON.stringify(result) }],
         isError: !result.valid,
       };

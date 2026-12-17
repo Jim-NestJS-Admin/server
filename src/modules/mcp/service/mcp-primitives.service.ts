@@ -10,6 +10,9 @@ import type { OAuthDelegation } from '../../oauth/service/oauth-runtime.service.
 import { McpRuntimeService } from './mcp-runtime.service.js';
 import { McpService } from './mcp.service.js';
 
+import { compareSubmissions } from '../../workflow/service/submission-comparison.js';
+const outputSchema = z.object({ data: z.unknown() });
+const instanceId = z.string().regex(/^[1-9]\d{0,19}$/);
 const resource = z.string().regex(/^[a-z][a-z0-9.-]{0,99}$/);
 const actionInput = z.object({
   resource,
@@ -25,6 +28,7 @@ const readOnly = { readOnlyHint: true };
 const actionTool = (name: string, read: boolean) =>
   Tool({
     name,
+    outputSchema,
     description: `${name}：参数与该资源现有CRUD接口相同，先describe_resource；写请求重试保持requestId`,
     inputSchema: actionInput,
     annotations: { readOnlyHint: read, destructiveHint: !read },
@@ -39,6 +43,7 @@ export class McpPrimitivesService {
 
   @Tool({
     name: 'list_resources',
+    outputSchema,
     description:
       '列出当前权限、scope及租户策略允许的资源。结构 URI 为 jim-admin://schema/{resource}',
     inputSchema: z.object({}),
@@ -56,6 +61,7 @@ export class McpPrimitivesService {
 
   @Tool({
     name: 'describe_resource',
+    outputSchema,
     description: '查看已裁剪的字段、查询约定和可用动作',
     inputSchema: z.object({ resource }),
     annotations: readOnly,
@@ -93,6 +99,7 @@ export class McpPrimitivesService {
 
   @Tool({
     name: 'invoke_action',
+    outputSchema,
     description:
       '执行资源现有业务动作；高风险仅产生后台待确认记录。参数不能改变已冻结操作',
     inputSchema: actionInput.extend({ action: z.string().min(1).max(100) }),
@@ -104,6 +111,7 @@ export class McpPrimitivesService {
 
   @Tool({
     name: 'operation_status',
+    outputSchema,
     description: '查询本次应用和用户发起的操作结果，不执行或确认操作',
     inputSchema: z.object({ operationId: z.string().regex(/^[1-9]\d{0,19}$/) }),
     annotations: readOnly,
@@ -112,6 +120,51 @@ export class McpPrimitivesService {
     return this.runTool(ctx, (identity) =>
       this.mcp.status(identity, input.operationId),
     );
+  }
+
+  @Tool({
+    name: 'workflow.compare_submissions',
+    description:
+      '只读比较同一业务单据两次送审快照，delta 为本次减上次。明细没有稳定键时仅并列显示。',
+    inputSchema: z
+      .object({ previousInstanceId: instanceId, currentInstanceId: instanceId })
+      .strict(),
+    outputSchema: z.object({
+      data: z.object({
+        source: z.string(),
+        changes: z.array(
+          z.object({
+            field: z.string(),
+            previous: z.unknown(),
+            current: z.unknown(),
+          }),
+        ),
+        delta: z.string().optional(),
+        lines: z
+          .object({
+            mode: z.literal('side-by-side'),
+            previous: z.array(z.record(z.string(), z.unknown())),
+            current: z.array(z.record(z.string(), z.unknown())),
+          })
+          .optional(),
+      }),
+    }),
+    annotations: readOnly,
+  })
+  compare(
+    input: { previousInstanceId: string; currentInstanceId: string },
+    ctx: McpContext,
+  ) {
+    return this.runTool(ctx, async (identity) => {
+      if (BigInt(input.previousInstanceId) >= BigInt(input.currentInstanceId))
+        throw new NotFoundException();
+      const read = (id: string) =>
+        this.mcp.call(identity, 'workflow.instance', 'document', { id });
+      return compareSubmissions(
+        await read(input.previousInstanceId),
+        await read(input.currentInstanceId),
+      );
+    });
   }
 
   @ResourceTemplate({
@@ -201,12 +254,21 @@ export class McpPrimitivesService {
           },
         });
       return {
-        content: [{ type: 'text' as const, text: JSON.stringify(value) }],
+        structuredContent: { data: value ?? null },
+        content: [
+          { type: 'text' as const, text: JSON.stringify(value ?? null) },
+        ],
       };
     } catch (error) {
       await this.mcp.toolAudit(identity, 'tool.rejected');
       return {
         isError: true,
+        structuredContent: {
+          error: {
+            code:
+              error instanceof BusinessException ? error.code : 'CALL_FAILED',
+          },
+        },
         content: [
           {
             type: 'text' as const,

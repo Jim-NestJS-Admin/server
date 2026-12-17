@@ -20,19 +20,17 @@ import { parseArgs } from 'node:util';
 import { localChecks, projectDoctor } from './project-doctor.js';
 import { supplier } from './codegen-guide.js';
 import { auditEvidence, auditModule } from './module-audit.js';
+import { catalog, resolveModules } from './module-catalog.js';
+import { searchGuide, readGuide } from './local-guide.js';
 import { modulePlan } from './module-plan.js';
 
 const help =
-  'npm run jim -- doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,order,supplier] [--apply]';
+  'npm run jim -- modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,order,supplier] [--apply]';
 export function selectModules(list: string | undefined) {
   const modules = new Set(
     list === undefined ? [] : list.split(',').map((s) => s.trim()),
   );
-  for (const m of modules)
-    if (!['cms', 'member', 'supplier', 'order'].includes(m))
-      throw Error('模块应为 cms、member、supplier 或 order');
-  if (modules.has('member')) modules.add('cms');
-  return [...modules].sort();
+  return resolveModules([...modules]).order.sort();
 }
 const projects = ['server', 'admin'] as const;
 function git(root: string, ...args: string[]) {
@@ -124,6 +122,37 @@ function runJimAudit(args: string[], server: string) {
 export function runJim(argv: string[], server = process.cwd()) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === '--help') return { help };
+  if (cmd === 'modules') {
+    if (rest.length > 1) throw Error(help);
+    return {
+      catalog,
+      ...resolveModules(rest[0]?.split(',').map((s) => s.trim()) ?? []),
+    };
+  }
+  if (cmd === 'docs' || cmd === 'read') {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: {
+        lang: { type: 'string', default: 'zh' },
+        offset: { type: 'string' },
+      },
+    });
+    if (
+      positionals.length > 1 ||
+      (values.lang !== 'zh' && values.lang !== 'en') ||
+      (cmd === 'docs' && values.offset !== undefined)
+    )
+      throw Error(help);
+    return cmd === 'docs'
+      ? searchGuide(positionals[0] ?? '', values.lang, server)
+      : readGuide(
+          positionals[0] ?? '',
+          values.lang,
+          Number(values.offset ?? 0),
+          server,
+        );
+  }
   if (cmd === 'doctor') {
     const sources = projects.map((project) => {
       const root = resolve(server, '..', project);
@@ -191,7 +220,15 @@ export function runJim(argv: string[], server = process.cwd()) {
   const target = join(realpathSync(dirname(dest)), name);
   if (existsSync(target) || sources.some((s) => inside(s.root, target)))
     throw Error('必须使用源仓库外尚不存在的新目录');
-  const result = { target, selected, sources: summary, created: false };
+  const result = {
+    target,
+    selected,
+    dependencies: resolveModules(
+      values.modules?.split(',').map((s) => s.trim()) ?? [],
+    ),
+    sources: summary,
+    created: false,
+  };
   if (!values.apply) return result;
   if (sources.some((s) => s.dirty))
     throw Error('请先提交前后端已跟踪文件的修改');
@@ -248,6 +285,7 @@ export function runJim(argv: string[], server = process.cwd()) {
       '3. server: pnpm build && pnpm jim doctor. Start server and admin separately. 按需配置业务租户、菜单、套餐和角色。',
       '4. node dist/scripts/jim.js plan supplier --approval → inspect_module → preview_spec → review → write_spec → audit. Review individual files before writing.',
       '5. 复核工作流、历史快照和字段权限，测试桌面、中英文及窄屏。Never grant menus automatically.',
+      '6. pnpm jim modules member → pnpm jim docs approval --lang en → pnpm jim read approval --lang en. 查看依赖与当前版本的本地指南。',
       'Skills: https://github.com/Jim-NestJS-Admin/skills',
     ].join('\n') + '\n',
     { flag: 'wx' },

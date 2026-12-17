@@ -207,6 +207,7 @@ export class McpService {
           permission: action.permission,
           risk: action.risk,
           read: action.read,
+          classification: action.classification,
           inputSchema: await this.oauth.authorizeDelegation(
             identity,
             action.permission,
@@ -268,6 +269,25 @@ export class McpService {
           await this.audit(identity, action, 'call.started');
           try {
             const result = await action.invoke(identity, input);
+            // 工作流的读取范围不能代替业务来源的 OAuth 范围，通用入口同样受限。
+            if (resource === 'workflow.instance' && name === 'document') {
+              const doc = result as {
+                instance?: { businessType?: string };
+                businessSnapshot?: unknown;
+              };
+              if (doc?.businessSnapshot) {
+                const type = doc.instance?.businessType;
+                const source = type?.replaceAll('/', '.');
+                if (
+                  !source ||
+                  !(await this.visible(identity)).some(
+                    (a) =>
+                      a.resource === source && a.action === 'info' && a.read,
+                  )
+                )
+                  throw forbidden();
+              }
+            }
             await this.audit(identity, action, 'call.succeeded');
             return result;
           } catch (error) {

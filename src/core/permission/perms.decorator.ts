@@ -21,7 +21,7 @@ const CODE = /^[a-z][a-z0-9-]*(:[a-z][a-z0-9-]*)+$/;
  */
 export function Perms(
   code: string,
-  options: { risk?: PermRisk } = {},
+  options: { risk?: PermRisk; effect?: 'read' | 'write' } = {},
 ): MethodDecorator {
   if (!CODE.test(code))
     throw new Error(
@@ -30,6 +30,9 @@ export function Perms(
   const meta: PermMeta = { code, risk: options.risk ?? 'normal' };
   return applyDecorators(
     SetMetadata(PERMS_KEY, meta),
+    ...(options.effect
+      ? [SetMetadata('jna:action-effect', options.effect)]
+      : []),
     ApiExtension('x-permission', meta),
   );
 }

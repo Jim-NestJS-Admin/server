@@ -153,6 +153,21 @@ pnpm jim doctor .agents/skills/jim-approval/references/supply.json --grants gran
 
 前两项诊断参数文件请按[生成器指南](https://jim-nestjs-admin.github.io/doc/codegen.html#module-audit)准备。开发 MCP 的 `project_doctor` 共用离线检查。CLI 还检查 Git，`--live` 仅允许 development 下的回环 IP，只读取迁移表并向 Redis 发送 PING。不会自动补授权、执行迁移或发布流程。
 
+## 模块规划和 MCP
+
+构建后在 server 目录试用。下列操作不需要业务令牌。
+
+```bash
+node dist/scripts/jim.js modules member
+node dist/scripts/jim.js docs approval --lang en
+node dist/scripts/jim.js read approval
+node dist/scripts/jim.js plan .agents/skills/jim-approval/references/supply.json
+```
+
+先看 `dependencies` 和 `installation.steps`。按顺序登记模块和迁移、生成客户端、处理导航、语言包、菜单和审批。计划不会执行变更。用 `node dist/scripts/codegen-mcp.js --offline` 启动只读 stdio 服务，提供指南、依赖、计划和诊断。完整开发模式的 `run_checks` 会运行本地项目脚本，先核实工作区可信。它不执行迁移和端到端测试。
+
+业务 MCP 在每个 HTTP 请求上按应用授权、租户限制和用户权限过滤工具。调用仍走原有授权和审计。自定义只读动作可标注 `@Perms('asset:device:info', { effect: 'read' })`，高风险优先。用 `workflow.compare_submissions` 对照同一单据的两次送审，需有两次流程及来源单据的读取权限。成功结果提供 `structuredContent.data`，同时保留文本 JSON。
+
 ## 参与贡献
 
 欢迎提交 Issue 和 Pull Request，请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。发现安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。

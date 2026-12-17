@@ -36,6 +36,7 @@ export interface RegisteredAction {
   permission: string;
   risk: boolean;
   read: boolean;
+  classification?: 'declared' | 'risk' | 'inferred';
   invoke(
     principal: Principal,
     input: Record<string, unknown>,
@@ -109,22 +110,25 @@ export class ActionRegistry implements OnApplicationBootstrap {
           const path = String(Reflect.getMetadata(PATH_METADATA, fn) ?? '');
           if (path.includes(':') || path.includes('*')) continue;
           const resource = base.replaceAll('/', '.');
+          const effect = Reflect.getMetadata('jna:action-effect', fn) as
+            'read' | 'write' | undefined;
           const read =
             perm.risk !== 'high' &&
-            ([
-              'page',
-              'info',
-              'tree',
-              'schema',
-              'recyclePage',
-              'result',
-              'document',
-              'preview',
-              'inspect',
-              'available',
-              'validate',
-            ].includes(name) ||
-              method === RequestMethod.GET);
+            (effect
+              ? effect === 'read'
+              : [
+                  'page',
+                  'info',
+                  'tree',
+                  'schema',
+                  'recyclePage',
+                  'result',
+                  'document',
+                  'preview',
+                  'inspect',
+                  'available',
+                  'validate',
+                ].includes(name) || method === RequestMethod.GET);
           const invoke = this.external.create(
             instance,
             fn,
@@ -152,6 +156,8 @@ export class ActionRegistry implements OnApplicationBootstrap {
             permission: perm.code,
             risk: perm.risk === 'high',
             read,
+            classification:
+              perm.risk === 'high' ? 'risk' : effect ? 'declared' : 'inferred',
             invoke: (principal, input) =>
               this.cls.runWith({}, async () => {
                 const req = {

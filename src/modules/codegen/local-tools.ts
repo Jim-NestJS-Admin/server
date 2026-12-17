@@ -83,39 +83,75 @@ export class LocalCodegenTools {
           }
           case 'run_checks': {
             const results = [];
-            for (const command of [
-              'pnpm typecheck',
-              'pnpm lint',
-              'pnpm exec vitest run src/modules/codegen',
-            ]) {
-              try {
-                const result =
-                  process.platform === 'win32'
-                    ? await execute('cmd.exe', ['/d', '/s', '/c', command], {
-                        cwd: this.config.codegen.serverRoot,
-                        windowsHide: true,
-                        timeout: 120000,
-                        maxBuffer: 1024 * 1024,
-                      })
-                    : await execute('pnpm', command.split(' ').slice(1), {
-                        cwd: this.config.codegen.serverRoot,
-                        timeout: 120000,
-                        maxBuffer: 1024 * 1024,
-                      });
-                results.push({
-                  command,
-                  ok: true,
-                  output: result.stdout.slice(-12000),
-                });
-              } catch (error) {
-                const e = error as { stdout?: string; stderr?: string };
-                results.push({
-                  command,
-                  ok: false,
-                  output: `${e.stdout ?? ''}${e.stderr ?? ''}`.slice(-12000),
-                });
+            const { serverRoot, adminRoot } = this.config.codegen;
+            const startedAt = new Date().toISOString();
+            for (const [project, cwd, commands] of [
+              [
+                'server',
+                serverRoot,
+                [
+                  'pnpm typecheck',
+                  'pnpm lint',
+                  'pnpm exec vitest run src/modules/codegen src/scripts',
+                ],
+              ],
+              [
+                'admin',
+                adminRoot,
+                [
+                  'pnpm gen:api:check',
+                  'pnpm gen:crud-schema:check',
+                  'pnpm typecheck',
+                  'pnpm lint',
+                  'pnpm test',
+                ],
+              ],
+            ] as const)
+              for (const command of commands) {
+                if (!cwd) {
+                  results.push({
+                    command,
+                    project,
+                    startedAt,
+                    status: 'skipped',
+                    ok: false,
+                    output: '未配置项目目录',
+                  });
+                  continue;
+                }
+                try {
+                  if (process.platform === 'win32')
+                    await execute('cmd.exe', ['/d', '/s', '/c', command], {
+                      cwd,
+                      windowsHide: true,
+                      timeout: 120000,
+                      maxBuffer: 1024 * 1024,
+                    });
+                  else
+                    await execute('pnpm', command.split(' ').slice(1), {
+                      cwd,
+                      timeout: 120000,
+                      maxBuffer: 1024 * 1024,
+                    });
+                  results.push({
+                    command,
+                    project,
+                    startedAt,
+                    status: 'passed',
+                    ok: true,
+                    output: '',
+                  });
+                } catch {
+                  results.push({
+                    command,
+                    project,
+                    startedAt,
+                    status: 'failed',
+                    ok: false,
+                    output: '请在本地检查该命令的输出，日志不回传',
+                  });
+                }
               }
-            }
             return results;
           }
           default:
