@@ -1,4 +1,4 @@
-import { auditModule } from './module-audit.js';
+import { auditEvidence, auditModule } from './module-audit.js';
 import { modulePlan } from './module-plan.js';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -125,13 +125,20 @@ export function registerGuide(server: McpServer) {
         .object({
           spec: z.record(z.string(), z.unknown()),
           approval: z.boolean().optional(),
+          evidence: auditEvidence.optional(),
           grants: z.array(z.string()).max(10000).optional(),
         })
         .strict(),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ spec, approval, grants }) => {
-      const result = auditModule(spec, approval, grants);
+    async ({ spec, approval, grants, evidence }) => {
+      const result = auditModule(
+        spec,
+        approval,
+        grants,
+        process.cwd(),
+        evidence,
+      );
       return {
         content: [{ type: 'text', text: JSON.stringify(result) }],
         isError: !result.valid,

@@ -1,3 +1,4 @@
+import { auditModule } from './module-audit.js';
 import { supplier } from './codegen-guide.js';
 import { modulePlan } from './module-plan.js';
 import { runJim, selectModules } from './jim.js';
@@ -117,5 +118,45 @@ it('缺少套餐权限清单时不会判断为已交付', () => {
     valid: true,
     ready: false,
     checks: { menu: true, approval: true, package: null },
+  });
+});
+
+it('实际权限缺口、未发布来源与程序注册分开核对', () => {
+  const plan = modulePlan(supplier, true);
+  if (!plan.valid || !plan.review) throw Error('plan');
+  const grants = [
+    ...plan.permissions,
+    ...plan.review.requiredPermissions,
+    plan.review.submitPermission,
+  ];
+  const evidence = {
+    migrations: ['CreatePurchasingSupplier1814906215544'],
+    permissions: grants,
+    components: [plan.component],
+    publishedSources: [plan.component],
+  };
+  expect(
+    auditModule(supplier, true, grants, process.cwd(), evidence),
+  ).toMatchObject({
+    checks: { appModule: true, package: true },
+    runtime: {
+      workflow: true,
+      menu: true,
+      missingMigrations: [],
+      missingPermissions: [],
+    },
+  });
+  expect(
+    auditModule(supplier, true, grants, process.cwd(), {
+      ...evidence,
+      permissions: [],
+      publishedSources: [],
+    }),
+  ).toMatchObject({
+    ready: false,
+    runtime: {
+      workflow: false,
+      missingPermissions: expect.arrayContaining(['workflow:instance:add']),
+    },
   });
 });

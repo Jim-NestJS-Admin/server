@@ -91,7 +91,27 @@ export function specSchema(spec: ModuleSpec) {
     return { entity: PreviewEntity, fields: meta };
   };
   try {
-    const main = make(c.fields, c.tree?.parentField);
+    const review: CodegenField[] = c.options?.reviewFields
+      ? [
+          {
+            name: 'approvalStatus',
+            column: 'approval_status',
+            label: '审批状态',
+            type: 'string',
+            form: false,
+          },
+          {
+            name: 'approvalId',
+            column: 'approval_id',
+            label: '最近审批',
+            type: 'reference',
+            form: false,
+            list: false,
+            nullable: true,
+          },
+        ]
+      : [];
+    const main = make([...c.fields, ...review], c.tree?.parentField);
     const prefix = c.permPrefix.replace(/:/g, '/');
     const name = crudResourceName(prefix);
     const children: CrudChildMeta[] = (c.children ?? []).map((ch) => {
@@ -141,7 +161,7 @@ export function specSchema(spec: ModuleSpec) {
       deleteMode: c.options?.deleteMode ?? 'soft',
       addable: c.fields.filter((f) => !f.codeCharset).map((f) => f.name),
       updatable: c.fields.filter((f) => !f.codeCharset).map((f) => f.name),
-      readable: [...base, ...props],
+      readable: [...base, ...props, ...review.map((f) => f.name)],
       sortable: [
         'id',
         'createdAt',

@@ -544,6 +544,9 @@ export function validateSpec(raw: unknown): SpecError[] {
       );
       if (
         raw.template !== 'single' ||
+        ['cms:content', 'form:submission'].includes(
+          String(raw.permissionPrefix),
+        ) ||
         raw.options.scopeEnabled !== true ||
         raw.options.deleteMode === 'hard' ||
         !list.some(

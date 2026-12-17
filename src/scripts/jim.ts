@@ -18,11 +18,11 @@ import {
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { supplier } from './codegen-guide.js';
-import { auditModule } from './module-audit.js';
+import { auditEvidence, auditModule } from './module-audit.js';
 import { modulePlan } from './module-plan.js';
 
 const help =
-  'npm run jim -- doctor | audit <spec.json> [--approval] [--grants grants.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,order,supplier] [--apply]';
+  'npm run jim -- doctor | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,order,supplier] [--apply]';
 export function selectModules(list: string | undefined) {
   const modules = new Set(
     list === undefined ? [] : list.split(',').map((s) => s.trim()),
@@ -93,7 +93,12 @@ export function runJim(argv: string[], server = process.cwd()) {
       allowPositionals: true,
       options: {
         approval: { type: 'boolean' },
-        ...(cmd === 'audit' ? { grants: { type: 'string' as const } } : {}),
+        ...(cmd === 'audit'
+          ? {
+              grants: { type: 'string' as const },
+              evidence: { type: 'string' as const },
+            }
+          : {}),
       },
     });
     if (positionals.length !== 1) throw Error(help);
@@ -113,6 +118,11 @@ export function runJim(argv: string[], server = process.cwd()) {
         !!values.approval,
         grants,
         server,
+        values.evidence
+          ? auditEvidence.parse(
+              JSON.parse(readFileSync(String(values.evidence), 'utf8')),
+            )
+          : undefined,
       );
     }
     return modulePlan(

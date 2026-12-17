@@ -1,7 +1,18 @@
 import { existsSync, readFileSync, realpathSync, readdirSync } from 'node:fs';
+import { z } from 'zod';
 import { join, relative, isAbsolute } from 'node:path';
 import { modulePlan } from './module-plan.js';
 import type { ModuleSpec } from '../modules/codegen/module-spec.js';
+
+const list = z.array(z.string().min(1).max(200)).max(10000);
+export const auditEvidence = z
+  .object({
+    migrations: list,
+    components: list,
+    permissions: list,
+    publishedSources: list,
+  })
+  .strict();
 
 // Only inspect the fixed project locations. Never export file contents to a tool.
 export function auditModule(
@@ -9,6 +20,7 @@ export function auditModule(
   approval = false,
   grants?: string[],
   server = process.cwd(),
+  evidence?: z.infer<typeof auditEvidence>,
 ) {
   const plan = modulePlan(input, approval);
   if (!plan.valid) return plan;
@@ -91,14 +103,20 @@ export function auditModule(
     >
   )[plan.component];
   const selected = read('src/examples.ts').split('export const examples')[0];
+  const app = read('src/app.module.ts');
+  const imported = app
+    .split(
+      'modules/' + spec.moduleName + '/' + spec.businessName + '.module.js',
+    )[0]
+    .match(/import\s*\{\s*(\w+Module)\s*\}\s*from\s*['"][^'"]*$/);
   const checks = {
     selected:
       !example ||
       selected.includes("'" + example + "'") ||
       selected.includes('"' + example + '"'),
-    appModule: read('src/app.module.ts').includes(
-      'modules/' + spec.moduleName + '/' + spec.businessName + '.module.js',
-    ),
+    appModule:
+      !!imported &&
+      app.split('@Module(').at(-1)?.includes(imported[1]) === true,
     migrations: states.every((x) => x.afterMetadata && x.registered),
     menu: component === plan.component && !missingMenu.length,
     approval:
@@ -109,15 +127,50 @@ export function auditModule(
         bootstrap.includes('WorkflowSnapshot')),
     package: missingGrants ? missingGrants.length === 0 : null,
   };
+  const runtime = evidence
+    ? {
+        missingMigrations: states
+          .filter(
+            (x) =>
+              !x.file ||
+              !evidence.migrations.includes(
+                x.file.replace(/^(\d+)-(.+)\.ts$/, '$2$1'),
+              ),
+          )
+          .map((x) => x.table),
+        missingPermissions: [
+          ...new Set([
+            spec.permissionPrefix + ':page',
+            ...(plan.review
+              ? [
+                  plan.review.submitPermission,
+                  ...plan.review.requiredPermissions,
+                ]
+              : []),
+          ]),
+        ].filter((p) => !evidence.permissions.includes(p)),
+        menu: evidence.components.includes(plan.component),
+        workflow:
+          !plan.review || evidence.publishedSources.includes(plan.component),
+      }
+    : null;
+  const staticReady = Object.values(checks).every((x) => x === true);
   return {
     valid: true as const,
-    ready: Object.values(checks).every((x) => x === true),
+    ready:
+      staticReady &&
+      (!runtime ||
+        (runtime.menu &&
+          runtime.workflow &&
+          !runtime.missingMigrations.length &&
+          !runtime.missingPermissions.length)),
+    runtime,
     checks,
     missingMenu,
     missingGrants,
     migrations: states,
     component: plan.component,
-    scope: 'static',
+    scope: evidence ? 'provided-evidence' : 'static',
     note: '静态文件与传入权限清单检查。未提供套餐权限时为 null。请另验实际迁移、角色、字段权限和已发布流程。',
   };
 }
