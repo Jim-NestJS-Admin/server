@@ -11,6 +11,7 @@ export interface Decision {
   nodeId: string;
   round: number;
   taskId: string;
+  applicantId: string;
   actorId: string;
   action: 'approve' | 'reject';
   comment: string;
@@ -19,11 +20,26 @@ type Hook = WorkflowHookInfo & {
   run: (context: Readonly<Decision>, manager: EntityManager) => Promise<void>;
 };
 
+export const NO_SELF_REVIEW = 'no-self-review.v1';
+
+export function checkReviewer(applicantId: string, actorId: string) {
+  if (actorId === applicantId)
+    throw crudErrors.badRequest('申请人不能审批自己的申请，请更换审批人');
+}
+
 /** 只接受代码注册的处理器。与办理共用事务；外部通知必须由业务模块写发件箱。 */
 @Injectable()
 export class WorkflowNodeHooks {
   private readonly entries = new Map<string, Hook>();
   constructor(audit: SystemOperationRecorder) {
+    this.register({
+      key: NO_SELF_REVIEW,
+      phase: 'beforeApprove',
+      title: '禁止申请人自审',
+      titleEn: 'Prevent self-approval',
+      run: async ({ applicantId, actorId }) =>
+        checkReviewer(applicantId, actorId),
+    });
     this.register({
       key: 'require-comment.v1',
       phase: 'beforeApprove',

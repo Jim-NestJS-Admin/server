@@ -13014,6 +13014,9 @@
             },
             "type": "array"
           },
+          "reviewLines": {
+            "$ref": "#/components/schemas/SpecReviewLines"
+          },
           "scopeEnabled": {
             "type": "boolean"
           }
@@ -13104,6 +13107,28 @@
           "version",
           "updatedAt",
           "status"
+        ],
+        "type": "object"
+      },
+      "SpecReviewLines": {
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "quantity": {
+            "type": "string"
+          },
+          "unitPrice": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fields",
+          "quantity",
+          "unitPrice"
         ],
         "type": "object"
       },

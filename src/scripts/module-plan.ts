@@ -3,7 +3,10 @@ import {
   validateSpec,
   type ModuleSpec,
 } from '../modules/codegen/module-spec.js';
-import { renderServer } from '../modules/codegen/render-server.js';
+import {
+  renderServer,
+  reviewLineConfig,
+} from '../modules/codegen/render-server.js';
 import {
   adminComponentKey,
   manualSteps,
@@ -69,11 +72,27 @@ export function modulePlan(input: unknown, approval = false) {
         })),
       })),
       component: 'BusinessDocument',
+      ...(c.options?.reviewLines
+        ? {
+            lines: reviewLineConfig(c),
+            total: 'reviewTotal',
+            preventSelfReview: true,
+          }
+        : {}),
       ...(approval
         ? {
             submissionHistory: 'workflowInstanceSubmissionHistory',
             displayFields: ['orgId', 'applicantId'],
-            localeKeys: ['title', ...c.fields.map((f) => f.name)].map(
+            localeKeys: [
+              'title',
+              ...c.fields.map((f) => f.name),
+              ...(c.options?.reviewLines
+                ? [
+                    'lines.title',
+                    ...c.options.reviewLines.fields.map((f) => 'lines.' + f),
+                  ]
+                : []),
+            ].map(
               (field) =>
                 'documents.' + component.replaceAll('/', '.') + '.' + field,
             ),
@@ -89,6 +108,9 @@ export function modulePlan(input: unknown, approval = false) {
         ...(approval
           ? [
               'resubmission',
+              'self-review',
+              'concurrent-decision',
+              'rollback',
               'participant-scope',
               'organization-label',
               'menu-and-audit-columns',

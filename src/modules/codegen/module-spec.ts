@@ -151,7 +151,13 @@ export class SpecTree {
   @ApiProperty() nameField!: string;
   @ApiPropertyOptional() sortField?: string;
 }
+export class SpecReviewLines {
+  @ApiProperty({ type: [String] }) fields!: string[];
+  @ApiProperty() quantity!: string;
+  @ApiProperty() unitPrice!: string;
+}
 export class SpecOptions {
+  @ApiPropertyOptional({ type: SpecReviewLines }) reviewLines?: SpecReviewLines;
   @ApiPropertyOptional({ enum: ['soft', 'hard'] }) deleteMode?: 'soft' | 'hard';
   @ApiPropertyOptional() scopeEnabled?: boolean;
   @ApiPropertyOptional() exportEnabled?: boolean;
@@ -514,7 +520,13 @@ export function validateSpec(raw: unknown): SpecError[] {
     raw.options !== undefined &&
     keys(
       raw.options,
-      ['deleteMode', 'scopeEnabled', 'exportEnabled', 'reviewFields'],
+      [
+        'deleteMode',
+        'scopeEnabled',
+        'exportEnabled',
+        'reviewFields',
+        'reviewLines',
+      ],
       'options',
     )
   ) {
@@ -528,6 +540,63 @@ export function validateSpec(raw: unknown): SpecError[] {
     )
       bad('options.deleteMode', '删除方式无效');
     const review = raw.options.reviewFields;
+    const lines = raw.options.reviewLines;
+    if (lines !== undefined) {
+      const path = 'options.reviewLines';
+      if (keys(lines, ['fields', 'quantity', 'unitPrice'], path)) {
+        const child =
+          Array.isArray(raw.children) && raw.children.length === 1
+            ? raw.children[0]
+            : null;
+        const items =
+          object(child) && Array.isArray(child.fields)
+            ? child.fields.filter(object)
+            : [];
+        const names = lines.fields;
+        const valid = items.filter(
+          (f) =>
+            !f.fieldPerm &&
+            !f.nullable &&
+            ['string', 'date', 'int', 'money', 'decimal'].includes(
+              String(f.type),
+            ),
+        );
+        if (
+          raw.template !== 'masterDetail' ||
+          !review ||
+          !Array.isArray(names) ||
+          names.length < 3 ||
+          names.length > 20 ||
+          new Set(names).size !== names.length ||
+          names.some(
+            (k) =>
+              typeof k !== 'string' || !valid.some((f) => f.property === k),
+          ) ||
+          !names.includes(lines.quantity) ||
+          !names.includes(lines.unitPrice) ||
+          !valid.some(
+            (f) => f.property === lines.quantity && f.type === 'int',
+          ) ||
+          !valid.some(
+            (f) =>
+              f.property === lines.unitPrice &&
+              f.type === 'money' &&
+              (f.scale ?? 2) === 2,
+          ) ||
+          items.some((f) => f.property === 'lineAmount') ||
+          (Array.isArray(raw.fields) &&
+            raw.fields.some(
+              (f) =>
+                object(f) &&
+                (f.property === 'reviewTotal' || f.column === 'review_total'),
+            ))
+        )
+          bad(
+            path,
+            '主子表审批需要一个子表，3–20 个不重复的非空公开字段，含整数数量和两位小数单价。reviewTotal 和 lineAmount 由系统计算',
+          );
+      }
+    }
     if (review !== undefined) {
       const list = Array.isArray(raw.fields) ? raw.fields.filter(object) : [];
       const valid = new Set(
@@ -543,7 +612,10 @@ export function validateSpec(raw: unknown): SpecError[] {
           .map((f) => f.property),
       );
       if (
-        raw.template !== 'single' ||
+        !(
+          raw.template === 'single' ||
+          (raw.template === 'masterDetail' && lines !== undefined)
+        ) ||
         ['cms:content', 'form:submission'].includes(
           String(raw.permissionPrefix),
         ) ||
@@ -567,7 +639,7 @@ export function validateSpec(raw: unknown): SpecError[] {
       )
         bad(
           'options.reviewFields',
-          '自动审批仅支持启用组织隔离和软删除的单表，需要非空 enabled 布尔列、1–20 个不重复且非空的公开标量字段。审批状态和实例列由模板维护',
+          '自动审批支持启用组织隔离和软删除的单表或指定 reviewLines 的主子表，需要非空 enabled 布尔列、1–20 个不重复且非空的公开标量字段。审批状态和实例列由模板维护',
         );
     }
     for (const k of ['scopeEnabled', 'exportEnabled'])
@@ -707,6 +779,7 @@ export function specToConfig(s: ModuleSpec): CodegenConfig {
       deleteMode: s.options?.deleteMode ?? 'soft',
       dataScope: s.options?.scopeEnabled ?? false,
       export: s.options?.exportEnabled ?? true,
+      ...(s.options?.reviewLines && { reviewLines: s.options.reviewLines }),
       ...(s.options?.reviewFields && { reviewFields: s.options.reviewFields }),
       formMode: 'drawer',
     },
@@ -786,6 +859,7 @@ export function migrateLegacyConfig(c: CodegenConfig): ModuleSpec {
       deleteMode: c.options?.deleteMode ?? 'soft',
       scopeEnabled: c.options?.dataScope ?? false,
       exportEnabled: c.options?.export ?? true,
+      ...(c.options?.reviewLines && { reviewLines: c.options.reviewLines }),
       ...(c.options?.reviewFields && { reviewFields: c.options.reviewFields }),
     },
   };

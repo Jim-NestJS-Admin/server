@@ -19,7 +19,10 @@ import type {
   OrderReviewBody,
   OrderReviewPlan,
 } from '../dto/document-review.dto.js';
+import { priceReviewLines, type ReviewLines } from './review-lines.js';
+import type { CrudTx } from '../../../core/crud/crud.types.js';
 interface ReviewRow extends BaseEntity {
+  reviewTotal?: string;
   approvalStatus: 'draft' | 'running' | 'approved' | 'withdrawn' | 'returned';
   approvalId: string | null;
 }
@@ -29,6 +32,7 @@ export abstract class DocumentReviewService<T extends ReviewRow>
   extends BaseService<T>
   implements OnModuleInit
 {
+  protected readonly lines?: ReviewLines;
   protected abstract readonly entity: Type<T>;
   protected abstract readonly source: string;
   protected abstract readonly fields: ReadonlyArray<{
@@ -57,6 +61,7 @@ export abstract class DocumentReviewService<T extends ReviewRow>
     this.sources.register({
       businessType: this.source,
       permission: this.infoPermission,
+      preventSelfReview: !!this.lines,
       fields: this.fields.map(({ field, title, numeric, queryable }) => ({
         field,
         title,
@@ -71,22 +76,48 @@ export abstract class DocumentReviewService<T extends ReviewRow>
         validation: {},
       })),
       read: async (id, m, reference) => {
-        const row = await this.readable(id, m);
-        if (!row) throw crudErrors.notFound();
+        const visible = await this.readable(id, m);
+        if (!visible) throw crudErrors.notFound();
+        const { row, priced } = visible;
         const version = Number(reference.split(':')[1]);
         if (
           !this.isEnabled(row) ||
           row.version !== version + (row.approvalStatus === 'running' ? 1 : 0)
         )
           throw crudErrors.versionConflict();
-        return Object.fromEntries(
-          this.fields.map(({ field }) => [field, row[field]]),
-        );
+        if (priced && row.reviewTotal !== priced.total)
+          throw crudErrors.versionConflict();
+        return {
+          ...Object.fromEntries(
+            this.fields.map(({ field }) => [field, row[field]]),
+          ),
+          ...(priced ? { _reviewLines: priced.snapshot } : {}),
+        };
       },
       history: async (id, values, m) =>
-        (await this.readable(id, m)) ? values : undefined,
+        (await this.readable(id, m)) ? this.projectHistory(values) : undefined,
       writeBack: (result, m) => this.applyResult(result, m),
     });
+  }
+  // 老快照同样按当前白名单重新投影，移除过的字段不得随旧稿返回。
+  private projectHistory(values: Record<string, string>) {
+    const history: Record<string, string> = {};
+    for (const { field } of this.fields)
+      if (Object.hasOwn(values, field)) history[field] = values[field]!;
+    if (this.lines && values._reviewLines) {
+      const rows: unknown = JSON.parse(values._reviewLines);
+      if (!Array.isArray(rows)) return;
+      history._reviewLines = JSON.stringify(
+        rows.map((line: Record<string, string>) =>
+          Object.fromEntries(
+            [...this.lines!.fields, 'lineAmount']
+              .filter((k) => Object.hasOwn(line, k))
+              .map((k) => [k, line[k]]),
+          ),
+        ),
+      );
+    }
+    return history;
   }
   // 办理人的流程权限不能替代单据详情权限。任一关键字段受限都不能据此核价。
   private async readable(id: string, manager: EntityManager) {
@@ -107,8 +138,40 @@ export abstract class DocumentReviewService<T extends ReviewRow>
         )
       )
         return;
-      return row;
+      return {
+        row,
+        priced: this.lines ? await this.price(row, manager) : undefined,
+      };
     });
+  }
+  private async price(row: T, manager: EntityManager) {
+    const detail = (await this.toDetail(manager, row, row.tenantId)) as Record<
+      string,
+      unknown
+    >;
+    return priceReviewLines(this.lines!, detail.children);
+  }
+  private async syncTotal(row: T, { manager }: CrudTx) {
+    if (!this.lines) return;
+    const { total } = await this.price(row, manager);
+    if (row.reviewTotal === total) return;
+    // 主单本次写入已持锁，子表保存和核价共同提交，返回数据库实际版本。
+    const repo = this.repos.for<ReviewRow>(this.entity);
+    if ((await repo.update([row.id], { reviewTotal: total }, manager)) !== 1)
+      throw crudErrors.versionConflict();
+    const current = await repo
+      .query('e', manager)
+      .select(['e.version', 'e.reviewTotal'])
+      .andWhere('e.id = :id', { id: row.id })
+      .getOneOrFail();
+    row.version = current.version;
+    row.reviewTotal = current.reviewTotal;
+  }
+  protected override async afterAdd(row: T, tx: CrudTx) {
+    await this.syncTotal(row, tx);
+  }
+  protected override async afterUpdate(row: T, tx: CrudTx) {
+    await this.syncTotal(row, tx);
   }
   private ensureEditable(row: T) {
     if (row.approvalStatus === 'running' || row.approvalStatus === 'approved')
@@ -179,7 +242,7 @@ export abstract class DocumentReviewService<T extends ReviewRow>
   }
   // 只允许当前绑定的实例更新送审时锁定的版本。旧回调不得覆盖新一轮结果。
   private async applyResult(
-    { businessId, id, status }: DocumentResult,
+    { businessId, id, status, reviewedTotal }: DocumentResult,
     manager: EntityManager,
   ) {
     const [recordId, version] = businessId.split(':');
@@ -193,9 +256,13 @@ export abstract class DocumentReviewService<T extends ReviewRow>
     if (row.approvalStatus === status) return;
     if (row.approvalStatus !== 'running' || row.version !== Number(version) + 1)
       throw crudErrors.versionConflict();
-    if (
-      (await repo.update([row.id], { approvalStatus: status }, manager)) !== 1
-    )
+    const patch: Partial<ReviewRow> = { approvalStatus: status };
+    if (this.lines && status === 'approved') {
+      if (!reviewedTotal || row.reviewTotal !== reviewedTotal)
+        throw crudErrors.versionConflict();
+      patch.reviewTotal = reviewedTotal;
+    }
+    if ((await repo.update([row.id], patch, manager)) !== 1)
       throw crudErrors.versionConflict();
   }
 }

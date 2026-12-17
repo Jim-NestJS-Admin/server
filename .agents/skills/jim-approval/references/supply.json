@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "moduleName": "supply",
+  "businessName": "request",
+  "title": "物资领用",
+  "permissionPrefix": "supply:request",
+  "tableName": "supply_request",
+  "template": "masterDetail",
+  "options": {
+    "scopeEnabled": true,
+    "deleteMode": "soft",
+    "exportEnabled": false,
+    "reviewFields": [
+      "subject",
+      "purpose"
+    ],
+    "reviewLines": {
+      "fields": [
+        "item",
+        "quantity",
+        "unitPrice"
+      ],
+      "quantity": "quantity",
+      "unitPrice": "unitPrice"
+    }
+  },
+  "fields": [
+    {
+      "property": "subject",
+      "column": "subject",
+      "label": "领用主题",
+      "type": "string",
+      "length": 100
+    },
+    {
+      "property": "purpose",
+      "column": "purpose",
+      "label": "领用事由",
+      "type": "string",
+      "length": 200
+    },
+    {
+      "property": "enabled",
+      "column": "enabled",
+      "label": "启用",
+      "type": "boolean",
+      "defaultValue": true
+    }
+  ],
+  "children": [
+    {
+      "tableName": "supply_line",
+      "foreignKey": "requestId",
+      "title": "领用明细",
+      "fields": [
+        {
+          "property": "item",
+          "column": "item",
+          "label": "物资名称",
+          "type": "string",
+          "length": 100
+        },
+        {
+          "property": "quantity",
+          "column": "quantity",
+          "label": "数量",
+          "type": "int"
+        },
+        {
+          "property": "unitPrice",
+          "column": "unit_price",
+          "label": "单价（元）",
+          "type": "money",
+          "precision": 12,
+          "scale": 2
+        }
+      ]
+    }
+  ]
+}

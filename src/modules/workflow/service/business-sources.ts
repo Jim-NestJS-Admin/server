@@ -6,10 +6,12 @@ import { crudErrors } from '../../../core/crud/crud.errors.js';
 import type { WorkflowSource } from '../dto/workflow.dto.js';
 
 export type DocumentResult = Pick<WorkflowInstance, 'id' | 'businessId'> & {
+  reviewedTotal?: string;
   status: Exclude<WorkflowInstance['status'], 'running'>;
 };
 interface Source extends WorkflowSource {
   permission: string;
+  preventSelfReview?: boolean;
   read: (
     versionId: string,
     manager: EntityManager,
@@ -56,6 +58,9 @@ export class BusinessSources {
     if (!version) throw crudErrors.badRequest('业务单据版本无效');
     return version;
   }
+  preventsSelfReview(type: string) {
+    return this.sources.get(type)?.preventSelfReview === true;
+  }
   keepsSnapshot(type: string) {
     return !!this.sources.get(type)?.history;
   }
@@ -77,7 +82,8 @@ export class BusinessSources {
     instance: Pick<
       WorkflowInstance,
       'businessId' | 'businessType' | 'id' | 'status'
-    >,
+    > &
+      Partial<Pick<WorkflowInstance, 'businessSnapshot'>>,
     manager: EntityManager,
   ) {
     const { id, businessId, status, businessType } = instance;
@@ -87,11 +93,26 @@ export class BusinessSources {
     // CMS 仍沿用既有的定时发布机制，不在审批事务内发布。
     if (!source.writeBack && businessType !== 'cms/content')
       throw crudErrors.badRequest('单据未注册审批回写');
-    await source.writeBack?.({ id, businessId, status }, manager);
+    await source.writeBack?.(
+      {
+        id,
+        businessId,
+        status,
+        reviewedTotal: instance.businessSnapshot?.reviewTotal,
+      },
+      manager,
+    );
   }
-  async values(type: string, id: string, manager: EntityManager) {
+  async values(
+    type: string,
+    id: string,
+    manager: EntityManager,
+    snapshot?: Record<string, string>,
+  ) {
     const source = await this.require(type);
     const row = await source.read(this.version(id), manager, id);
+    if (snapshot && source.history && typeof row._reviewLines === 'string')
+      snapshot._reviewLines = row._reviewLines;
     return Object.fromEntries(
       source.fields.map(({ field }) => [field, row[field]]),
     );

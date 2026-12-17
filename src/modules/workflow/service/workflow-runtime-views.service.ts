@@ -72,6 +72,15 @@ export class WorkflowTaskService extends BaseService<WorkflowTask> {
         __assignee: this.crud.context.current().userId,
       });
   }
+  /** 先按本人范围定位实例，不持有单条待办锁等待同组其他待办。 */
+  async instanceForAction(id: string) {
+    const row = await this.select(this.crud.dataSource.manager, 'info')
+      .select(['e.id', 'e.instanceId'])
+      .andWhere('e.id = :id', { id })
+      .getOne();
+    if (!row) throw crudErrors.notFound();
+    return row.instanceId;
+  }
   async locked(id: string, manager: EntityManager) {
     const row = await this.select(manager, 'info')
       .andWhere('e.id = :id', { id })

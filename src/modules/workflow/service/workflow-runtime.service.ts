@@ -1,3 +1,4 @@
+import { checkReviewer, NO_SELF_REVIEW } from './node-hooks.js';
 import { rewindPlan } from './workflow-rewind.js';
 import { WorkflowDelegationService } from './workflow-delegation.service.js';
 import type { DelegationBody } from '../dto/workflow-delegation.dto.js';
@@ -457,14 +458,26 @@ export class WorkflowRuntimeService {
       owner: last.actorId,
     };
   }
-  private taskAction(
+  // 同一实例的并行办理、收回与取消均先按编号锁定本轮待办，锁后重新校验归属及版本。
+  private async lockAction(
+    id: string,
+    instanceId: string,
+    manager: EntityManager,
+  ) {
+    await this.pending(instanceId, manager);
+    const task = await this.tasks.locked(id, manager);
+    if (task.instanceId !== instanceId) throw crudErrors.versionConflict();
+    return task;
+  }
+  private async taskAction(
     action: 'approve' | 'reject' | 'transfer',
     body: ApproveWorkflowBody | TransferWorkflowBody,
     completed?: (manager: EntityManager) => Promise<void>,
   ) {
+    const instanceId = await this.tasks.instanceForAction(body.id);
     return this.transaction(async (manager) => {
       const userId = this.currentUser();
-      const task = await this.tasks.locked(body.id, manager);
+      const task = await this.lockAction(body.id, instanceId, manager);
       if (task.assigneeId !== userId || task.kind !== 'approve')
         throw crudErrors.notFound();
       if (task.status !== 'pending' || task.version !== body.version)
@@ -483,6 +496,11 @@ export class WorkflowRuntimeService {
       );
       if (!currentNode || currentNode.type !== 'approve')
         throw this.conflict('当前审批节点不存在');
+      if (
+        this.definitions.sources.preventsSelfReview(instance.businessType) ||
+        currentNode.hooks?.includes(NO_SELF_REVIEW)
+      )
+        checkReviewer(instance.applicantId, userId);
       if (action === 'transfer' && currentNode.allowTransfer === false)
         throw crudErrors.badRequest('当前节点不允许手动转交');
       if (
@@ -507,6 +525,15 @@ export class WorkflowRuntimeService {
           (body as TransferWorkflowBody).targetUserId === instance.applicantId)
       )
         throw crudErrors.badRequest('当前节点不支持再次协作或选择申请人');
+      if (
+        !instance.submissionId &&
+        (action !== 'approve' || coordination?.mode)
+      )
+        await this.definitions.sources.values(
+          instance.businessType,
+          instance.businessId,
+          manager,
+        );
       if (coordination?.mode) {
         if (
           action === 'transfer' ||
@@ -545,6 +572,7 @@ export class WorkflowRuntimeService {
               round: task.round,
               taskId: task.id,
               actorId: userId,
+              applicantId: instance.applicantId,
               action: action as 'approve' | 'reject',
               comment: body.comment ?? '',
             };
@@ -577,12 +605,7 @@ export class WorkflowRuntimeService {
         throw crudErrors.badRequest('送审单据只读，请退回原业务页面修改');
       if (action !== 'approve' && Object.keys(body.values ?? {}).length)
         throw crudErrors.badRequest('只有同意办理时才能保存节点可编辑字段');
-      if (!instance.submissionId && action !== 'approve')
-        await this.definitions.sources.values(
-          instance.businessType,
-          instance.businessId,
-          manager,
-        );
+
       if (action === 'transfer') {
         await this.reassign(
           instance,
@@ -680,10 +703,11 @@ export class WorkflowRuntimeService {
     });
   }
 
-  rewind(action: 'recall' | 'rework', body: RewindWorkflowBody) {
+  async rewind(action: 'recall' | 'rework', body: RewindWorkflowBody) {
+    const instanceId = await this.tasks.instanceForAction(body.id);
     return this.transaction(async (manager) => {
       const userId = this.currentUser();
-      const task = await this.tasks.locked(body.id, manager);
+      const task = await this.lockAction(body.id, instanceId, manager);
       if (
         task.assigneeId !== userId ||
         task.kind !== 'approve' ||
@@ -691,8 +715,6 @@ export class WorkflowRuntimeService {
       )
         throw crudErrors.notFound();
       if (task.version !== body.version) throw crudErrors.versionConflict();
-      // 与正常审批保持待办在前、实例在后的锁顺序，避免收回和下游提交互相等待。
-      if (action === 'recall') await this.pending(task.instanceId, manager);
       const instance = await this.instances.locked(task.instanceId, manager);
       if (instance.version !== body.instanceVersion)
         throw crudErrors.versionConflict();
@@ -1553,6 +1575,7 @@ export class WorkflowRuntimeService {
     fresh = false,
     replayPrefix?: readonly string[],
   ) {
+    const snapshot: Record<string, string> = {};
     const values = instance.submissionId
       ? (
           await this.document(instance, () =>
@@ -1566,7 +1589,15 @@ export class WorkflowRuntimeService {
           instance.businessType,
           instance.businessId,
           manager,
+          snapshot,
         );
+    // 总额相同也可能换过明细，不能让审批人签署与送审稿不一致的单据。
+    if (
+      instance.id &&
+      snapshot._reviewLines &&
+      snapshot._reviewLines !== instance.businessSnapshot?._reviewLines
+    )
+      throw crudErrors.versionConflict();
     const actors = await this.planner.plan(
       {
         designer: instance.designer,
@@ -1583,16 +1614,19 @@ export class WorkflowRuntimeService {
       !instance.submissionId &&
       this.definitions.sources.keepsSnapshot(instance.businessType)
     ) {
-      instance.businessSnapshot = Object.fromEntries(
-        Object.entries(values).map(([key, v]) => [
-          key,
-          typeof v === 'string' ||
-          typeof v === 'number' ||
-          typeof v === 'boolean'
-            ? String(v)
-            : '',
-        ]),
-      );
+      instance.businessSnapshot = {
+        ...snapshot,
+        ...Object.fromEntries(
+          Object.entries(values).map(([key, v]) => [
+            key,
+            typeof v === 'string' ||
+            typeof v === 'number' ||
+            typeof v === 'boolean'
+              ? String(v)
+              : '',
+          ]),
+        ),
+      };
     }
     const completed = await this.repos
       .for(WorkflowTask)
@@ -1829,6 +1863,12 @@ export class WorkflowRuntimeService {
       !(await this.directory.workflowEnabledUsers([userId], manager)).length
     )
       throw crudErrors.badRequest('办理人已停用或删除，请联系管理员调整流程');
+    if (
+      status !== 'copied' &&
+      (this.definitions.sources.preventsSelfReview(instance.businessType) ||
+        node.hooks?.includes(NO_SELF_REVIEW))
+    )
+      checkReviewer(instance.applicantId, userId);
     const candidates = await this.planner.candidates(
       node,
       instance.applicantId,

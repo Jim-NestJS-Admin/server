@@ -23,3 +23,7 @@ description: 在 Jim NestJS Admin 中从需求或已有表设计、预览、生�
 ## 业务单据
 
 涉及审批先看 [jim-approval](../jim-approval/SKILL.md)。先确认服务端计价、字段权限和历史快照，复用 BusinessDocument、ReviewCrudPage 与 ReviewTrail。主子表启用明细增删改后立即核对数量与合计。不要把多行明细拼接成大段文字。
+
+## 带明细的审批模板
+
+物资领用先参考 [supply.json](../jim-approval/references/supply.json)。用 inspect_module 检查 document.lines、document.total、review.generated、localeKeys。模板生成单据与一张明细表，单价和数量从 reviewLines 指定的字段取值。复用 ReviewCrudPage 和 BusinessDocument。完整加载才允许汇总，未加载、遮罩或缺失时禁止推算。生成后运行 project_doctor 或 jim doctor，按清单检查权限与发布证据。仅在获得授权的隔离环境实办。
