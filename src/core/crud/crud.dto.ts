@@ -100,8 +100,8 @@ export function buildCrudDtos(meta: CrudResourceMeta): CrudDtos {
   const UpdateChildren = named(class {}, `${n}UpdateChildren`);
   const DetailChildren = named(class {}, `${n}DetailChildren`);
   applyDecimalInputs(AddData, entity, meta.addable, meta.fields);
-  applyDecimalInputs(UpdateData, entity, meta.updatable, meta.fields);
-  applyDecimalInputs(Eq, entity, meta.fieldEq, meta.fields);
+  applyDecimalInputs(UpdateData, entity, meta.updatable, meta.fields, true);
+  applyDecimalInputs(Eq, entity, meta.fieldEq, meta.fields, true);
 
   for (const c of meta.children) {
     const ce = c.entity as Type;
@@ -127,7 +127,7 @@ export function buildCrudDtos(meta: CrudResourceMeta): CrudDtos {
       Matches(ID_PATTERN, { message: ID_MESSAGE }),
     ]);
     applyDecimalInputs(AddRow, ce, c.addable, c.fields);
-    applyDecimalInputs(UpdateRow, ce, c.updatable, c.fields);
+    applyDecimalInputs(UpdateRow, ce, c.updatable, c.fields, true);
     c.rowDtos = { AddRow, UpdateRow };
 
     const AddChange = named(class {}, `${c.name}AddChange`);

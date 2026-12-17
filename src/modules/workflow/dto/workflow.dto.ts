@@ -8,7 +8,6 @@ import {
 import {
   IsInt,
   IsOptional,
-  IsIn,
   IsObject,
   IsString,
   Matches,
@@ -170,8 +169,8 @@ export class WorkflowDesignerDto {
   nodes!: WorkflowNode[];
 }
 export class WorkflowSource {
-  @ApiProperty({ enum: ['cms/content', 'order/test', 'purchasing/supplier'] })
-  businessType!: 'cms/content' | 'order/test' | 'purchasing/supplier';
+  @ApiProperty({ type: String, maxLength: 64 })
+  businessType!: string;
   @ApiProperty({ type: [FormFieldDto] }) fields!: FormFieldDto[];
 }
 export class WorkflowHookInfo {
@@ -202,11 +201,12 @@ export class WorkflowDefinitionInput {
   @Matches(ID_PATTERN)
   formDefinitionId?: string;
   @ApiPropertyOptional({
-    enum: ['cms/content', 'order/test', 'purchasing/supplier'],
+    type: String,
+    maxLength: 64,
   })
   @IsOptional()
-  @IsIn(['cms/content', 'order/test', 'purchasing/supplier'])
-  businessType?: 'cms/content' | 'order/test' | 'purchasing/supplier';
+  @Matches(/^(?=.{3,64}$)[a-z][a-z0-9-]*\/[a-z][a-z0-9-]*$/)
+  businessType?: string;
   @ApiProperty({ type: WorkflowDesignerDto })
   @IsObject()
   designer!: WorkflowDesignerDto;
@@ -231,11 +231,12 @@ export class InspectWorkflowBody {
   @Matches(ID_PATTERN)
   formDefinitionId?: string;
   @ApiPropertyOptional({
-    enum: ['cms/content', 'order/test', 'purchasing/supplier'],
+    type: String,
+    maxLength: 64,
   })
   @IsOptional()
-  @IsIn(['cms/content', 'order/test', 'purchasing/supplier'])
-  businessType?: 'cms/content' | 'order/test' | 'purchasing/supplier';
+  @Matches(/^(?=.{3,64}$)[a-z][a-z0-9-]*\/[a-z][a-z0-9-]*$/)
+  businessType?: string;
   @ApiProperty({ type: WorkflowDesignerDto })
   @IsObject()
   designer!: WorkflowDesignerDto;

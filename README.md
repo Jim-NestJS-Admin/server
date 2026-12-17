@@ -26,7 +26,7 @@
 
 **系统管理**
 - 用户、角色、组织、菜单、字典（平台系统字典 + 租户业务字典）、系统参数
-- 操作日志、登录日志；文件上传（本地存储，预留 S3 / OSS 适配口）
+- 操作日志、登录日志；[文件中心](src/modules/file/README.md) 支持本地私有目录、腾讯云 COS、阿里云 OSS 和 Amazon S3
 
 **安全基线**
 - 双令牌（短期访问 + 长期刷新），刷新令牌轮换防重放；改密、禁用、踢人立即失效
@@ -68,6 +68,7 @@ cp .env.example .env
 编辑 `.env`：
 
 - `DB_NAME` 改为 `jim_admin_local`（本地初始化脚本只允许这个库名）
+- 首次初始化前在本机设置 `BOOTSTRAP_USERNAME` 和 `BOOTSTRAP_PASSWORD`，使用独立的开发凭据。
 - 修改 `DB_PASSWORD`、`MYSQL_ROOT_PASSWORD`、`REDIS_PASSWORD`
 - `AUTH_JWT_SECRET` 换成随机串：`node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`
 - `AUTH_ADMIN_ORIGINS` 填前端地址，默认前端为 `http://127.0.0.1:8851`
@@ -82,7 +83,7 @@ pnpm start:dev          # 开发模式启动，默认端口 3000
 ```
 
 - 接口文档：http://localhost:3000/docs （仅开发环境）
-- 默认账号：`admin` / `123456`
+- 登录前端时租户编码填 `default`，使用首次初始化时设置的账号和密码。重新执行初始化不会更改已有密码。
 
 > ⚠️ 默认账号只用于本机开发库。`bootstrap:local` 只允许在 development 环境、本机地址和 `jim_admin_local` 库上运行，**请勿用于生产环境**；生产部署前务必修改密码和所有密钥。
 
@@ -112,14 +113,32 @@ deploy/            # 本地 Docker 环境
 openapi/           # 导出的接口文档
 ```
 
-## 路线图
+## 按任务找模块
 
-- [x] 阶段 1：系统底座（CRUD 框架、权限、组织、系统管理、代码生成器）
-- [x] 阶段 2：多租户（租户与套餐、平台 / 租户两级管理）
-- [ ] 阶段 3：表单引擎与审批流、企业微信接入
-- [ ] 阶段 4：CMS（多站点多语言内容）与会员
-- [ ] 阶段 5：OAuth2 授权服务与 MCP（AI 按权限操作系统）
-- [ ] 阶段 6：AI 能力（翻译、内容生成、SEO）
+| 想做什么 | 从哪里开始 |
+| --- | --- |
+| 给业务单据加审批 | [表单](src/modules/form)、[审批流](src/modules/workflow) 支持节点字段规则、审批记录与结果回写。先按下方示例规划模块。 |
+| 开发多语言网站和会员端 | [CMS](src/modules/cms) 管理站点、菜单与内容，[会员](src/modules/member) 管理独立身份与设备会话。 |
+| 接入第三方应用 | [企业集成](src/modules/integration)、[OAuth](src/modules/oauth) 和[运行时 MCP](src/modules/mcp) 按租户和权限开放能力。 |
+| 配置通知与后台任务 | [站内信](src/modules/notify)、[定时任务](src/modules/task) 和[可选实时推送](src/modules/realtime)。 |
+| 管理 AI 草稿、模板与用量 | 查看 [AI 模块](src/modules/ai) 和[配置指南](https://jim-nestjs-admin.github.io/doc/ai.html)。 |
+
+开发新模块时使用 [Skills](https://github.com/Jim-NestJS-Admin/skills)、离线 CLI 和本地开发 MCP。先用 `plan` 查看计划，再用 `inspect_module` 与 `preview_spec` 核对权限和文件差异。生成后运行 `audit` 或 `audit_module`，最后登录隔离环境验证。业务系统中的 MCP 设置仅用于运行时接入。
+
+## 业务单据审批与历次送审
+
+单表审批从 [设备领用规格](.agents/skills/jim-approval/references/access.json) 开始。在 server 目录运行以下命令检查将要生成的文件和权限。
+
+```bash
+pnpm build
+node dist/scripts/jim.js plan .agents/skills/jim-approval/references/access.json --approval
+```
+
+生成后先注册模块和迁移，重新导出 OpenAPI 并同步客户端。在已授权的环境初始化菜单、分配角色并发布匹配业务来源的流程。申请人需要单据详情、送审、流程发起权限。审批人需要当前业务单据的读取权限和相应任务权限。
+
+驳回修正后重提会创建新实例。使用 `POST /admin/workflow/instance/submission-history`，请求体中的 `id` 是已知流程实例编号。接口要求 `workflow:instance:info`，按当前租户、来源、单据编号和人员参与范围过滤，每次最多返回 20 条摘要。若 `more` 为真，下一页传上页最后一个实例编号作为 `before`。展开任一实例时调用 `workflowInstanceDocument` 重新核对详情和字段权限。切勿用当前行替代历史快照。
+
+[业务单据开发指南](https://jim-nestjs-admin.github.io/doc/starter.html) · [本地开发 MCP 与 CLI](https://jim-nestjs-admin.github.io/doc/codegen.html)
 
 ## 参与贡献
 

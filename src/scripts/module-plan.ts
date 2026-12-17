@@ -15,6 +15,7 @@ export function modulePlan(input: unknown, approval = false) {
   if (errors.length) return { valid: false as const, errors };
   const spec = input as ModuleSpec;
   const c = specToConfig(spec);
+  approval ||= !!c.options?.reviewFields;
   const files = renderServer(c, 0);
   const menu = JSON.parse(
     files.find((f) => f.path.endsWith('.menu.json'))!.content,
@@ -37,6 +38,15 @@ export function modulePlan(input: unknown, approval = false) {
               'migrations/<stamp' + (offset === '0' ? '' : '+' + offset) + '>-',
           ),
       ),
+      ...(c.options?.reviewFields
+        ? [
+            'admin/src/views/' +
+              c.module +
+              '/' +
+              c.business +
+              '/review.document.json',
+          ]
+        : []),
       'admin/src/views/' + c.module + '/' + c.business + '/index.vue',
     ],
     permissions: [
@@ -45,6 +55,49 @@ export function modulePlan(input: unknown, approval = false) {
     ],
     dataScope: !!c.options?.dataScope,
     privateFields,
+    document: {
+      reference: c.fields
+        .filter((f) => f.type === 'reference' || f.type === 'file')
+        .map((f) => f.name),
+      money: c.fields.filter((f) => f.type === 'money').map((f) => f.name),
+      sections: (c.children ?? []).map((child) => ({
+        table: child.table,
+        columns: child.fields.map((f) => ({
+          field: f.name,
+          type: f.type,
+          restricted: !!f.fieldPerm,
+        })),
+      })),
+      component: 'BusinessDocument',
+      ...(approval
+        ? {
+            submissionHistory: 'workflowInstanceSubmissionHistory',
+            displayFields: ['orgId', 'applicantId'],
+            localeKeys: ['title', ...c.fields.map((f) => f.name)].map(
+              (field) =>
+                'documents.' + component.replaceAll('/', '.') + '.' + field,
+            ),
+            sharedLabels: 'businessDoc.fields',
+          }
+        : {}),
+      checks: [
+        'desktop',
+        '390px',
+        'en',
+        'masked',
+        'history',
+        ...(approval
+          ? [
+              'resubmission',
+              'participant-scope',
+              'organization-label',
+              'menu-and-audit-columns',
+            ]
+          : []),
+        'empty',
+        'totals',
+      ],
+    },
     review: approval
       ? {
           submitPermission: c.permPrefix + ':submit',
@@ -52,6 +105,7 @@ export function modulePlan(input: unknown, approval = false) {
             c.permPrefix + ':info',
             'workflow:instance:add',
           ],
+          generated: !!c.options?.reviewFields,
           adapter: 'DocumentReviewService',
           example: 'src/modules/purchasing/service.ts',
           steps: [
@@ -65,7 +119,7 @@ export function modulePlan(input: unknown, approval = false) {
       ...(!c.options?.dataScope ? ['尚未启用组织数据范围'] : []),
       ...(c.options?.deleteMode === 'hard' ? ['删除不可恢复'] : []),
       ...(c.options?.export ? ['核对导出权限与脱敏'] : []),
-      ...(approval
+      ...(approval && !c.options?.reviewFields
         ? ['审批需开发者接入，普通 CRUD 模板不自动生成审批代码']
         : []),
     ],

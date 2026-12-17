@@ -1,5 +1,9 @@
 import { Transform } from 'class-transformer';
-import { registerDecorator, type ValidationError } from 'class-validator';
+import {
+  ValidateIf,
+  registerDecorator,
+  type ValidationError,
+} from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { getMetadataArgsStorage } from 'typeorm';
 import type { Type } from '@nestjs/common';
@@ -86,6 +90,7 @@ export function applyDecimalInputs(
   entity: Type,
   properties: string[],
   fields: CrudFieldMeta[],
+  partial = false,
 ): void {
   for (const property of properties) {
     let options;
@@ -111,6 +116,9 @@ export function applyDecimalInputs(
       precision: options.precision ?? 10,
       scale: options.scale ?? 0,
     };
+    // 手写只读列可能没有可供 PartialType 继承的校验器。只跳过未提供的值。
+    if (partial)
+      ValidateIf((_, value) => value !== undefined)(dto.prototype, property);
     DecimalInput(rule)(dto.prototype, property);
     ApiProperty({
       oneOf: [

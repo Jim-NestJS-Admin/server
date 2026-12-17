@@ -573,9 +573,11 @@ export class CodegenService {
   private stamp(spec: ModuleSpec, row?: CodegenEntity | null) {
     if (row?.fingerprints?.['$stamp'])
       return Number(row.fingerprints['$stamp']);
-    if (row) return row.createdAt.getTime();
+    // 旧指纹保持不变。新迁移必须晚于初始化元数据及内置模块。
+    if (row && row.createdAt.getTime() > 1814906215545)
+      return row.createdAt.getTime();
     return (
-      1790000000000 +
+      1814906215546 +
       parseInt(
         fingerprint(`${spec.moduleName}.${spec.businessName}`).slice(0, 9),
         16,

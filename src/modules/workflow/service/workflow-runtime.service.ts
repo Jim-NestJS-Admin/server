@@ -36,6 +36,7 @@ import {
 import { WorkflowTimer } from '../entity/workflow-timer.entity.js';
 import { WorkflowApplicationDraft } from '../entity/workflow-application-draft.entity.js';
 import type {
+  SubmissionHistoryBody,
   StartWorkflowBody,
   ApplicationInput,
   ApproveWorkflowBody,
@@ -58,6 +59,13 @@ import {
 import { FormTaskService } from '../../form/service/form-task.service.js';
 import { workflowFailure } from './workflow-failure.js';
 
+const documentTaskStates = [
+  'pending',
+  'approved',
+  'rejected',
+  'transferred',
+  'copied',
+];
 @Injectable()
 export class WorkflowRuntimeService {
   constructor(
@@ -897,6 +905,52 @@ export class WorkflowRuntimeService {
     });
   }
 
+  async submissionHistory({ id, before }: SubmissionHistoryBody) {
+    return this.reading(async (manager) => {
+      const userId = this.currentUser();
+      if (
+        !(await this.directory.workflowEnabledUsers([userId], manager)).length
+      )
+        throw crudErrors.notFound();
+      const tasks = this.repos
+        .for(WorkflowTask)
+        .query('ht', manager)
+        .select('ht.instanceId')
+        .andWhere('ht.assigneeId = :viewer AND ht.status IN (:...states)', {
+          viewer: userId,
+          states: documentTaskStates,
+        });
+      const visible = () =>
+        this.instances.forParticipant(manager, userId, tasks);
+      const anchor = await visible().andWhere('e.id = :id', { id }).getOne();
+      if (!anchor || !(await this.definitions.sources.history(anchor, manager)))
+        throw crudErrors.notFound();
+      // 只用已授权实例的来源与完整编号前缀。切勿按流程定义或客户端传入的业务编号关联。
+      const record = this.definitions.sources.version(anchor.businessId);
+      const query = visible()
+        .select(['e.id', 'e.status', 'e.createdAt'])
+        .andWhere(
+          'e.businessType = :type AND e.businessId LIKE :prefix AND e.businessSnapshot IS NOT NULL',
+          { type: anchor.businessType, prefix: record + ':%' },
+        );
+      if (before) query.andWhere('e.id < :before', { before });
+      const rows = await query.orderBy('e.id', 'DESC').take(21).getMany();
+      await this.audit.configuration(
+        manager,
+        'workflow.document.history',
+        'workflow/instance',
+        null,
+        { instanceId: id },
+      );
+      return {
+        list: rows
+          .slice(0, 20)
+          .map(({ id, status, createdAt }) => ({ id, status, createdAt })),
+        more: rows.length > 20,
+      };
+    });
+  }
+
   async documentView(
     id: string,
     taskId?: string,
@@ -930,11 +984,7 @@ export class WorkflowRuntimeService {
       .setLock('pessimistic_read')
       .getMany();
     const instance = await this.instances.shared(id, manager);
-    const eligible = own.filter((t) =>
-      ['pending', 'approved', 'rejected', 'transferred', 'copied'].includes(
-        t.status,
-      ),
-    );
+    const eligible = own.filter((t) => documentTaskStates.includes(t.status));
     if (userId !== instance.applicantId && !eligible.length)
       throw crudErrors.notFound();
     const selected = taskId

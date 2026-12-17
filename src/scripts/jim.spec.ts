@@ -1,3 +1,6 @@
+import { auditModule } from './module-audit.js';
+import { supplier } from './codegen-guide.js';
+import { modulePlan } from './module-plan.js';
 import { runJim, selectModules } from './jim.js';
 import { execFileSync } from 'node:child_process';
 import { onTestFinished } from 'vitest';
@@ -84,3 +87,113 @@ it('初始化只导出两个仓库的已跟踪源码，预览、目录保护和�
     runJim(['init', join(root, 'second'), '--apply'], server),
   ).toThrow();
 }, 30000);
+
+it('单表审批必须显式选择公开字段，生成菜单、服务和显示配置', () => {
+  const plan = (reviewFields: string[]) =>
+    modulePlan(
+      Object.assign({}, supplier, {
+        options: Object.assign({}, supplier.options, { reviewFields }),
+      }),
+    );
+  expect(plan(['name'])).toMatchObject({
+    valid: true,
+    review: { generated: true },
+    document: {
+      submissionHistory: 'workflowInstanceSubmissionHistory',
+      localeKeys: expect.arrayContaining([
+        'documents.purchasing.supplier.title',
+        'documents.purchasing.supplier.name',
+      ]),
+      sharedLabels: 'businessDoc.fields',
+    },
+    files: expect.arrayContaining([
+      'server/src/modules/purchasing/supplier.review.ts',
+      'admin/src/views/purchasing/supplier/review.document.json',
+    ]),
+    permissions: expect.arrayContaining(['purchasing:supplier:submit']),
+  });
+  for (const keys of [
+    [],
+    ['contactPhone'],
+    ['name', 'name'],
+    ['unknown'],
+    ['approvalStatus'],
+  ])
+    expect(plan(keys).valid).toBe(false);
+});
+it('缺少套餐权限清单时不会判断为已交付', () => {
+  expect(runJim(['audit', 'supplier', '--approval'])).toMatchObject({
+    valid: true,
+    ready: false,
+    checks: { menu: true, approval: true, package: null },
+  });
+});
+
+it('实际权限缺口、未发布来源与程序注册分开核对', () => {
+  const plan = modulePlan(supplier, true);
+  if (!plan.valid || !plan.review) throw Error('plan');
+  const grants = [
+    ...plan.permissions,
+    ...plan.review.requiredPermissions,
+    plan.review.submitPermission,
+  ];
+  const evidence = {
+    migrations: ['CreatePurchasingSupplier1814906215544'],
+    permissions: grants,
+    components: [plan.component],
+    publishedSources: [plan.component],
+  };
+  expect(
+    auditModule(supplier, true, grants, process.cwd(), evidence),
+  ).toMatchObject({
+    checks: { appModule: true, package: true },
+    runtime: {
+      workflow: true,
+      menu: true,
+      missingMigrations: [],
+      missingPermissions: [],
+    },
+  });
+  expect(
+    auditModule(supplier, true, grants, process.cwd(), {
+      ...evidence,
+      permissions: [],
+      publishedSources: [],
+    }),
+  ).toMatchObject({
+    ready: false,
+    runtime: {
+      workflow: false,
+      missingPermissions: expect.arrayContaining(['workflow:instance:add']),
+    },
+  });
+});
+
+it('旧项目在业务表前显式创建元数据表可通过，缺失时阻断', () => {
+  const root = mkdtempSync(join(tmpdir(), 'jim-legacy-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, 'src/database/migrations');
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(join(root, 'src/scripts'));
+  const name = '1792193351160-CreatePurchasingSupplier';
+  writeFileSync(
+    join(root, 'src/scripts/bootstrap-local.ts'),
+    "import {CreatePurchasingSupplier1792193351160} from '../database/migrations/" +
+      name +
+      ".js';const migrations=[CreatePurchasingSupplier1792193351160];",
+  );
+  const file = join(dir, name + '.ts');
+  const check = (table: string, ok: boolean) => {
+    writeFileSync(
+      file,
+      "async up(q){ await q.createTable(new Table({ name: '" +
+        table +
+        "' })); }",
+    );
+    expect(auditModule(supplier, false, [], root)).toMatchObject({
+      checks: { migrations: ok },
+    });
+  };
+  check('purchasing_supplier', false);
+  check('typeorm_metadata', true);
+});

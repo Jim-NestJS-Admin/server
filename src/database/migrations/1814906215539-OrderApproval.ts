@@ -20,17 +20,18 @@ export class OrderApproval1814906215539 implements MigrationInterface {
         isNullable: true,
       }),
     ]);
-    await q.addColumn(
-      'wf_instance',
-      new TableColumn({
-        name: 'business_snapshot',
-        type: 'json',
-        isNullable: true,
-      }),
-    );
+    if (!(await q.hasColumn('wf_instance', 'business_snapshot')))
+      await q.addColumn(
+        'wf_instance',
+        new TableColumn({
+          name: 'business_snapshot',
+          type: 'json',
+          isNullable: true,
+        }),
+      );
   }
   async down(q: QueryRunner) {
-    await q.dropColumn('wf_instance', 'business_snapshot');
+    // 工作流公共列由独立迁移维护，回退示例订单不能删除其他单据快照。
     await q.dropColumns('order_test', ['approval_status', 'approval_id']);
   }
 }

@@ -161,6 +161,24 @@ export class ResubmitWorkflowBody extends WorkflowInstanceActionBody {
   @IsObject()
   selections?: Record<string, string[]>;
 }
+export class SubmissionHistoryBody {
+  @ApiProperty({ description: '已获授权的流程实例编号' })
+  @Matches(ID_PATTERN)
+  id!: string;
+  @ApiPropertyOptional({ description: '上一页末尾的实例编号' })
+  @IsOptional()
+  @Matches(ID_PATTERN)
+  before?: string;
+}
+export class SubmissionSummary {
+  @ApiProperty() id!: string;
+  @ApiProperty() status!: string;
+  @ApiProperty() createdAt!: Date;
+}
+export class SubmissionHistory {
+  @ApiProperty({ type: [SubmissionSummary] }) list!: SubmissionSummary[];
+  @ApiProperty() more!: boolean;
+}
 export class WorkflowDocumentBody {
   @ApiPropertyOptional({
     description: '从本人待办打开时指定，编辑权限只按此待办计算；不传则只读查看',

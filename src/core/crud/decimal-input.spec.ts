@@ -62,3 +62,16 @@ describe('DECIMAL 入参', () => {
     ).not.toEqual([]);
   });
 });
+
+it('只读金额允许空筛选和局部更新，仍拒绝多余精度', async () => {
+  class ComputedAmount {
+    @Column({ type: 'decimal', precision: 14, scale: 2 }) total!: string;
+  }
+  class Filter {}
+  applyDecimalInputs(Filter, ComputedAmount, ['total'], [], true);
+  expect(await validate(plainToInstance(Filter, {}))).toEqual([]);
+  expect(await validate(plainToInstance(Filter, { total: 0 }))).toEqual([]);
+  expect(
+    await validate(plainToInstance(Filter, { total: '5.335' })),
+  ).toHaveLength(1);
+});

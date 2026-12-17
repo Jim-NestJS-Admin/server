@@ -89,6 +89,7 @@ export interface CodegenConfig {
     deleteMode?: 'soft' | 'hard';
     formMode?: 'dialog' | 'drawer';
     export?: boolean;
+    reviewFields?: string[];
     import?: boolean;
     parentMenuId?: string | null;
     dataScope?: boolean;

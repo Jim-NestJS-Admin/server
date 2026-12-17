@@ -72,11 +72,45 @@ export function renderAdmin(
       Object.fromEntries(c.fields.map((f) => [f.name, f.label])),
     ),
   };
+  const keys = c.options?.reviewFields;
   return [
+    ...(keys
+      ? [
+          {
+            project: 'admin' as const,
+            path:
+              'src/views/' +
+              c.module +
+              '/' +
+              c.business +
+              '/review.document.json',
+            content:
+              JSON.stringify(
+                {
+                  source: key,
+                  title: c.label,
+                  labels: Object.fromEntries(
+                    c.fields
+                      .filter((f) => keys.includes(f.name))
+                      .map((f) => [f.name, f.label]),
+                  ),
+                },
+                null,
+                2,
+              ) + '\n',
+          },
+        ]
+      : []),
     {
       project: 'admin',
       path: `src/views/${c.module}/${c.business}/index.vue`,
-      content: fill(t.page, vars, TEMPLATE_FILES.page),
+      content: c.options?.reviewFields
+        ? `<script setup lang="ts">
+import ReviewCrudPage from "../../workflow/ReviewCrudPage.vue";
+const review={prefix:${vars.operationPrefixJson},fields:${JSON.stringify(c.options.reviewFields)}};
+</script>
+<template><ReviewCrudPage source="${key}" :adapter="review" /></template>`
+        : fill(t.page, vars, TEMPLATE_FILES.page),
     },
   ];
 }
@@ -103,6 +137,11 @@ export function manualSteps(
     state.files.some((file) => file.startsWith('src/database/migrations/'))
       ? [
           `后端：确认后执行迁移（src/database/migrations 里本次生成的文件，并登记到迁移列表），生成器不会自动执行`,
+        ]
+      : []),
+    ...(c.options?.reviewFields
+      ? [
+          `前端：在 locales/zh-CN.yaml 和 locales/en.yaml 补 documents.${key.replaceAll('/', '.')} 的 title 与业务字段；复用 businessDoc.fields、_display 和历次送审。`,
         ]
       : []),
     `后端：运行 pnpm openapi:export 并提交 openapi/admin.json`,

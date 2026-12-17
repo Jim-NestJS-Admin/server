@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "moduleName": "procurement",
+  "businessName": "order",
+  "title": "采购单",
+  "permissionPrefix": "procurement:order",
+  "tableName": "procurement_order",
+  "template": "masterDetail",
+  "options": {
+    "scopeEnabled": true,
+    "deleteMode": "soft",
+    "exportEnabled": false
+  },
+  "fields": [
+    {
+      "property": "orderNo",
+      "column": "order_no",
+      "label": "采购单号",
+      "type": "string",
+      "length": 48,
+      "unique": true
+    },
+    {
+      "property": "supplierId",
+      "column": "supplier_id",
+      "label": "供应商",
+      "type": "reference"
+    },
+    {
+      "property": "supplierName",
+      "column": "supplier_name",
+      "label": "供应商名称",
+      "type": "string",
+      "length": 100
+    },
+    {
+      "property": "totalAmount",
+      "column": "total_amount",
+      "label": "采购总额（元）",
+      "type": "money"
+    }
+  ],
+  "children": [
+    {
+      "tableName": "procurement_item",
+      "foreignKey": "orderId",
+      "title": "采购明细",
+      "fields": [
+        {
+          "property": "product",
+          "column": "product",
+          "label": "品名",
+          "type": "string",
+          "length": 100
+        },
+        {
+          "property": "quantity",
+          "column": "quantity",
+          "label": "数量",
+          "type": "int"
+        },
+        {
+          "property": "unitPrice",
+          "column": "unit_price",
+          "label": "单价（元）",
+          "type": "money"
+        },
+        {
+          "property": "amount",
+          "column": "amount",
+          "label": "小计（元）",
+          "type": "money"
+        }
+      ]
+    }
+  ]
+}
