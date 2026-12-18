@@ -184,7 +184,42 @@ it('安装预览不写入，过期摘要不生效，重复安装与停用保留�
   expect(registry().entries[0].archived).toBeUndefined();
   const manifest = 'server/src/modules/studio/widget.jim.json';
   const set = (state: string) => put(manifest, JSON.stringify({ state, spec }));
-  set('disabled');
+  set('enabled');
+  expect(apply(true).event).toBe('disabled');
+  expect(syncModules(server).files).toEqual([]);
+  expect(apply().event).toBe('enabled');
+  expect(syncModules(server).files).toEqual([]);
+  const target = { source: 'studio/widget', state: 'disabled' } as const;
+  const impact = syncModules(server, undefined, target);
+  expect(impact.affected).toEqual(['studio/widget']);
+  expect(impact.changedDeclaration).toBe(manifest);
+  expect(() =>
+    syncModules(server, impact.digest, { ...target, state: 'enabled' }),
+  ).toThrow(/预览/);
+  expect(
+    runJim(
+      [
+        'sync',
+        '--module',
+        target.source,
+        '--state',
+        target.state,
+        '--apply',
+        impact.digest,
+      ],
+      server,
+    ),
+  ).toMatchObject({ declarationOnly: true, applied: true });
+  expect(JSON.parse(readFileSync(join(root, manifest), 'utf8')).state).toBe(
+    'disabled',
+  );
+  expect(() => syncModules(server, impact.digest, target)).toThrow(/预览/);
+  expect(() =>
+    syncModules(server, undefined, { ...target, source: '../foo' }),
+  ).toThrow();
+  expect(
+    discoverPlugins(server).find((x) => x.id === target.source),
+  ).toMatchObject({ declaration: 'disabled' });
   const preview = syncModules(server);
   expect(runJim(['sync', '--check'], server)).toMatchObject({
     valid: false,

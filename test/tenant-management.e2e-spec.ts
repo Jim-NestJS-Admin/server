@@ -329,6 +329,27 @@ describe('T31 平台租户管理、初始化与事务配额', () => {
     await http(resume, { id, version }).expect(400);
     expect(log.slice(0, 2).sort()).toEqual(['a.post', 'b.post']);
     expect(log.slice(2)).toEqual(['b.post', 'c.join']);
+    const history = 'task/composition/history';
+    const events = (await http(history, { id }).expect(200)).body.data.list;
+    expect(events.map((e: { kind: string }) => e.kind)).toEqual([
+      'committed',
+      'committed',
+      'resume',
+      'failed',
+      'committed',
+    ]);
+    expect(events[3]).toMatchObject({
+      action: 'b.post',
+      failureCode: 'retry_limit',
+    });
+    expect(JSON.stringify(events)).not.toMatch(
+      /fingerprint|runKey|lease|createdBy|tenantId|input/,
+    );
+    expect(
+      (await http(history, { id, before: events[2].id }).expect(200)).body.data
+        .list,
+    ).toEqual(events.slice(3));
+    await http(history, { id, before: 'abc' }).expect(400);
     fatal = true;
     expect(
       (

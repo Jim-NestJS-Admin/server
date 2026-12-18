@@ -144,7 +144,7 @@ export function manualSteps(
   return [
     ...(!state?.moduleRegistered || !state?.viewRegistered
       ? [
-          '登记：保存本次 ModuleSpec 为 spec.json，在 server 运行 pnpm jim install spec.json 预览，核对后追加 --apply DIGEST。已有静态登记先预览 --adopt，禁止重复手工登记。',
+          '登记：核对生成的 .jim.json，在 server 运行 pnpm jim sync 预览整批影响，核对后追加 --apply DIGEST。旧项目用 pnpm jim install spec.json --adopt 单独预览接管。',
         ]
       : []),
     ...(!state ||

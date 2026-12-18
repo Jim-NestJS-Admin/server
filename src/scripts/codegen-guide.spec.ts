@@ -2,12 +2,19 @@ import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { validateSpec } from '../modules/codegen/module-spec.js';
 import { LocalCodegenTools } from '../modules/codegen/local-tools.js';
 import { createCodegenMcp, callCodegenTool } from './codegen-mcp.js';
+import { modulePlan } from './module-plan.js';
 import { supplier } from './codegen-guide.js';
 import { existsSync } from 'node:fs';
 import { vi } from 'vitest';
 
 it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不发起写入', async () => {
   expect(validateSpec(supplier)).toEqual([]);
+  const preview = modulePlan(supplier);
+  if (!preview.valid) throw Error('规格无效');
+  expect(preview.files).toContain(
+    'server/src/modules/purchasing/supplier.jim.json',
+  );
+  expect(preview.installation.registry.tool).toBe('preview_module_sync');
   const tools = Object.create(LocalCodegenTools.prototype) as LocalCodegenTools;
   const call = vi
     .spyOn(tools, 'call')
@@ -159,13 +166,17 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
         arguments: {
           plan: {
             name: 'demo',
+            module: 'lab',
             mode: 'atomic',
             steps: [{ action: 'lab.check' }],
           },
+          policy: { scope: 'lab', required: ['lab.check'] },
         },
       }),
     );
     expect(comp.structuredContent).toMatchObject({
+      modules: ['lab'],
+      conditional: [],
       readOnly: true,
       mode: 'atomic',
     });

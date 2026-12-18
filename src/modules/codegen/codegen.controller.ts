@@ -29,6 +29,7 @@ import {
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  IsIn,
   IsArray,
   IsInt,
   IsObject,
@@ -93,7 +94,30 @@ class SaveBody {
 /**
  * 代码生成（T21）：只在开发环境且 CODEGEN_ENABLED=true 时注册（AppModule 里按配置装配），生产环境没有这些接口。
  */
+class ModuleTarget {
+  @ApiProperty()
+  @Matches(/^[a-z][a-z0-9_-]*\/[a-z][a-z0-9_-]*$/)
+  source!: string;
+  @ApiProperty({ enum: ['enabled', 'disabled', 'archived'] })
+  @IsIn(['enabled', 'disabled', 'archived'])
+  state!: 'enabled' | 'disabled' | 'archived';
+}
+class ModuleApply extends ModuleTarget {
+  @ApiProperty() @Matches(/^[a-f0-9]{64}$/) digest!: string;
+}
+class ModuleImpact {
+  @ApiProperty() digest!: string;
+  @ApiProperty({ type: [String] }) affected!: string[];
+  @ApiProperty({ type: [String] }) permissions!: string[];
+  @ApiProperty({ type: [String] }) dictionaries!: string[];
+  @ApiProperty({ type: [String] }) blockedAdded!: string[];
+  @ApiProperty({ type: [String] }) blockedRemoved!: string[];
+  @ApiProperty() changed!: boolean;
+  @ApiProperty() applied!: boolean;
+}
 class PluginSummary {
+  @ApiPropertyOptional() source?: string;
+  @ApiPropertyOptional() declaration?: string;
   @ApiProperty() id!: string;
   @ApiProperty() title!: string;
   @ApiProperty() path!: string;
@@ -125,6 +149,31 @@ export class CodegenController {
     private readonly codegen: CodegenService,
     private readonly permissions: PermissionRegistry,
   ) {}
+  @Post('module-impact')
+  @HttpCode(200)
+  @Perms('dev:codegen:list')
+  @ApiOperation({
+    operationId: 'devCodegenImpact',
+    summary: '预览声明与整批登记影响',
+  })
+  @ApiResult(ModuleImpact)
+  impact(@Body() body: ModuleTarget) {
+    return this.codegen.transition(body);
+  }
+  @Post('module-state')
+  @HttpCode(200)
+  @Perms('dev:codegen:write', { risk: 'high' })
+  @ApiOperation({
+    operationId: 'devCodegenState',
+    summary: '按预览摘要只保存模块目标状态',
+  })
+  @ApiResult(ModuleImpact)
+  state(@Body() body: ModuleApply) {
+    return this.codegen.transition(
+      { source: body.source, state: body.state },
+      body.digest,
+    );
+  }
   @Post('plugins')
   @HttpCode(200)
   @Perms('dev:codegen:list')

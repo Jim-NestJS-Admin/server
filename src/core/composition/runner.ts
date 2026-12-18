@@ -5,7 +5,7 @@ import { PermissionService } from '../permission/permission.service.js';
 import { PermissionRegistry } from '../permission/permission-registry.js';
 import { RequestContext } from '../tenant/request-context.js';
 import { TenantRepositoryFactory } from '../tenant/tenant-repository.js';
-import { CompositionRun, type Phase } from './journal.js';
+import { CompositionEvent, CompositionRun, type Phase } from './journal.js';
 import { composition, schedule, payload, type Composition } from './plan.js';
 
 type Step = Composition['steps'][number];
@@ -141,6 +141,16 @@ export class CompositionRunner {
       });
     };
 
+    const record = (
+      manager: EntityManager,
+      row: CompositionRun,
+      kind: CompositionEvent['kind'],
+      action: string | null = null,
+      failureCode: string | null = null,
+    ) =>
+      this.repos
+        .for(CompositionEvent)
+        .insert({ runId: row.id, kind, action, failureCode }, manager);
     const lock = async (manager: EntityManager) => {
       const row = await repo
         .query('r', manager)
@@ -175,6 +185,7 @@ export class CompositionRunner {
         if (liveLease(row)) return result();
         if (['completed', 'compensated', 'failed'].includes(row.phase))
           return result();
+        if (first && command !== 'run') await record(manager, row, command);
         if (first && command === 'cancel' && row.phase !== 'compensating')
           row.phase = plan.mode === 'atomic' ? 'failed' : 'compensating';
         if (row.phase === 'paused') {
@@ -203,7 +214,7 @@ export class CompositionRunner {
           }
           row.phase = 'completed';
         }
-        if (plan.mode === 'atomic') {
+        if (plan.mode === 'atomic' && row.phase === 'running') {
           let current: Step | undefined;
           const retries = new Map<string, number>();
           for (;;) {
@@ -212,6 +223,7 @@ export class CompositionRunner {
                 for (const s of steps) {
                   current = s;
                   await call(manager, s);
+                  await record(manager, row, 'committed', s.action);
                 }
               });
               row.phase = 'completed';
@@ -222,10 +234,12 @@ export class CompositionRunner {
               if (!current || e instanceof QueryFailedError) throw e;
               const count = retries.get(current.action) ?? 0;
               if (e instanceof RetryStep && count < current.retries) {
+                await record(manager, row, 'retry', current.action, failure(e));
                 retries.set(current.action, count + 1);
                 continue;
               }
               row.phase = e instanceof RetryStep ? 'paused' : 'failed';
+              await record(manager, row, 'failed', current.action, failure(e));
               row.failedAction = current.action;
               row.failureCode = failure(e);
               break;
@@ -241,6 +255,12 @@ export class CompositionRunner {
             for (let attempt = 0; ; attempt++) {
               try {
                 await manager.transaction(() => call(manager, step, undo));
+                await record(
+                  manager,
+                  row,
+                  undo ? 'compensated' : 'committed',
+                  undo ? step.compensate : step.action,
+                );
                 if (undo) {
                   row.completed.pop();
                   if (!row.completed.length) row.phase = 'compensated';
@@ -253,9 +273,25 @@ export class CompositionRunner {
                 break;
               } catch (e) {
                 if (e instanceof QueryFailedError) throw e;
-                if (e instanceof RetryStep && attempt < step.retries) continue;
+                if (e instanceof RetryStep && attempt < step.retries) {
+                  await record(
+                    manager,
+                    row,
+                    'retry',
+                    undo ? step.compensate : step.action,
+                    failure(e),
+                  );
+                  continue;
+                }
                 row.failureCode = undo ? 'compensation' : failure(e);
                 row.failedAction = undo ? step.compensate! : step.action;
+                await record(
+                  manager,
+                  row,
+                  'failed',
+                  row.failedAction,
+                  row.failureCode,
+                );
                 if (undo) {
                   await repo.update(
                     [row.id],
@@ -306,10 +342,16 @@ export class CompositionRunner {
                   { completed: [...row.completed, step.action] },
                   tx,
                 );
+                await record(tx, row, 'committed', step.action);
               });
               return;
             } catch (e) {
               if (!(e instanceof RetryStep) || attempt >= step.retries) throw e;
+              await this.source.transaction(async (tx) => {
+                const row = await lock(tx);
+                if (row.lease !== token) throw Error('批次已换主');
+                await record(tx, row, 'retry', step.action, failure(e));
+              });
             }
           }
         }),
@@ -327,6 +369,8 @@ export class CompositionRunner {
             ? [{ step: batch[i], error: result.reason as unknown }]
             : [],
         );
+        for (const f of failed)
+          await record(tx, row, 'failed', f.step.action, failure(f.error));
         const fatal = failed.find(
           (f) =>
             !(f.error instanceof RetryStep) &&

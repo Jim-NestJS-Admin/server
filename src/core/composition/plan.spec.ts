@@ -1,4 +1,41 @@
-import { planComposition } from './plan.js';
+import { modulePlan, planComposition } from './plan.js';
+it('模块计划限定动作与补偿命名空间，必经步骤不可跳过、乱序或并行', () => {
+  const steps = [
+    { action: 'issue.check' },
+    {
+      action: 'issue.note',
+      when: { field: 'notice', equals: true },
+      retries: 2,
+    },
+    { action: 'issue.save' },
+  ];
+  const p = { name: 'issuePost', module: 'issue', mode: 'atomic', steps };
+  const check = (input: unknown) =>
+    modulePlan('issue', ['issue.check', 'issue.save'], input);
+  expect(planComposition(check(p))).toMatchObject({
+    modules: ['issue'],
+    conditional: ['issue.note'],
+    waves: [['issue.check'], ['issue.note'], ['issue.save']],
+  });
+  for (const input of [
+    { ...p, module: undefined },
+    { ...p, steps: steps.slice(1) },
+    { ...p, steps: [...steps].reverse() },
+    { ...p, steps: [...steps, { action: 'other.add' }] },
+    { ...p, steps: [{ ...steps[0], when: steps[1].when }, steps[2]] },
+    {
+      ...p,
+      mode: 'saga',
+      steps: steps.map((s) => ({ ...s, after: [], compensate: 'issue.undo' })),
+    },
+    {
+      ...p,
+      mode: 'saga',
+      steps: steps.map((s) => ({ ...s, compensate: 'other.undo' })),
+    },
+  ])
+    expect(() => check(input)).toThrow();
+});
 it('只接受有界条件、静态动作和明确补偿，不接受脚本', () => {
   const plan = {
     mode: 'saga',

@@ -2,6 +2,7 @@ import { adoptLegacy } from './legacy-registration.js';
 import { channel } from 'node:diagnostics_channel';
 import { createHash } from 'node:crypto';
 import {
+  existsSync,
   closeSync,
   readdirSync,
   openSync,
@@ -327,6 +328,29 @@ export function installation(
       );
       const after = renderRegistry(items);
       const resolved = resolvePlugins(items);
+      // 兼容旧命令时同步已有声明，避免下一次 sync 恢复刚停用的模块。
+      const declaration = 'server/src/modules/' + next.source + '.jim.json';
+      if (existsSync(join(root, declaration))) {
+        const original = read(declaration);
+        const manifest = declarationSchema.parse(JSON.parse(original));
+        if (
+          manifest.spec.moduleName !== spec.moduleName ||
+          manifest.spec.businessName !== spec.businessName
+        )
+          throw Error('模块声明来源不符');
+        const state = next.archived
+          ? 'archived'
+          : next.enabled
+            ? 'enabled'
+            : 'disabled';
+        if (state !== manifest.state) {
+          files.push(declaration);
+          before.push(original);
+          after.push(
+            JSON.stringify({ state, spec: manifest.spec }, null, 2) + '\n',
+          );
+        }
+      }
       if (options.adopt) {
         files.push(
           'server/src/app.module.ts',
@@ -394,7 +418,17 @@ export function installation(
 }
 
 /** 只接受显式声明的目标状态。缺少声明不意味着允许卸载。 */
-export function syncModules(server: string, apply?: string) {
+export const targetState = z.enum(['enabled', 'disabled', 'archived']);
+const declarationSchema = z
+  .object({ state: targetState, spec: z.record(z.string(), z.unknown()) })
+  .strict();
+export const moduleTarget = z
+  .object({ source: pair, state: targetState })
+  .strict();
+type Target = z.infer<typeof moduleTarget>;
+// 目标预览与登记共用依赖检查。指定目标时仅保存一个声明，不修改静态登记。
+export function syncModules(server: string, apply?: string, change?: Target) {
+  const target = change ? moduleTarget.parse(change) : undefined;
   return withRegistry(
     server,
     apply,
@@ -414,17 +448,25 @@ export function syncModules(server: string, apply?: string) {
       if (declarations.length > 128) throw Error('一次最多同步 128 个模块');
       const events = [];
       const initial = resolvePlugins(items);
+      if (target && !declarations.includes(target.source))
+        throw Error('模块尚无声明');
+      let edit: { path: string; content: string; original: string } | undefined;
+      if (target) hash.update(JSON.stringify(target));
       for (const source of declarations.sort()) {
         const file = 'server/src/modules/' + source + '.jim.json';
         if (statSync(join(root, file)).size > 524288)
           throw Error('模块声明过大');
-        const { state, spec } = z
-          .object({
-            state: z.enum(['enabled', 'disabled', 'archived']),
-            spec: z.record(z.string(), z.unknown()),
-          })
-          .strict()
-          .parse(JSON.parse(read(file)));
+        const original = read(file);
+        const { state: previous, spec } = declarationSchema.parse(
+          JSON.parse(original),
+        );
+        const state = target?.source === source ? target.state : previous;
+        if (previous !== state)
+          edit = {
+            path: file,
+            content: JSON.stringify({ state, spec }, null, 2) + '\n',
+            original,
+          };
         if (
           validateSpec(spec).length ||
           source !== spec.moduleName + '/' + spec.businessName
@@ -454,6 +496,10 @@ export function syncModules(server: string, apply?: string) {
                     : 'enabled';
         events.push({
           id,
+          source,
+          previous,
+          requires: next.requires,
+          optional: next.optional ?? [],
           event,
           state,
           permissions: next.resources?.permissions ?? [],
@@ -479,13 +525,37 @@ export function syncModules(server: string, apply?: string) {
       );
       if (apply !== undefined) {
         if (apply !== digest) throw Error('预览已变化，请重新核对');
-        applyFiles(root, files, before, changes, read);
-        for (const { id, event } of events)
-          if (event !== 'unchanged')
-            lifecycle.publish(Object.freeze({ id, event, digest }));
+        if (target) {
+          if (edit)
+            applyFiles(root, [edit.path], [edit.original], [edit], read);
+        } else {
+          applyFiles(root, files, before, changes, read);
+          for (const { id, event } of events)
+            if (event !== 'unchanged')
+              lifecycle.publish(Object.freeze({ id, event, digest }));
+        }
       }
+      const affected = new Set(
+        events
+          .filter((e) => e.event !== 'unchanged' || e.previous !== e.state)
+          .map((e) => e.id),
+      );
+      // 依赖方可能没有声明文件，但也会受到本次批量变更影响。
+      const downstream = new Set(affected);
+      for (const id of downstream)
+        for (const m of items)
+          if (
+            !m.archived &&
+            (m.requires.includes(id) || m.optional?.includes(id))
+          )
+            downstream.add(m.id);
       return {
         events,
+        declarationOnly: !!target,
+        changedDeclaration: edit?.path ?? null,
+        affected: [...downstream].sort(),
+        changedModules: [...affected].sort(),
+        dependents: [...downstream].filter((id) => !affected.has(id)).sort(),
         digest,
         files: changes.map((c) => c.path),
         applied: apply !== undefined,
@@ -498,16 +568,18 @@ export function syncModules(server: string, apply?: string) {
         blockedRemoved: [...initial.blocked].filter(
           (p) => !resolved.blocked.has(p),
         ),
-        nextSteps: changes.length
-          ? [
-              'build',
-              'migration:local',
-              'menus:local',
-              'restart',
-              'check grants',
-              'doctor',
-            ]
-          : [],
+        nextSteps: target
+          ? ['jim sync', 'review digest', 'jim sync --apply DIGEST']
+          : changes.length
+            ? [
+                'build',
+                'migration:local',
+                'menus:local',
+                'restart',
+                'check grants',
+                'doctor',
+              ]
+            : [],
       };
     },
   );

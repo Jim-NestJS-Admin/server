@@ -609,7 +609,14 @@ describe('T28 规格到代码完整链路', () => {
         ).toBe('purchasing:supplier:submit');
         expect((await call('validate_spec')).valid).toBe(true);
         const generated = await call('preview_spec');
-        expect(generated.files).toHaveLength(6);
+        expect(generated.files).toHaveLength(7);
+        const declaration = generated.files.find((f: { path: string }) =>
+          f.path.endsWith('supplier.jim.json'),
+        );
+        expect(JSON.parse(declaration.content)).toMatchObject({
+          state: 'enabled',
+          spec: { businessName: 'supplier' },
+        });
         expect(generated).toEqual(
           JSON.parse(
             JSON.stringify(
