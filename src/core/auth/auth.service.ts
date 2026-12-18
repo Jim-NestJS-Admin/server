@@ -185,18 +185,28 @@ export class AuthService {
       dto.password,
       user?.passwordHash,
     );
+    const proof = dto.oneTimePassword?.trim() ?? '';
+    const recovery = !!user?.totpCipher && proof.length === 32;
     // 先核对第一因素，再向二次验证服务提交动态码。错误与密码失败共用计数。
     if (
       !user ||
       !passwordOk ||
       !user.enabled ||
       (user.totpCipher != null &&
-        !(await this.authenticator.verify(
-          tenantId,
-          user.id,
-          user.totpCipher,
-          dto.oneTimePassword ?? '',
-        ))) ||
+        !(recovery
+          ? await this.authenticator.recover(
+              tenantId,
+              user.id,
+              user.totpCipher,
+              user.passwordHash,
+              proof,
+            )
+          : await this.authenticator.verify(
+              tenantId,
+              user.id,
+              user.totpCipher,
+              proof,
+            ))) ||
       (this.factor.enabled &&
         (!dto.oneTimePassword?.trim() ||
           !(await this.verifyFactor(
@@ -238,7 +248,7 @@ export class AuthService {
       ip,
       userAgent: ev.userAgent,
       expectedEpoch: epoch,
-      rememberDays: dto.rememberDays ?? 0,
+      rememberDays: recovery ? 0 : (dto.rememberDays ?? 0),
     });
     if (!created)
       throw new BusinessException(
@@ -248,6 +258,13 @@ export class AuthService {
         null,
       );
     const { session, refreshToken } = created;
+    if (recovery && user.totpCipher)
+      await this.authenticator.allowReplacement(
+        tenantId,
+        user.id,
+        session.sessionId,
+        user.totpCipher,
+      );
     await this.attempts.reset(tenantId, username);
     await this.emit(() =>
       this.events.loginSucceeded({

@@ -55,11 +55,11 @@ export class LoginDto {
   @MaxLength(16)
   captchaCode?: string;
   @ApiPropertyOptional({
-    description: '二次验证服务签发的动态码，仅启用时需要',
+    description: '动态码或本人一次性恢复码',
   })
   @IsOptional()
   @IsString()
-  @MaxLength(16)
+  @MaxLength(32)
   oneTimePassword?: string;
 }
 

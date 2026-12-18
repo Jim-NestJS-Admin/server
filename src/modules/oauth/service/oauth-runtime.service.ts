@@ -62,36 +62,20 @@ export class OAuthRuntimeService {
     private readonly redis: RedisService,
     private readonly metadata: OAuthMetadataFetcher,
   ) {}
-  async notifyLogout(clientIds: string[]) {
-    const { tenantId, userId } = this.context.current();
-    if (!userId) return;
-    const targets = this.config.logoutTargets;
-    const queue = [...new Set(clientIds)].filter((id) => targets.has(id));
-    const worker = async () => {
-      for (let id = queue.pop(); id; id = queue.pop()) {
-        try {
-          const client = await this.provider().Client.find(id);
-          if (
-            !client ||
-            client.metadata().backchannel_logout_uri !== targets.get(id)
-          )
-            throw Error();
-          await (
-            client as typeof client & {
-              backchannelLogout(sub: string): Promise<void>;
-            }
-          ).backchannelLogout(tenantId + ':' + userId + ':0');
-        } catch {
-          await this.repos
-            .for(OAuthEvent)
-            .insert({ action: 'sso.logout.failed', clientId: id })
-            .catch(() => undefined);
-        }
+  async notifyLogout(id: string, userId: string, target: string) {
+    const { tenantId } = this.context.current();
+    const client = await this.provider().Client.find(id);
+    if (
+      !client ||
+      this.config.logoutTargets.get(id) !== target ||
+      client.metadata().backchannel_logout_uri !== target
+    )
+      throw Error('退出目标已变更');
+    await (
+      client as typeof client & {
+        backchannelLogout(sub: string): Promise<void>;
       }
-    };
-    await Promise.all(
-      Array.from({ length: Math.min(4, queue.length) }, worker),
-    );
+    ).backchannelLogout(tenantId + ':' + userId + ':0');
   }
   provider() {
     if (!this.config.oauth.enabled || this.config.openApiExport)

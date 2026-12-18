@@ -1,3 +1,4 @@
+import { LogoutDelivery } from '../src/modules/oauth/service/logout-delivery.js';
 import { AttendanceResult } from '../src/modules/attendance/service/attendance-result.js';
 import { AttendanceLeave } from '../src/modules/attendance/entity/leave.entity.js';
 import { WorkflowNodeHooks } from '../src/modules/workflow/service/node-hooks.js';
@@ -449,8 +450,50 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     await userInfo(b).expect(401);
     await pending().expect(400);
     expect((await logout(tokens[0])).body.data.revoked).toBe(0);
-    mock.mockRestore();
     expect(deliveries).toHaveLength(3);
+    const monitor = async (token: string) =>
+      (
+        await http()
+          .get('/admin/oauth/grant/logout-deliveries')
+          .set('Authorization', 'Bearer ' + token)
+          .expect(200)
+      ).body.data.list as { state: string; attempts: number }[];
+    const reports = await monitor(tokens[0]);
+    expect(reports.filter((r) => r.state === 'retry')).toHaveLength(1);
+    expect(JSON.stringify(reports)).not.toContain('https://');
+    expect(await monitor(limitedToken)).toEqual([]);
+    const scan = () =>
+      context.run({ tenantId: tenants[0] }, () =>
+        app.get(LogoutDelivery).tick(),
+      );
+    await scan();
+    expect(deliveries).toHaveLength(3);
+    await db.query(
+      "UPDATE oauth_event SET due_at=NOW(3) WHERE tenant_id=? AND delivery_state='retry'",
+      [tenants[0]],
+    );
+    await Promise.all([scan(), scan()]);
+    expect(deliveries).toHaveLength(4);
+    expect(
+      (await monitor(tokens[0])).filter(
+        (r) => r.attempts === 2 && r.state === 'delivered',
+      ),
+    ).toHaveLength(1);
+    // 租约超时且次数已耗尽，或地址变更，不可继续发送。
+    await db.query(
+      "UPDATE oauth_event SET due_at=NOW(3),delivery_state='sending',attempts=4 WHERE tenant_id=? AND delivery_state='delivered' AND attempts=2",
+      [tenants[0]],
+    );
+    await db.query(
+      "UPDATE oauth_event SET due_at=NOW(3),delivery_state='retry',target_hash=NULL WHERE tenant_id=? AND delivery_state='delivered' AND attempts=1",
+      [tenants[0]],
+    );
+    await scan();
+    expect(deliveries).toHaveLength(4);
+    expect(
+      (await monitor(tokens[0])).filter((r) => r.state === 'failed'),
+    ).toHaveLength(3);
+    mock.mockRestore();
     const keys = createLocalJWKSet(
       (await http().get('/oauth/jwks').expect(200)).body,
     );
@@ -7548,7 +7591,12 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       version: version + 1,
     });
   });
-  it('T183 本人绑定、动态码单次消费、解除和旧会话失效', async () => {
+  it('T183/T185 恢复码并发单次消费、换绑、本人绑定、动态码单次消费、解除和旧会话失效', async () => {
+    // 前序协议用例共用回环 IP，仅清除隔离库之前的请求速率窗口。
+    for (const key of ['login', 'captcha']) {
+      const keys = await redis.keys('jna-test:rl:' + key + ':*');
+      if (keys.length) await redis.del(...keys);
+    }
     const { URI } = await import('otpauth');
     const config = app.get(AppConfigService);
     const mock = vi
@@ -7589,17 +7637,57 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       expect((await status(fresh).expect(200)).body.data).toEqual({
         bound: true,
         available: true,
+        canReplace: false,
+        supportsRecovery: true,
       });
       await change(fresh, 'disable', code).expect(400);
-      await change(
+      const batch = await change(
         fresh,
-        'disable',
+        'recovery-codes',
         otp.generate({ timestamp: now + 30000 }),
+      ).expect(200);
+      expect(batch.headers['cache-control']).toContain('no-store');
+      const codes = batch.body.data.recoveryCodes as string[];
+      expect(new Set(codes).size).toBe(8);
+      const attempts = await Promise.allSettled([
+        login(1, 'admin', password, codes[0]),
+        login(1, 'admin', password, codes[0]),
+      ]);
+      const sessions = attempts.flatMap((r) =>
+        r.status === 'fulfilled' ? [r.value] : [],
+      );
+      expect(sessions).toHaveLength(1);
+      const restored = sessions[0];
+      await login(1, 'admin', password, codes[0], true);
+      expect((await status(restored).expect(200)).body.data.canReplace).toBe(
+        true,
+      );
+      const replace = await change(restored, 'begin').expect(200);
+      const next = URI.parse(replace.body.data.uri);
+      if (next instanceof (await import('otpauth')).HOTP)
+        throw Error('动态码类型错误');
+      await change(
+        restored,
+        'confirm',
+        next.generate({ timestamp: now - 30000 }),
+      ).expect(200);
+      await status(restored).expect(401);
+      await login(1, 'admin', password, codes[1], true);
+      const current = await login(
+        1,
+        'admin',
+        password,
+        next.generate({ timestamp: now }),
+      );
+      await change(
+        current,
+        'disable',
+        next.generate({ timestamp: now + 30000 }),
       ).expect(200);
       await status(fresh).expect(401);
       await login(1, 'admin');
     } finally {
       mock.mockRestore();
     }
-  }, 15000);
+  }, 30000);
 });

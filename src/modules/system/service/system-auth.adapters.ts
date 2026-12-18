@@ -5,6 +5,7 @@ import { Injectable } from '@nestjs/common';
 import {
   AuthUserStore,
   type AuthProfile,
+  type RecoveryMutation,
   type AuthUser,
 } from '../../../core/auth/auth-user.store.js';
 import { PermissionSource } from '../../../core/permission/permission-source.js';
@@ -20,17 +21,40 @@ export class SystemAuthUserStore extends AuthUserStore {
   ) {
     super();
   }
-  async swapAuthenticator(
+  updateRecovery(
+    userId: string,
+    expected: string,
+    passwordHash: string,
+    recovery: RecoveryMutation,
+  ) {
+    return this.updateFactor(
+      userId,
+      expected,
+      expected,
+      passwordHash,
+      recovery,
+    );
+  }
+  swapAuthenticator(
     userId: string,
     expected: string | null,
     next: string | null,
     passwordHash: string,
   ) {
+    return this.updateFactor(userId, expected, next, passwordHash);
+  }
+  private async updateFactor(
+    userId: string,
+    expected: string | null,
+    next: string | null,
+    passwordHash: string,
+    recovery?: RecoveryMutation,
+  ) {
     return this.db.transaction(async (manager) => {
       const repo = this.repos.for(SystemUser);
       const row = await repo
         .query('u', manager)
-        .addSelect(['u.totpCipher', 'u.passwordHash'])
+        .addSelect(['u.totpCipher', 'u.passwordHash', 'u.recoveryDigests'])
         .andWhere('u.id=:userId', { userId })
         .setLock('pessimistic_write')
         .getOne();
@@ -41,7 +65,24 @@ export class SystemAuthUserStore extends AuthUserStore {
         row.totpCipher !== expected
       )
         return false;
-      await repo.update([userId], { totpCipher: next }, manager);
+      // 换绑和解绑清空旧批次。消费和补发共用账号行锁，防止并发重复使用。
+      let recoveryDigests: string[] | null = null;
+      if (recovery) {
+        if (!expected || next !== expected) return false;
+        if ('issue' in recovery) recoveryDigests = recovery.issue;
+        else {
+          const batch = row.recoveryDigests ?? [];
+          recoveryDigests = batch.filter(
+            (digest) => digest !== recovery.consume,
+          );
+          if (recoveryDigests.length === batch.length) return false;
+        }
+      }
+      await repo.update(
+        [userId],
+        { totpCipher: next, recoveryDigests },
+        manager,
+      );
       return true;
     });
   }

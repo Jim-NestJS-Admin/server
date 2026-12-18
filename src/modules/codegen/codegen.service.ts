@@ -1,3 +1,4 @@
+import { TableIntrospection } from './table-introspection.js';
 import { delivery } from '../../scripts/module-delivery.js';
 import { formatFiles } from './format-files.js';
 import { stableStringify } from '../../core/swagger/swagger.js';
@@ -45,32 +46,16 @@ import { crudErrors } from '../../core/crud/crud.errors.js';
 import { TenantRepositoryFactory } from '../../core/tenant/tenant-repository.js';
 import { CodegenEntity } from './codegen.entity.js';
 import {
-  mapColumnType,
   toCamel,
   validateCodegenConfig,
   type CodegenConfig,
-  type CodegenField,
 } from './codegen.types.js';
-
-/** 框架基类自带的列：导入表时不生成字段 */
-const BASE_COLUMNS = new Set([
-  'id',
-  'tenant_id',
-  'org_id',
-  'created_by',
-  'updated_by',
-  'created_at',
-  'updated_at',
-  'deleted_at',
-  'version',
-  'active_guard',
-  'delete_batch',
-]);
 
 /** 代码生成配置的存取、导入表、同步表结构（T21 第一步）。只读数据库结构，不执行建表语句 */
 @Injectable()
 export class CodegenService {
   constructor(
+    private readonly catalog: TableIntrospection,
     private readonly repos: TenantRepositoryFactory,
     private readonly dataSource: DataSource,
     private readonly config: AppConfigService,
@@ -498,11 +483,6 @@ export class CodegenService {
 
   /** 当前数据库里的表（排除已经有生成配置的） */
   async tables() {
-    const rows: { table: string; comment: string; fieldCount: number }[] =
-      await this.dataSource.query(
-        'SELECT TABLE_NAME AS `table`, TABLE_COMMENT AS comment, (SELECT COUNT(*) FROM information_schema.COLUMNS c WHERE c.TABLE_SCHEMA = t.TABLE_SCHEMA AND c.TABLE_NAME = t.TABLE_NAME) AS fieldCount FROM information_schema.TABLES t WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = ? ORDER BY TABLE_NAME',
-        ['BASE TABLE'],
-      );
     const used = new Set(
       (await this.repo().query('g').getMany()).flatMap((g) => {
         try {
@@ -516,121 +496,14 @@ export class CodegenService {
         }
       }),
     );
-    return rows
-      .filter((r) => !used.has(r.table) && this.importableTable(r.table))
-      .map((r) => ({ ...r, fieldCount: Number(r.fieldCount) }));
+    return this.catalog.tables(used);
   }
-
-  private importableTable(table: string) {
-    const frameworkTables = new Set([
-      'migrations',
-      'typeorm_metadata',
-      'file_asset',
-    ]);
-    return !table.startsWith('sys_') && !frameworkTables.has(table);
+  columns(table: string) {
+    return this.catalog.columns(table);
   }
-
-  async columns(table: string): Promise<CodegenField[]> {
-    if (!/^[a-z][a-z0-9_]{0,62}$/.test(table) || !this.importableTable(table))
-      throw crudErrors.badRequest('表名格式不对');
-    const cols: {
-      name: string;
-      dataType: string;
-      columnType: string;
-      nullable: string;
-      length: number | null;
-      comment: string;
-      key: string;
-      precision: number | null;
-      scale: number | null;
-      defaultValue: string | number | null;
-    }[] = await this.dataSource.query(
-      'SELECT COLUMN_NAME AS name, DATA_TYPE AS dataType, COLUMN_TYPE AS columnType, IS_NULLABLE AS nullable, CHARACTER_MAXIMUM_LENGTH AS length, COLUMN_COMMENT AS comment, COLUMN_KEY AS `key`, NUMERIC_PRECISION AS `precision`, NUMERIC_SCALE AS scale, COLUMN_DEFAULT AS defaultValue FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION',
-      [table],
-    );
-    if (!cols.length) throw crudErrors.notFound();
-    return cols
-      .filter((c) => !BASE_COLUMNS.has(c.name))
-      .map((c) => {
-        const type =
-          c.dataType.toLowerCase() === 'bigint'
-            ? 'reference'
-            : mapColumnType(c.dataType, c.columnType);
-        return {
-          name: toCamel(c.name),
-          column: c.name,
-          label: (c.comment || c.name).slice(0, 30),
-          type,
-          length: type === 'string' && c.length ? Number(c.length) : undefined,
-          ...(type === 'decimal'
-            ? {
-                precision: Number(c.precision ?? 14),
-                scale: Number(c.scale ?? 4),
-              }
-            : {}),
-          ...(c.defaultValue !== null &&
-          c.defaultValue !== undefined &&
-          !['text', 'json'].includes(type) &&
-          !String(c.defaultValue).toUpperCase().includes('CURRENT_TIMESTAMP')
-            ? {
-                defaultValue:
-                  type === 'boolean'
-                    ? String(c.defaultValue).replace(/^'|'$/g, '') === '1'
-                    : type === 'int'
-                      ? Number(c.defaultValue)
-                      : String(c.defaultValue).replace(/^'(.*)'$/, '$1'),
-              }
-            : {}),
-          comment: c.comment,
-          nullable: c.nullable === 'YES',
-          list: type !== 'json',
-          query: null,
-          form: true,
-          required: c.nullable !== 'YES',
-          unique: c.key === 'UNI',
-          component:
-            type === 'boolean'
-              ? 'switch'
-              : type === 'int' || type === 'decimal' || type === 'money'
-                ? 'number'
-                : type === 'date' || type === 'datetime'
-                  ? 'date'
-                  : 'input',
-        } satisfies CodegenField;
-      });
+  importTable(table: string) {
+    return this.catalog.importTable(table);
   }
-
-  /** 按表结构生成一份初始配置（不保存，前端改完再 save） */
-  async importTable(table: string): Promise<CodegenConfig> {
-    const fields = await this.columns(table);
-    const [module, ...rest] = table.split('_');
-    const business = rest.join('_') || module;
-    return {
-      module,
-      business,
-      label: (await this.tableTitle(table)) || business,
-      permPrefix: `${module}:${business.replace(/_/g, '-')}`,
-      table,
-      template: 'single',
-      options: {
-        deleteMode: 'soft',
-        formMode: 'dialog',
-        export: true,
-        import: false,
-        dataScope: false,
-      },
-      fields,
-    };
-  }
-
-  private async tableTitle(table: string): Promise<string> {
-    const rows: { comment: string }[] = await this.dataSource.query(
-      'SELECT TABLE_COMMENT AS comment FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
-      [table],
-    );
-    return (rows[0]?.comment ?? '').slice(0, 30);
-  }
-
   fieldTypes() {
     return FIELD_CATALOG;
   }

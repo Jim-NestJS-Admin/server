@@ -1,6 +1,8 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '../config/app-config.service.js';
 
+export type RecoveryMutation = { issue: string[] } | { consume: string };
+
 /** 登录时需要的账号信息 */
 export interface AuthUser {
   id: string;
@@ -47,6 +49,13 @@ export abstract class AuthUserStore {
     expected: string | null,
     next: string | null,
     passwordHash: string,
+  ): Promise<boolean>;
+  /** 单独声明，旧适配器不得把同值换绑误判为成功消费。 */
+  updateRecovery?(
+    userId: string,
+    expected: string,
+    passwordHash: string,
+    recovery: RecoveryMutation,
   ): Promise<boolean>;
   /** username 已经规范化（去首尾空格、转小写），按租户 + 规范化账号查 */
   abstract findForLogin(

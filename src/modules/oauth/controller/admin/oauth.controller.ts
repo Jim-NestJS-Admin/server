@@ -31,6 +31,7 @@ import {
   OAuthServiceAccountBody,
   OAuthMyGrantsResult,
   OAuthSignOutResult,
+  LogoutDeliveriesResult,
   OAuthStatusResult,
   OAuthIntegrationSaveBody,
   OAuthIntegrationResult,
@@ -155,6 +156,16 @@ export class OAuthGrantController extends BaseController<OAuthGrant> {
   @ApiResult(OAuthMyGrantsResult)
   mine() {
     return this.grants.mine();
+  }
+  @Get('logout-deliveries')
+  @LoginOnly()
+  @ApiOperation({
+    operationId: 'oauthLogoutDeliveries',
+    summary: '本人最近50条单点退出投递记录',
+  })
+  @ApiResult(LogoutDeliveriesResult)
+  deliveries() {
+    return this.grants.deliveries();
   }
   @Post('sign-out-apps')
   @HttpCode(200)

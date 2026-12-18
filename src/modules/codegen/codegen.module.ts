@@ -1,3 +1,4 @@
+import { TableIntrospection } from './table-introspection.js';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { CodegenController } from './codegen.controller.js';
@@ -8,6 +9,6 @@ import { CodegenService } from './codegen.service.js';
 @Module({
   imports: [TypeOrmModule.forFeature([CodegenEntity])],
   controllers: [CodegenController],
-  providers: [CodegenService],
+  providers: [CodegenService, TableIntrospection],
 })
 export class CodegenModule {}

@@ -80,7 +80,21 @@ export class OAuthGrant extends BaseEntity {
     'human' | 'service';
 }
 @Entity('oauth_event')
+@Index('idx_oauth_delivery_due', ['tenantId', 'action', 'dueAt'])
 export class OAuthEvent extends BaseEntity {
+  @Column({ type: 'varchar', length: 16, nullable: true }) deliveryState!:
+    | 'queued'
+    | 'sending'
+    | 'retry'
+    | 'delivered'
+    | 'failed'
+    | 'superseded'
+    | null;
+  @Column({ type: 'int', default: 0 }) attempts!: number;
+  @Column({ type: 'datetime', precision: 3, nullable: true })
+  dueAt!: Date | null;
+  @Column({ type: 'varchar', length: 64, nullable: true, select: false })
+  targetHash!: string | null;
   @CrudField({ label: '事件', edit: 'none' })
   @IsString()
   @Column({ type: 'varchar', length: 40 })

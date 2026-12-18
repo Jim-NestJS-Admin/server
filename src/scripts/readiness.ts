@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync, lstatSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { parseEnv } from 'node:util';
 import { validateEnv, NodeEnv } from '../core/config/env.validation.js';
+
 import { contract, projectDoctor } from './project-doctor.js';
 
 // 仅开发命令加载编译器，生产进程无需安装 TypeScript。
@@ -57,10 +58,19 @@ export function boundaries(server: string) {
 }
 export function readiness(server: string) {
   const doctor = projectDoctor(server);
+  const { assembly } = doctor;
   const architecture = boundaries(server);
   const blockers = doctor.checks
-    .filter((c) => c.status !== 'pass')
+    .filter((c) => c.status !== 'pass' && c.name !== 'module.sync')
     .map((c) => ({ name: c.name, fix: c.hint }));
+  if (assembly.state !== 'aligned')
+    blockers.unshift({
+      name: 'modules.' + assembly.state,
+      fix:
+        assembly.state === 'drift'
+          ? '执行 jim sync 查看注册表差异，人工核对后再应用'
+          : '执行 jim sync 核对模块声明、依赖图和目录',
+    });
   if (!architecture.counts.server || !architecture.counts.admin)
     blockers.unshift({
       name: 'sources',
@@ -76,6 +86,7 @@ export function readiness(server: string) {
     ready: !blockers.length,
     runtimeVerified: false,
     architecture,
+    assembly,
     blockers,
     next:
       blockers[0]?.fix ??

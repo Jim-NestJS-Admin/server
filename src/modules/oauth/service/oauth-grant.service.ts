@@ -7,7 +7,7 @@ import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.
 import { IdempotencyLedger } from '../../../core/security/idempotency.ledger.js';
 import { crudErrors } from '../../../core/crud/crud.errors.js';
 import { OAuthGrant, OAuthEvent } from '../entity/oauth.entity.js';
-import { OAuthRuntimeService } from './oauth-runtime.service.js';
+import { LogoutDelivery } from './logout-delivery.js';
 import { OAuthAdapterService } from './oauth-adapter.service.js';
 @Injectable()
 export class OAuthGrantService extends BaseService<OAuthGrant> {
@@ -15,7 +15,7 @@ export class OAuthGrantService extends BaseService<OAuthGrant> {
     private readonly repos: TenantRepositoryFactory,
     private readonly ledger: IdempotencyLedger,
     private readonly adapter: OAuthAdapterService,
-    private readonly runtime: OAuthRuntimeService,
+    private readonly delivery: LogoutDelivery,
     private readonly db: DataSource,
     private readonly config: AppConfigService,
   ) {
@@ -25,6 +25,9 @@ export class OAuthGrantService extends BaseService<OAuthGrant> {
     return super.select(manager, action).andWhere('e.ownerId=:owner', {
       owner: this.crud.context.current().userId,
     });
+  }
+  deliveries() {
+    return this.delivery.mine();
   }
   async mine() {
     const rows = await this.select(this.db.manager, 'page')
@@ -68,12 +71,16 @@ export class OAuthGrantService extends BaseService<OAuthGrant> {
           .insert({ action: 'sso.logout', grantId, clientId }, manager);
       }
       return {
+        jobs: await this.delivery.enqueue(
+          manager,
+          grants.map((g) => g.clientId),
+        ),
         grants: grants.map(({ grantId, clientId }) => ({ grantId, clientId })),
       };
     });
     for (const { grantId, clientId } of targets.grants)
       await this.adapter.revokeGrant(grantId, clientId);
-    await this.runtime.notifyLogout(targets.grants.map((g) => g.clientId));
+    await this.delivery.dispatch(targets.jobs);
     return { revoked: targets.grants.length };
   }
   async revoke(id: string) {

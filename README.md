@@ -258,3 +258,11 @@ pnpm jim benchmark 3000
 - release-check 检查候选生产配置、两端构建入口和 OpenAPI 摘要。benchmark 只请求指定回环端口的 /health，8 并发 200 次。部署前仍须确认迁移、备份恢复、鉴权、浏览器和业务负载。
 - 先执行 Authenticator1814906215551 迁移。可选 `AUTH_TOTP_KEY` 为独立的随机 32 字节十六进制密钥，须备份并在实例间保持一致。启用后个人中心可绑定 OTPAuth 动态码。不要与全局 LoginFactor 混用，切换前先处理全部已有绑定。严禁记录二维码内容。
 - 可选 `OAUTH_LOGOUT_TARGETS` 见 .env.example。仅身份应用可接收 oidc-provider 签名的后台退出通知，需与注册回调同源。接收方须验签和防重放，仍需检查 userinfo。失败记录为 `sso.logout.failed`，不会恢复已撤销的授权。
+
+## 恢复码、退出投递与装配审计
+
+先应用 `1814906215552-RecoveryDelivery`，再启动新版本。内置认证器绑定后可用当前密码和新动态码生成 8 个一次性恢复码，每个有 128 位随机量。按账号加锁替换摘要。使用后撤销旧后台会话，登录后的 10 分钟内可验证密码和新动态码换绑。接入自定义 AuthUserStore 时显式实现 updateRecovery，否则关闭恢复功能。不要记录或代理缓存恢复码响应。
+
+SSO 撤销与每个目标的投递记录一起提交。进程每 15 秒扫描，首发失败后延迟 30、120、480 秒重试。地址变化、重获身份授权或次数耗尽时停止。接收方需幂等，不能依赖通知替代令牌校验。用 `GET /admin/oauth/grant/logout-deliveries` 查本人最近 50 条记录。
+
+`pnpm jim readiness --check` 和开发 MCP `inspect_readiness` 共用只读装配报告。处理 `assembly.state` 后再执行构建、迁移及菜单同步，重启检查权限。工作流文档和附件查询在 WorkflowDocumentReader，写事务仍由 WorkflowRuntimeService 控制。生成器从 TableIntrospection 读取结构，写入继续经过安全路径与指纹检查。

@@ -1,3 +1,4 @@
+import { RecoveryDelivery1814906215552 } from '../database/migrations/1814906215552-RecoveryDelivery.js';
 import { Authenticator1814906215551 } from '../database/migrations/1814906215551-Authenticator.js';
 import { CompositionOperations1814906215550 } from '../database/migrations/1814906215550-CompositionOperations.js';
 import { CompositionEvents1814906215549 } from '../database/migrations/1814906215549-CompositionEvents.js';
@@ -199,6 +200,7 @@ async function bootstrapLocal(): Promise<void> {
           CompositionEvents1814906215549,
           CompositionOperations1814906215550,
           Authenticator1814906215551,
+          RecoveryDelivery1814906215552,
           FileStorage1814906215530,
         ],
     namingStrategy: new SnakeNamingStrategy(),
