@@ -44,9 +44,7 @@ describe('前端代码渲染（T21 接 Codex 模板）', () => {
         'src/modules/crm/entity/customer_contact.entity.ts',
       ])
     ).join('\n');
-    expect(steps).not.toMatch(
-      /执行迁移|imports 里加上|navigationViews 里登记|菜单：/,
-    );
+    expect(steps).not.toMatch(/执行迁移|jim install|菜单：/);
     await writeFile(
       join(root, 'src/app.module.ts'),
       '// @Module({ imports: [CustomerContactModule] })',
@@ -55,7 +53,7 @@ describe('前端代码渲染（T21 接 Codex 模板）', () => {
       (
         await contextualSteps(config, roots, ['src/database/migrations/new.ts'])
       ).join('\n'),
-    ).toMatch(/imports 里加上/);
+    ).toMatch(/jim install/);
     expect(
       (
         await contextualSteps(config, roots, ['src/database/migrations/new.ts'])
@@ -85,14 +83,14 @@ describe('前端代码渲染（T21 接 Codex 模板）', () => {
     ).toThrow(/不认识的变量/);
   });
 
-  it('菜单组件键和页面键一致；人工步骤里写明要登记的白名单', () => {
+  it('菜单组件键和页面键一致；人工步骤里使用统一登记命令', () => {
     const menu = JSON.parse(
       renderServer(config, 1).find((f) => f.path.endsWith('.menu.json'))!
         .content,
     );
     expect(menu.page.component).toBe('crm/customer-contact');
     expect(manualSteps(config).join('\n')).toContain(
-      '["crm/customer-contact", () => import("@/views/crm/customer_contact/index.vue")]',
+      'pnpm jim install spec.json',
     );
   });
 });

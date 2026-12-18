@@ -542,6 +542,7 @@ export class SystemDirectory {
       this.repos
         .for(SystemMenu)
         .query('m')
+        .andWhere('m.moduleArchived = false')
         .orderBy('m.rank', 'ASC')
         .addOrderBy('m.id', 'ASC')
         .getMany(),

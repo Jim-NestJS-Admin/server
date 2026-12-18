@@ -171,7 +171,9 @@ export function installation(
       throw Error('停用或移除时不能修改依赖');
     if (options.uninstall) {
       if (options.disable || current.enabled) throw Error('请先停用再移除');
-      const incoming = items.filter((m) => m.requires.includes(id));
+      const incoming = items.filter(
+        (m) => !m.archived && m.requires.includes(id),
+      );
       if (incoming.length)
         throw Error('仍有依赖方 ' + incoming.map((m) => m.id).join(','));
     }
@@ -184,7 +186,9 @@ export function installation(
       !boot.includes('...installedMigrations')
     )
       throw Error('先升级前后端底座');
-    if (options.adopt && current) throw Error('已登记，无须接管');
+    if (current?.archived && options.disable) throw Error('模块已归档');
+    if (options.adopt && current && !current.archived)
+      throw Error('已登记，无须接管');
     if (
       !options.adopt &&
       (app.includes('/' + source + '.module.js') ||
@@ -248,7 +252,11 @@ export function installation(
               title: spec.title,
             },
           });
-    if (options.uninstall) items.splice(index, 1);
+    if (options.uninstall)
+      items[index] = {
+        ...next,
+        archived: true,
+      };
     else if (current) items[index] = next;
     else items.push(next);
     const after = renderRegistry(items);
@@ -273,7 +281,7 @@ export function installation(
       ? 'unchanged'
       : options.uninstall
         ? 'uninstalled'
-        : !current
+        : !current || current.archived
           ? 'installed'
           : options.disable
             ? 'disabled'
@@ -305,7 +313,7 @@ export function installation(
       optionalDependencies: resolved.optionalDependencies,
       blockedPermissions: [...resolved.blocked],
       adopted: !!options.adopt,
-      module: next,
+      module: items.find((m) => m.id === id)!,
       digest,
       changes,
       applied: options.apply !== undefined,
@@ -319,7 +327,13 @@ export function installation(
             'restart',
             'doctor',
           ]
-        : ['build', 'restart', 'check grants'],
+        : [
+            'build',
+            'migration:local',
+            'menus:local',
+            'restart',
+            'check grants',
+          ],
       databaseChanged: false,
     };
   } finally {

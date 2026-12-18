@@ -1,5 +1,6 @@
 /** 可选业务示例按依赖展开。基础模块随底座启用，不根据文档或客户端输入动态加载代码。 */
 export const catalog = [
+  { id: 'file', requires: [], description: '文件中心（保留内部存储服务）' },
   { id: 'cms', requires: [], description: '内容、站点与语言' },
   { id: 'member', requires: ['cms'], description: '按站点隔离会员与多端登录' },
   { id: 'order', requires: [], description: '示例订单' },

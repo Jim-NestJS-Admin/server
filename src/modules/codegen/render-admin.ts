@@ -140,19 +140,17 @@ export function manualSteps(
     viewRegistered: boolean;
   },
 ): string[] {
-  const name = `${c.business.replace(/_(.)/g, (_m, x: string) => x.toUpperCase())}`;
-  const mod = `${name.charAt(0).toUpperCase()}${name.slice(1)}Module`;
   const key = adminComponentKey(c);
   return [
-    ...(!state?.moduleRegistered
+    ...(!state?.moduleRegistered || !state?.viewRegistered
       ? [
-          `后端：在 src/app.module.ts 的 imports 里加上 ${mod}（src/modules/${c.module}/${c.business}.module.ts）`,
+          '登记：保存本次 ModuleSpec 为 spec.json，在 server 运行 pnpm jim install spec.json 预览，核对后追加 --apply DIGEST。已有静态登记先预览 --adopt，禁止重复手工登记。',
         ]
       : []),
     ...(!state ||
     state.files.some((file) => file.startsWith('src/database/migrations/'))
       ? [
-          `后端：确认后执行迁移（src/database/migrations 里本次生成的文件，并登记到迁移列表），生成器不会自动执行`,
+          `后端：确认后执行迁移（src/database/migrations 里本次生成的文件，先核对登记列表），生成器不会自动执行`,
         ]
       : []),
     ...(c.options?.reviewFields
@@ -162,11 +160,6 @@ export function manualSteps(
       : []),
     `后端：运行 pnpm openapi:export 并提交 openapi/admin.json`,
     `前端：运行 pnpm gen:api 重新生成接口代码`,
-    ...(!state?.viewRegistered
-      ? [
-          `前端：在 src/platform/navigation.ts 的 navigationViews 里登记 ["${key}", () => import("@/views/${c.module}/${c.business}/index.vue")]`,
-        ]
-      : []),
     ...(!state || state.files.some((file) => file.endsWith('.menu.json'))
       ? [
           `菜单：按 src/modules/${c.module}/${c.business}.menu.json 初始化菜单和按钮权限（组件键 ${key}），再给角色授权`,

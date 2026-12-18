@@ -28,6 +28,8 @@ import { SessionFileAccess } from './session-file-access.js';
 export interface FileModuleOptions {
   store: BlobStore;
   configurableStorage?: boolean;
+  /** 裁剪对外接口，保留内部存储服务供已有附件读取。 */
+  endpoints?: boolean;
   policy: FilePolicy;
   /** 只能由 T05/T06 后台认证/权限实现提供，默认拒绝访问。 */
   access?: FileAccess | 'session';
@@ -63,11 +65,14 @@ export class FileModule {
           },
         }),
       ],
-      controllers: [
-        FileController,
-        ...(configurable ? [FileStorageController] : []),
-        ...(database ? [FileAssetController] : []),
-      ],
+      controllers:
+        options.endpoints === false
+          ? []
+          : [
+              FileController,
+              ...(configurable ? [FileStorageController] : []),
+              ...(database ? [FileAssetController] : []),
+            ],
       providers: [
         ...(database ? [FileAssetService] : []),
         ...(configurable ? [FileStorageService, IntegrationCrypto] : []),

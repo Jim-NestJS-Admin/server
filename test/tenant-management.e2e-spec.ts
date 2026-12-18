@@ -1,3 +1,10 @@
+import { randomUUID } from 'node:crypto';
+import {
+  CompositionRunner,
+  RetryStep,
+  type LocalAction,
+} from '../src/core/composition/runner.js';
+import { SupplierEntity } from '../src/modules/purchasing/entity/supplier.entity.js';
 import { assertTestDatabase } from './support/test-database.js';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -245,6 +252,150 @@ describe('T31 平台租户管理、初始化与事务配额', () => {
       ),
     );
   });
+  it('编排事务同键并发只生效一次，条件、回滚、恢复和补偿按当前身份执行', async () => {
+    const runner = app.get(CompositionRunner);
+    const repo = repos.for(SupplierEntity);
+    const name = randomUUID();
+    const actor = { tenantId: '0', userId: platformUser };
+    const actions = new Map<string, LocalAction>();
+    const calls: string[] = [];
+    const add = (action: string, execute: LocalAction['execute']) =>
+      actions.set(action, { permission: 'purchasing:supplier:add', execute });
+    add('purchase.post', async ({ manager }) => {
+      await repo.insert({ name }, manager);
+      calls.push('post');
+    });
+    add('stock.add', async () => {
+      throw new Error('模拟永久失败');
+    });
+    add('purchase.reverse', async ({ manager }) => {
+      const supplier = await repo
+        .query('s', manager)
+        .andWhere('s.name=:name', { name })
+        .getOneOrFail();
+      await repo.update([supplier.id], { enabled: false }, manager);
+      calls.push('undo');
+    });
+    add('stock.reverse', async () => {
+      throw Error('未执行的步骤不得补偿');
+    });
+    const saga = {
+      name: 'receive',
+      mode: 'saga',
+      steps: [
+        { action: 'purchase.post', compensate: 'purchase.reverse' },
+        {
+          action: 'stock.add',
+          compensate: 'stock.reverse',
+          retries: 1,
+          when: { field: 'stock', equals: true },
+        },
+      ],
+    };
+    const run = (
+      key: string,
+      command: 'run' | 'resume' | 'cancel' = 'run',
+      stock = true,
+    ) => runner.run(saga, key, { stock }, actions, command);
+    const count = () =>
+      repo.query('s').andWhere('s.name=:name', { name }).getCount();
+    await context.run(actor, async () => {
+      const atomic = {
+        name: 'roll',
+        mode: 'atomic',
+        steps: [{ action: 'purchase.post' }, { action: 'stock.add' }],
+      };
+      expect((await runner.run(atomic, name, {}, actions)).phase).toBe(
+        'failed',
+      );
+      expect(await count()).toBe(0);
+      calls.length = 0;
+      const result = await Promise.all([run(name), run(name)]);
+      expect(result.map((r) => r.phase)).toEqual([
+        'compensated',
+        'compensated',
+      ]);
+      expect(calls).toEqual(['post', 'undo']);
+      expect(await count()).toBe(1);
+      await expect(run(name, 'run', false)).rejects.toThrow(/幂等键/);
+      expect((await run(randomUUID(), 'run', false)).phase).toBe('completed');
+      let attempts = 0;
+      add('stock.add', async () => {
+        if (++attempts <= 2) throw new RetryStep();
+      });
+      const pending = randomUUID();
+      expect((await run(pending)).phase).toBe('paused');
+      expect((await run(pending)).phase).toBe('paused');
+      expect(attempts).toBe(2);
+      expect((await run(pending, 'resume')).phase).toBe('completed');
+      expect(attempts).toBe(3);
+      expect(await count()).toBe(3);
+      add('stock.add', async () => {
+        throw new RetryStep();
+      });
+      const cancel = randomUUID();
+      expect((await run(cancel)).phase).toBe('paused');
+      expect((await run(cancel, 'cancel')).phase).toBe('compensated');
+      const reverseOrder: string[] = [];
+      const extended = {
+        ...saga,
+        steps: [
+          ...saga.steps,
+          { action: 'supply.link', compensate: 'supply.unlink' },
+        ],
+      };
+      const broken = randomUUID();
+      add('stock.add', async () => {});
+      add('supply.link', async () => {
+        throw new Error('单据校验未通过');
+      });
+      add('supply.unlink', async () => {
+        throw new Error('不应补偿未完成步骤');
+      });
+      add('stock.reverse', async () => {
+        throw new Error('第一次补偿失败');
+      });
+      const retryUndo = () =>
+        runner.run(extended, broken, { stock: true }, actions);
+      expect(await retryUndo()).toMatchObject({
+        phase: 'compensating',
+        failedAction: 'stock.reverse',
+      });
+      add('stock.reverse', async () => {
+        reverseOrder.push('stock');
+      });
+      add('purchase.reverse', async () => {
+        reverseOrder.push('purchase');
+      });
+      expect((await retryUndo()).phase).toBe('compensated');
+      expect(reverseOrder).toEqual(['stock', 'purchase']);
+      const before = await count();
+      add('stock.add', async () => {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      });
+      expect(
+        (
+          await runner.run(
+            {
+              ...atomic,
+              steps: [atomic.steps[0], { action: 'stock.add', timeoutMs: 10 }],
+            },
+            randomUUID(),
+            {},
+            actions,
+          )
+        ).phase,
+      ).toBe('paused');
+      expect(await count()).toBe(before);
+      actions.get('stock.add')!.permission = 'file:storage:update';
+      await expect(run(randomUUID())).rejects.toThrow(/高风险/);
+    });
+    actions.get('stock.add')!.permission = 'purchasing:supplier:add';
+    await expect(
+      context.run({ tenantId: '0', userId: '999999999' }, () => run(name)),
+    ).rejects.toThrow();
+  });
+
   it('T98 只有平台可读进程快照，响应不包含主机和连接信息', async () => {
     const directory = DEFAULT_MENUS.find((dir) => dir.path === '/platform')!;
     const page = directory.pages.find((p) => p.path === '/platform/monitor')!;

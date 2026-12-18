@@ -87,7 +87,14 @@ it('初始化只导出两个仓库的已跟踪源码，预览、目录保护和�
   const server = join(root, 'server'),
     target = join(root, 'demo');
   const args = ['init', target, '--modules', 'member,supplier'];
-  expect(runJim(args, server)).toMatchObject({ created: false });
+  expect(runJim(args, server)).toMatchObject({
+    created: false,
+    selected: ['cms', 'file', 'member', 'supplier'],
+    dependencies: {
+      order: ['file', 'cms', 'member', 'supplier'],
+      added: ['cms'],
+    },
+  });
   expect(existsSync(target)).toBe(false);
   expect(() =>
     runJim(['init', join(server, 'nested'), '--apply'], server),
@@ -96,7 +103,7 @@ it('初始化只导出两个仓库的已跟踪源码，预览、目录保护和�
   expect(() => runJim([...args, '--apply'], server)).toThrow();
   expect(
     readFileSync(join(target, 'server/src/examples.ts'), 'utf8'),
-  ).toContain("['cms', 'member', 'supplier']");
+  ).toContain("['cms', 'file', 'member', 'supplier']");
   for (const repo of ['server', 'admin']) {
     for (const file of ['notes.md', '.env.local', '.git'])
       expect(existsSync(join(target, repo, file))).toBe(false);
