@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
+import { AppConfigService } from '../../../core/config/app-config.service.js';
 import { BaseService } from '../../../core/crud/base.service.js';
 import type { CrudAction } from '../../../core/crud/crud.types.js';
 import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.js';
@@ -14,6 +15,7 @@ export class OAuthGrantService extends BaseService<OAuthGrant> {
     private readonly ledger: IdempotencyLedger,
     private readonly adapter: OAuthAdapterService,
     private readonly db: DataSource,
+    private readonly config: AppConfigService,
   ) {
     super();
   }
@@ -37,6 +39,39 @@ export class OAuthGrantService extends BaseService<OAuthGrant> {
         scopes: row.scopes,
       })),
     };
+  }
+  /** 全部设备上的本人身份授权。业务委托和后台会话保持独立。 */
+  async signOutApps() {
+    const { issuer, enabled } = this.config.oauth;
+    if (!enabled || !issuer) return { revoked: 0 };
+    const targets = await this.ledger.transaction(async (manager) => {
+      const rows = await this.select(manager, 'info')
+        .andWhere(
+          'e.active = :active AND e.kind = :kind AND e.audience = :issuer',
+          { active: true, kind: 'human', issuer },
+        )
+        .orderBy('e.id', 'ASC')
+        .setLock('pessimistic_write')
+        .getMany();
+      const grants = rows.filter((row) => row.scopes.length === 0);
+      if (grants.length)
+        await this.repos.for(OAuthGrant).update(
+          grants.map((row) => row.id),
+          { active: false },
+          manager,
+        );
+      for (const { grantId, clientId } of grants) {
+        await this.repos
+          .for(OAuthEvent)
+          .insert({ action: 'sso.logout', grantId, clientId }, manager);
+      }
+      return {
+        grants: grants.map(({ grantId, clientId }) => ({ grantId, clientId })),
+      };
+    });
+    for (const { grantId, clientId } of targets.grants)
+      await this.adapter.revokeGrant(grantId, clientId);
+    return { revoked: targets.grants.length };
   }
   async revoke(id: string) {
     const result = await this.ledger.transaction(async (manager) => {

@@ -130,6 +130,9 @@ export class OAuthMyGrant {
   @ApiProperty() active!: boolean;
   @ApiProperty({ type: [String] }) scopes!: string[];
 }
+export class OAuthSignOutResult {
+  @ApiProperty() revoked!: number;
+}
 export class OAuthMyGrantsResult {
   @ApiProperty({ type: [OAuthMyGrant] }) list!: OAuthMyGrant[];
 }

@@ -93,7 +93,35 @@ it('安装预览不写入，过期摘要不生效，重复安装与停用保留�
   ).toBe(false);
   expect(readFileSync(join(root, outputs[0]), 'utf8')).toBe('[]\n');
   expect(readFileSync(join(root, view), 'utf8')).toBe('v2');
-  expect(apply().event).toBe('installed');
+  const name = plan.module.name;
+  const file = plan.module.migrations[0]!;
+  const cls = file.slice(14) + file.slice(0, 13);
+  put(
+    'server/src/app.module.ts',
+    `import { ${name} } from './modules/studio/widget.module.js';\n  ${name},\n...installedModules`,
+  );
+  put(
+    'admin/src/platform/navigation.ts',
+    '  ["studio/widget", () => import("@/views/studio/widget/index.vue")],\n...installedViews',
+  );
+  put(
+    'server/src/scripts/bootstrap-local.ts',
+    `import { ${cls} } from '../database/migrations/${file}.js';\n  ${cls},\n...installedMigrations`,
+  );
+  expect(() => installation(server, spec)).toThrow(/手工/);
+  const options = { adopt: true, optional: ['extras/stock'] };
+  const legacy = installation(server, spec, options);
+  expect(legacy.changes).toHaveLength(6);
+  expect(legacy.optionalDependencies).toEqual([
+    { module: 'studio/widget', id: 'extras/stock', available: false },
+  ]);
+  expect(
+    installation(server, spec, { ...options, apply: legacy.digest }).applied,
+  ).toBe(true);
+  expect(installation(server, spec).event).toBe('unchanged');
+  expect(readFileSync(join(root, 'server/src/app.module.ts'), 'utf8')).toBe(
+    '...installedModules',
+  );
   put(outputs[1], 'custom');
   expect(() => installation(server, spec)).toThrow(/人工变更/);
 });
@@ -120,6 +148,14 @@ it('依赖先于模块，仍有依赖方时拒绝停用', () => {
     requires: [a.id],
     migrations: ['1814906215700-CreateDemoTwo'],
   };
+  const opt = { ...a, optional: [b.id] };
+  expect(renderRegistry([opt, { ...b, requires: [] }])[1]).toMatch(
+    /TwoModule[^]*OneModule/,
+  );
+  expect(() => renderRegistry([opt, b])).toThrow(/循环/);
+  expect(renderRegistry([opt, { ...b, enabled: false }])[1]).not.toContain(
+    'TwoModule',
+  );
   expect(renderRegistry([b, a])[1]).toMatch(/OneModule[^]*TwoModule/);
   expect(() => renderRegistry([b, { ...a, enabled: false }])).toThrow(/依赖/);
   expect(() =>

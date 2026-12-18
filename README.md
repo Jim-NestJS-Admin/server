@@ -202,3 +202,10 @@ node dist/scripts/jim.js plan .agents/skills/jim-approval/references/supply.json
 - [流程设计与工作台](https://jim-nestjs-admin.github.io/doc/workflow.html#continuity)支持管理员逐项交接、异常接管、候选人独占认领、字段重审与节点通知。沿用原任务、参与者、发件箱和投递记录，无新增依赖或数据库迁移。
 - [本地 MCP 配置示例](https://jim-nestjs-admin.github.io/doc/mcp-development.html#check-workflow)可直接交给 `check_workflow`，或在构建后运行 `pnpm jim workflow-check flow.json`。离线校验只检查结构。联调时另验组织、角色、操作权限和渠道绑定。
 - `POST /admin/workflow/task/queue` 仅提供队列摘要。认领与交接分别使用 `claim`、`handover`，带任务编号、版本和幂等键，交接还需接收人与原因。本人投递状态从 `POST /admin/notify/message/deliveries` 读取。
+
+### 模块协作与身份退出
+
+- 在 server 构建后用 `pnpm jim install spec.json --optional stock/item` 查看可选模块就绪状态。用 `--adopt` 预览接管已有的独立静态登记，核对三份旧文件和三份生成文件后才追加 `--apply DIGEST`。不迁移数据库或授予权限。
+- `pnpm jim pipeline plan.json` 与开发 MCP 的 `plan_pipeline` 校验跨模块只读步骤。可信宿主用 `McpPipeline` 绑定用户、组织、租户、客户端和独立密钥。Redis 保存进度摘要 24 小时。恢复会重新走业务 MCP 的 get 和字段权限。[编排示例](https://jim-nestjs-admin.github.io/doc/mcp-development.html#pipeline)
+- 本人调用 `POST /admin/oauth/grant/sign-out-apps` 须带幂等键。身份应用每次校验 `/oauth/userinfo`，收到 401 即销毁本地会话。该动作保留后台会话与业务 OAuth 授权。
+- 隔离库回归用 `pnpm test:e2e stage6-smoke`。普通租户测试覆盖授权、字段隐藏和撤权，调岗测试检查原组织接管与新组织隔离。企微测试只替换渠道网络边界。

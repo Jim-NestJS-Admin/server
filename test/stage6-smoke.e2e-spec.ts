@@ -72,6 +72,8 @@ import {
 import { DictionaryTags1794614400000 } from '../src/database/migrations/1794614400000-DictionaryTags.js';
 import { CommonCodeRuleStatus1794618000000 } from '../src/database/migrations/1794618000000-CommonCodeRuleStatus.js';
 import { NotifyWorkerService } from '../src/modules/notify/service/notify-worker.service.js';
+import { RedisService } from '../src/core/redis/redis.service.js';
+import { McpPipeline } from '../src/scripts/mcp-pipeline.js';
 import { reviewWorkflow } from '../src/scripts/review-workflow.js';
 import { clearTestRedis, rawRedis } from './support/test-redis.js';
 import { verifyRealtimePeers } from './support/realtime-peers.js';
@@ -402,6 +404,40 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     expect(refused.body.error).toBe('invalid_grant');
     expect(refused.body.id_token).toBeUndefined();
     expect(refused.body.access_token).toBeUndefined();
+  }, 20000);
+  it('T151 统一退出本人的全部 SSO 应用，保留后台身份，重复操作安全', async () => {
+    const signIn = async (name: string, who: string) => {
+      const exchange = await ssoCode(
+        name,
+        who,
+        request.agent(app.getHttpServer()),
+      );
+      const result = await exchange().expect(200);
+      const value: string = result.body.access_token;
+      await userInfo(value).expect(200);
+      return value;
+    };
+    const a = await signIn('T151 甲', tokens[0]);
+    const b = await signIn('T151 乙', await login(0));
+    const pending = await ssoCode(
+      'T151 未兑换',
+      tokens[0],
+      request.agent(app.getHttpServer()),
+    );
+    const logout = (who: string) =>
+      post('oauth/grant/sign-out-apps', who, {}).expect(200);
+    expect((await logout(limitedToken)).body.data.revoked).toBe(0);
+    await userInfo(a).expect(200);
+    expect((await logout(tokens[0])).body.data.revoked).toBeGreaterThanOrEqual(
+      3,
+    );
+    await userInfo(a).expect(401);
+    await userInfo(b).expect(401);
+    await pending().expect(400);
+    expect((await logout(tokens[0])).body.data.revoked).toBe(0);
+    // 后面的协议测试共用回环地址，隔离这一批 OAuth 请求的计数。
+    const counters = await redis.keys('jna-test:t:0:oauth:rate:protocol:*');
+    if (counters.length) await redis.del(...counters);
   }, 20000);
   async function authorizeOAuth(
     scopes = ['ai:read'],
@@ -2421,6 +2457,8 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
               eq: { instanceId, status: 'pending', kind: 'approve' },
             }).expect(200)
           ).body.data.list[0];
+        const transferId = await start();
+        const beforeMove = await pending(transferId, helper);
         const first = await start();
         expect(await pending(first, peerToken)).toBeUndefined();
         const assigned = await pending(first, helper);
@@ -2462,6 +2500,39 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
           (await post('workflow/task/delegation', childSession, {}).expect(200))
             .body.data.version,
         ).toBe(0);
+        // T147 调岗后的新组织不能接管原组织单据，原组织只能转给仍有审批权的人。
+        const handoff = {
+          id: beforeMove.id,
+          version: beforeMove.version,
+          targetId: peerId,
+          comment: 'T147 调岗交接',
+        };
+        const exceptions = async (who: string) =>
+          (
+            await post('workflow/task/queue', who, {
+              kind: 'exceptions',
+            }).expect(200)
+          ).body.data.rows;
+        expect(await exceptions(childSession)).not.toContainEqual(
+          expect.objectContaining({ id: beforeMove.id }),
+        );
+        expect(await exceptions(token)).toContainEqual(
+          expect.objectContaining({ id: beforeMove.id, state: 'moved' }),
+        );
+        await post('workflow/task/handover', childSession, handoff).expect(404);
+        await post('workflow/task/handover', token, {
+          ...handoff,
+          targetId: other,
+        }).expect(400);
+        await post('workflow/task/handover', token, handoff).expect(200);
+        await post('workflow/task/handover', token, handoff).expect(409);
+        const afterMove = await pending(transferId, peerToken);
+        expect(afterMove.id).not.toBe(beforeMove.id);
+        await post('workflow/task/approve', peerToken, {
+          id: afterMove.id,
+          version: afterMove.version,
+          comment: 'T147 交接完成',
+        }).expect(200);
         await save({ ...grant, version: saved.version }).expect(400);
         const moved = await start();
         expect((await pending(moved, peerToken)).nodeId).toBe('review');
@@ -7098,6 +7169,96 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       );
       await app.get(PermissionService).bumpVersion(tenants[0]);
     }
+    // T146 使用普通业务租户的 PKCE 令牌经过实际 Streamable HTTP 入口。
+    const remoteGet = (
+      args = { resource: 'system.parameter', input: { id: target.id } },
+    ) =>
+      http()
+        .post('/mcp')
+        .set('Authorization', 'Bearer ' + token)
+        .set('Accept', 'application/json, text/event-stream')
+        .send({
+          jsonrpc: '2.0',
+          id: randomUUID(),
+          method: 'tools/call',
+          params: { name: 'get', arguments: args },
+        });
+    await post('oauth/grant/sign-out-apps', limitedToken, {}).expect(200);
+    const invoke = async (
+      _name: string,
+      args: { resource: string; input: { id: string } },
+    ) => {
+      const reply = await remoteGet(args).expect(200);
+      const envelope = reply.text.includes('data: ')
+        ? JSON.parse(
+            reply.text
+              .split('\n')
+              .filter((line) => line.startsWith('data: '))
+              .at(-1)!
+              .slice(6),
+          )
+        : reply.body;
+      return envelope.result;
+    };
+    const record = (
+      await invoke('get', {
+        resource: 'system.parameter',
+        input: { id: target.id },
+      })
+    ).structuredContent.data;
+    // 检查点与 HTTP 调用使用同一份已验签的委托身份。
+    const actor = await app
+      .get(OAuthRuntimeService)
+      .withDelegation(
+        token,
+        audience,
+        async ({ tenantId, userId, orgId, clientId }) => ({
+          tenantId,
+          userId,
+          orgId,
+          clientId,
+        }),
+      );
+    expect(actor).toMatchObject({
+      tenantId: tenants[0],
+      orgId: orgs[0],
+      clientId: oauthClientId,
+    });
+    const signingKey = Buffer.from(crypto.getRandomValues(new Uint8Array(32)));
+    const host = () => new McpPipeline(app.get(RedisService), signingKey);
+    const runId = randomUUID();
+    const plan = {
+      steps: [
+        {
+          name: 'first',
+          resource: 'system.parameter',
+          id: target.id,
+          fields: ['id'],
+          pause: true,
+        },
+        {
+          name: 'second',
+          resource: 'system.parameter',
+          id: { from: 'first', field: 'id' },
+          fields: ['id'],
+        },
+      ],
+    };
+    const paused = await host().run(actor, runId, plan, invoke);
+    expect(paused.state).toBe('paused');
+    expect(
+      await host().status({ ...actor, clientId: randomUUID() }, runId),
+    ).toBeNull();
+    expect(
+      await host().status({ ...actor, tenantId: tenants[1]! }, runId),
+    ).toBeNull();
+    expect(
+      (await host().run(actor, runId, plan, invoke, paused.version)).state,
+    ).toBe('completed');
+    const blockedId = randomUUID();
+    const blocked = await host().run(actor, blockedId, plan, invoke);
+    expect(record.id).toBe(target.id);
+    expect(record).not.toHaveProperty('value');
     expect(row).not.toHaveProperty('value');
     expect(
       JSON.stringify(await call('system.parameter', 'schema')),
@@ -7111,6 +7272,30 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       await app.get(PermissionService).bumpVersion(tenants[0]);
     });
     await expect(call('system.parameter', 'page')).rejects.toThrow();
+    await context.run({ tenantId: tenants[0] }, async () => {
+      await repos
+        .for(SystemRole)
+        .update([roleId], { permissions: [...codes, 'mcp:use'] });
+      await app.get(PermissionService).bumpVersion(tenants[0]);
+    });
+    const grants = await http()
+      .get('/admin/oauth/grant/mine')
+      .set('Authorization', 'Bearer ' + limitedToken)
+      .expect(200);
+    const grant = grants.body.data.list.find(
+      (g: { clientId: string }) => g.clientId === oauthClientId,
+    );
+    await post('oauth/grant/revoke-mine', limitedToken, {
+      id: grant.id,
+    }).expect(200);
+    await remoteGet().expect(401);
+    await expect(
+      host().run(actor, blockedId, plan, invoke, blocked.version),
+    ).rejects.toThrow();
+    await context.run({ tenantId: tenants[0] }, async () => {
+      await repos.for(SystemRole).update([roleId], { permissions: codes });
+      await app.get(PermissionService).bumpVersion(tenants[0]);
+    });
   }, 20000);
   it('租户系统对接自动绑定服务身份和角色，无回调即可换取独立凭据令牌', async () => {
     const roleId = await context.run(

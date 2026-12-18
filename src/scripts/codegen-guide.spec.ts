@@ -53,6 +53,23 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
         arguments: {},
       }),
     ).toContain('purchasing_supplier');
+    expect(
+      await request('tools/call', {
+        name: 'plan_pipeline',
+        arguments: {
+          plan: {
+            steps: [
+              {
+                name: 'asset',
+                resource: 'file.asset',
+                id: '1',
+                fields: ['id'],
+              },
+            ],
+          },
+        },
+      }),
+    ).toContain('automaticConfirmation');
     const supply = await request('resources/read', {
       uri: 'jim://codegen/examples/supply',
     });
