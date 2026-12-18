@@ -97,7 +97,12 @@ export class ImportService {
   }
   private async parse(body: ImportFile) {
     const { fields, target } = await this.access(body.resource);
-    const sheet = await readSheet(body.workbookBase64, fields, target.body);
+    const sheet = await readSheet(
+      body.workbookBase64,
+      fields,
+      target.body,
+      target.child,
+    );
     const { tenantId, orgId, userId } = this.context.current();
     const digest = hash([
       tenantId,
@@ -105,21 +110,19 @@ export class ImportService {
       userId,
       body.resource,
       sheet.headers,
-      sheet.rows.map((r) => r.data),
+      sheet.rows.map((r) => (r.details ? [r.data, r.details] : r.data)),
     ]);
     return { ...sheet, digest };
   }
   async preview(body: ImportFile) {
-    const { rows, errors, headers, digest } = await this.parse(body);
+    const { rows, errors, headers, digest, sample } = await this.parse(body);
     return {
       total: rows.length,
       invalid: errors.length,
       headers,
       digest,
       issues: errors.slice(0, 10),
-      sample: rows
-        .slice(0, 5)
-        .map((r) => headers.map((k) => String(r.data[k] ?? ''))),
+      sample,
       report: errors.length ? await report(errors) : undefined,
     };
   }
@@ -189,7 +192,8 @@ export class ImportService {
       )
         throw crudErrors.notFound();
       await this.jobs.update([j.id], { state: 'queued' }, m);
-      return receipt({ ...j, state: 'queued' });
+      j.state = 'queued';
+      return receipt(j);
     });
   }
   async purgeExpired() {
@@ -289,7 +293,7 @@ export class ImportService {
                   throw crudErrors.notFound();
                 writing = true;
                 const data = await validateRow(target.body, row);
-                await target.add(data, m);
+                await target.add(data, m, row.details);
                 writing = false;
                 return advance(m, j);
               });

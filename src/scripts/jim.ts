@@ -1,3 +1,7 @@
+import { upgradePair } from './platform-upgrade.js';
+import { compareBusiness } from './business-metrics.js';
+import { projectChecks } from '../modules/codegen/project-checks.js';
+import { boundaries } from './readiness.js';
 import { rollback } from './module-rollback.js';
 import {
   readiness,
@@ -42,7 +46,7 @@ import { modulePlan } from './module-plan.js';
 
 import { delivery } from './module-delivery.js';
 const help =
-  'npm run jim -- readiness [--check] | release-check <env-file> [--compare baseline.json current.json] | benchmark <port> [--baseline previous.json] | delivery [--check | --apply digest | --local digest] | sync [--module area/key --state enabled|disabled|archived] [--check | --apply digest] | compose plan.json [--policy policy.json] | profile [cms,member,file,order,supplier|none] [--apply digest] | pipeline plan.json | workflow-check flow.json | workflow [policy.json] | rollback <HEAD-sha> [--admin] [--apply digest] | upgrade before.json after.json [--from x.y.z --to x.y.z] [--preview preview.json] [--check] | install <spec.json> [--requires area/key,...] [--optional area/key,...] [--adopt] [--disable | --uninstall] [--apply digest] | discover | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | import-plan <supplier 或规格.json> | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,file,order,supplier] [--setup] [--apply]';
+  'npm run jim -- impact <server/src/...> ... | verify | upgrade-check <server-ref> [admin-ref] | compare-business <current.json> <baseline.json> | readiness [--check] | release-check <env-file> [--compare baseline.json current.json] | benchmark <port> [--baseline previous.json] | delivery [--check | --apply digest | --local digest] | sync [--module area/key --state enabled|disabled|archived] [--check | --apply digest] | compose plan.json [--policy policy.json] | profile [cms,member,file,order,supplier|none] [--apply digest] | pipeline plan.json | workflow-check flow.json | workflow [policy.json] | rollback <HEAD-sha> [--admin] [--apply digest] | upgrade before.json after.json [--from x.y.z --to x.y.z] [--preview preview.json] [--check] | install <spec.json> [--requires area/key,...] [--optional area/key,...] [--adopt] [--disable | --uninstall] [--apply digest] | discover | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | import-plan <supplier 或规格.json> | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,file,order,supplier] [--setup] [--apply]';
 export function selectModules(list: string | undefined) {
   const modules = new Set(
     list === undefined ? [] : list.split(',').map((s) => s.trim()),
@@ -139,6 +143,20 @@ function runJimAudit(args: string[], server: string) {
 export function runJim(argv: string[], server = process.cwd()) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === '--help') return { help };
+  if (cmd === 'impact' && rest.length && rest.length <= 20) {
+    const report = boundaries(server, rest);
+    return {
+      valid: !report.impact.missing.length && !report.violations.length,
+      ...report,
+    };
+  }
+  if (cmd === 'upgrade-check' && rest.length >= 1 && rest.length <= 2)
+    return upgradePair(server, rest[0], rest[1]);
+  if (cmd === 'compare-business' && rest.length === 2)
+    return compareBusiness(
+      JSON.parse(readFileSync(rest[0], 'utf8')),
+      JSON.parse(readFileSync(rest[1], 'utf8')),
+    );
   if (cmd === 'delivery') {
     const { values } = parseArgs({
       args: rest,
@@ -537,16 +555,25 @@ if (
 ) {
   try {
     const args = process.argv.slice(2);
+    async function verify() {
+      const checks = await projectChecks(process.cwd(), resolve('..', 'admin'));
+      const valid = checks.every((c) => c.ok);
+      return { valid, checks, runtimeVerified: false };
+    }
     const live = args[0] === 'doctor' && args.includes('--live');
     const result =
-      args[0] === 'benchmark' && args.length === 4 && args[2] === '--baseline'
-        ? compareBenchmark(
-            await benchmark(Number(args[1])),
-            JSON.parse(readFileSync(args[3], 'utf8')),
-          )
-        : args[0] === 'benchmark' && args.length === 2
-          ? await benchmark(Number(args[1]))
-          : runJim(live ? args.filter((v) => v !== '--live') : args);
+      args.length === 1 && args[0] === 'verify'
+        ? await verify()
+        : args[0] === 'benchmark' &&
+            args.length === 4 &&
+            args[2] === '--baseline'
+          ? compareBenchmark(
+              await benchmark(Number(args[1])),
+              JSON.parse(readFileSync(args[3], 'utf8')),
+            )
+          : args[0] === 'benchmark' && args.length === 2
+            ? await benchmark(Number(args[1]))
+            : runJim(live ? args.filter((v) => v !== '--live') : args);
     if (live && 'checks' in result && 'sources' in result) {
       const extra = await localChecks(process.cwd());
       result.checks.push(...extra);

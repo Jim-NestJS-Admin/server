@@ -46,3 +46,14 @@ it('自审限制按办理人身份执行', () => {
   expect(() => checkReviewer('3', '3')).toThrow();
   expect(() => checkReviewer('3', '4')).not.toThrow();
 });
+
+it('非金额明细仅保留授权快照，半套核价配置拒绝', () => {
+  const lines = { resource: 'items', fields: ['name'] };
+  expect(priceReviewLines(lines, { items: [row] })).toEqual({
+    snapshot: '[{"name":"A"}]',
+    total: undefined,
+  });
+  expect(() =>
+    priceReviewLines({ ...lines, quantity: 'qty' }, { items: [row] }),
+  ).toThrow();
+});

@@ -203,30 +203,39 @@ export class BaseService<T extends BaseEntity> {
     }
   }
 
-  private async exportFormatter(query: ExportQuery) {
+  private async exportFormatter(query: ExportQuery, selected: string[]) {
     try {
       new Intl.DateTimeFormat('zh-CN', { timeZone: query.timeZone });
     } catch {
       throw crudErrors.badRequest('时区不合法');
     }
     const schema = buildCrudSchema(this.meta);
+    const columns = new Map(schema.columns.map((c) => [c.field, c]));
+    const cache = new Map<string, (typeof schema.dictionaries)[string]>();
     for (const field of this.meta.fields) {
-      if (field.dictCode)
-        schema.dictionaries[field.property] =
-          (await this.crud.dictionary?.()?.options(field.dictCode)) ?? [];
+      if (!field.dictCode || !selected.includes(field.property)) continue;
+      const options =
+        cache.get(field.dictCode) ??
+        (await this.crud.dictionary?.()?.options(field.dictCode)) ??
+        [];
+      cache.set(field.dictCode, options);
+      schema.dictionaries[field.property] = options;
     }
-    return (row: Record<string, unknown>, field: string) =>
-      exportValue(
-        row,
-        schema.columns.find((c) => c.field === field) ?? {
-          field,
-          label: field,
-          sortable: false,
-          type: 'text',
-        },
-        schema.dictionaries[field],
-        query.timeZone,
-      );
+    return {
+      header: (key: string) => columns.get(key)?.label ?? key,
+      display: (row: Record<string, unknown>, field: string) =>
+        exportValue(
+          row,
+          columns.get(field) ?? {
+            field,
+            label: field,
+            sortable: false,
+            type: 'text',
+          },
+          schema.dictionaries[field],
+          query.timeZone,
+        ),
+    };
   }
 
   private exportCell(value: unknown): string {
@@ -243,21 +252,12 @@ export class BaseService<T extends BaseEntity> {
 
   async exportCsv(query: ExportQuery): Promise<string> {
     const columns = this.exportColumns(query.columns);
-    const display = await this.exportFormatter(query);
+    const { display, header } = await this.exportFormatter(query, columns);
     const cell = (value: unknown) => {
       const text = this.exportCell(value);
       return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
     };
-    const lines = [
-      columns
-        .map((f) =>
-          cell(
-            buildCrudSchema(this.meta).columns.find((x) => x.field === f)
-              ?.label ?? f,
-          ),
-        )
-        .join(','),
-    ];
+    const lines = [columns.map((f) => cell(header(f))).join(',')];
     for await (const row of this.exportRows(query))
       lines.push(columns.map((f) => cell(display(row, f))).join(','));
     return '\uFEFF' + lines.join('\r\n');
@@ -271,7 +271,7 @@ export class BaseService<T extends BaseEntity> {
 
   async exportXlsx(query: ExportQuery): Promise<PassThrough> {
     const columns = this.exportColumns(query.columns);
-    const display = await this.exportFormatter(query);
+    const { display, header } = await this.exportFormatter(query, columns);
     const rows = this.exportRows(query);
     // 首批先完成查询/权限检查，错误仍能以统一JSON响应，避免发出成功下载头之后才发现入参错误。
     const first = await rows.next();
@@ -282,15 +282,7 @@ export class BaseService<T extends BaseEntity> {
       useStyles: false,
     });
     const sheet = workbook.addWorksheet('数据');
-    sheet
-      .addRow(
-        columns.map(
-          (f) =>
-            buildCrudSchema(this.meta).columns.find((x) => x.field === f)
-              ?.label ?? f,
-        ),
-      )
-      .commit();
+    sheet.addRow(columns.map((f) => header(f))).commit();
     void (async () => {
       try {
         if (!first.done)
@@ -548,16 +540,60 @@ export class BaseService<T extends BaseEntity> {
       orgId: ctx.orgId,
       createdBy: ctx.userId,
     });
-    return (this.meta.importFields ?? []).flatMap((key) => {
+    const main = (this.meta.importFields ?? []).flatMap((key) => {
       const f = this.meta.fields.find((x) => x.property === key);
       return f && allowed?.(key).state === 'editable' ? [f] : [];
     });
+    if (!this.meta.importDetails) return main;
+    const child = this.meta.children[0];
+    const access = this.childAccess(child, {
+      orgId: ctx.orgId,
+      createdBy: ctx.userId,
+    });
+    const details = this.meta.importDetails.flatMap((key) => {
+      const field = child.fields.find((f) => f.property === key);
+      return field && access?.(key).state === 'editable'
+        ? [{ ...field, property: 'lines.' + key }]
+        : [];
+    });
+    if (!main.length || details.length !== this.meta.importDetails.length)
+      return [];
+    return [
+      {
+        ...main[0],
+        property: '_group',
+        label: '分组编号',
+        form: { component: 'input' as const, required: true },
+      },
+      ...main,
+      ...details,
+    ];
   }
-  async importRow(data: Partial<T>, manager: EntityManager) {
+  async importRow(
+    data: Partial<T>,
+    manager: EntityManager,
+    details?: Record<string, unknown>[],
+  ) {
     const allowed = this.importColumns().map((f) => f.property);
-    if (!allowed.length || Object.keys(data).some((k) => !allowed.includes(k)))
+    if (
+      !allowed.length ||
+      Object.keys(data).some(
+        (k) => !allowed.includes(k) || !this.meta.importFields?.includes(k),
+      ) ||
+      Boolean(details) !== Boolean(this.meta.importDetails) ||
+      details?.some((row) =>
+        Object.keys(row).some((k) => !allowed.includes('lines.' + k)),
+      )
+    )
       throw crudErrors.notFound();
-    await this.addWithTransaction(data, undefined, manager);
+    const children = details
+      ? {
+          [this.meta.children[0].resource]: {
+            added: details.map((d, i) => ({ ...d, clientId: 'sheet-' + i })),
+          },
+        }
+      : undefined;
+    await this.addWithTransaction(data, children, manager);
   }
 
   protected async addWithTransaction(

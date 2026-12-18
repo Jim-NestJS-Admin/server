@@ -197,7 +197,7 @@ approvalStatus!:'draft'|'running'|'approved'|'returned'|'withdrawn';
 @CrudField({label:'最近审批',edit:'none',form:false,list:false,nullable:true})
 @Column({name:'approval_id',type:'bigint',unsigned:true,nullable:true})
 approvalId!:string|null;${
-          c.options.reviewLines
+          c.options.reviewLines?.quantity
             ? `
 @CrudField({label:'合计金额',edit:'none',form:false})
 @Column({name:'review_total',type:'decimal',precision:16,scale:2,default:'0.00'})
@@ -270,7 +270,7 @@ import {${name}Review} from '../../${c.business}.review.js';`
   prefix: ${lit(c.permPrefix.replace(/:/g, '/'))},
   label: ${lit(c.label)},
   entity: ${name}Entity,${review ? ' service: ' + name + 'Review,' : ''}
-  api: [${api.map(lit).join(', ')}],${c.options?.importFields ? '\n  importFields: ' + JSON.stringify(c.options.importFields) + ',' : ''}
+  api: [${api.map(lit).join(', ')}],${c.options?.importFields ? '\n  importFields: ' + JSON.stringify(c.options.importFields) + ',' : ''}${c.options?.importDetails ? '\n  importDetails: ' + JSON.stringify(c.options.importDetails) + ',' : ''}
   delete: ${lit(c.options?.deleteMode ?? 'soft')},${c.options?.dataScope ? '\n  dataScope: true,' : ''}
   pageQuery: {
     keyWords: [${keyWords.join(', ')}],
@@ -440,7 +440,7 @@ export function renderServer(c: CodegenConfig, stamp: number): GeneratedFile[] {
       if (!f || f.fieldPerm) throw Error('未授权的审批字段');
       return { field: key, title: f.label, queryable: false };
     });
-    if (lines)
+    if (lines?.quantity)
       fields.push({
         field: 'reviewTotal',
         title: '合计金额',

@@ -1,0 +1,103 @@
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { onTestFinished } from 'vitest';
+import { platformUpgrade } from './platform-upgrade.js';
+import { boundaries } from './readiness.js';
+import { compareBusiness } from './business-metrics.js';
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), 'jim-upgrade-'));
+  onTestFinished(() => rmSync(root, { force: true, recursive: true }));
+  return root;
+}
+it('基线升级预检不改变工作区，识别业务冲突和重复迁移时间戳', () => {
+  const root = fixture();
+  const git = (...args: string[]) =>
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=Fixture',
+        '-c',
+        'user.email=fixture@example.invalid',
+        '-c',
+        'commit.gpgSign=false',
+        ...args,
+      ],
+      { cwd: root, encoding: 'utf8', windowsHide: true },
+    ).trim();
+  git('init', '-b', 'main');
+  const commit = (key: string) => {
+    writeFileSync(join(root, 'business.ts'), key);
+    if (key !== 'base')
+      writeFileSync(
+        join(root, 'src/database/migrations/1814906215554-' + key + '.ts'),
+        key,
+      );
+    git('add', '.');
+    git('commit', '-m', key);
+  };
+  mkdirSync(join(root, 'src/database/migrations'), { recursive: true });
+  commit('base');
+  git('switch', '-c', 'custom');
+  commit('customer');
+  git('switch', 'main');
+  mkdirSync(join(root, 'src/database/migrations'), { recursive: true });
+  commit('update');
+  const before = git('rev-parse', 'HEAD');
+  expect(platformUpgrade(root, 'custom')).toMatchObject({
+    valid: false,
+    dirty: false,
+    conflicts: ['business.ts'],
+    migrations: { collisions: expect.any(Array) },
+  });
+  expect(platformUpgrade(root, 'custom').migrations.collisions).toHaveLength(1);
+  expect(git('status', '--porcelain')).toBe('');
+  expect(git('rev-parse', 'HEAD')).toBe(before);
+  expect(platformUpgrade(root, 'HEAD').valid).toBe(true);
+  expect(() => platformUpgrade(root, '--help')).toThrow();
+  writeFileSync(join(root, 'untracked.ts'), '');
+  expect(platformUpgrade(root, 'HEAD').valid).toBe(false);
+}, 25000);
+it('模块静态环、跨目录 Vue 引用、重复实现和未知输入', () => {
+  const root = fixture();
+  for (const [file, src] of Object.entries({
+    'server/src/modules/a/main.ts': "import '../b/main.js'",
+    'server/src/modules/b/main.ts': "import '../a/main.js'",
+    'admin/src/views/p/Page.vue':
+      "<script setup>import '@/utils/a.mjs'</script>",
+    'admin/src/utils/a.mjs': '//' + 'x'.repeat(560),
+    'admin/src/utils/b.mjs': '//' + 'x'.repeat(560),
+  })) {
+    const p = join(root, file);
+    mkdirSync(join(p, '..'), { recursive: true });
+    writeFileSync(p, src);
+  }
+  const report = boundaries(join(root, 'server'), [
+    'admin/src/utils/a.mjs',
+    'missing',
+  ]);
+  expect(report.impact).toMatchObject({ total: 2, missing: ['missing'] });
+  expect(report.duplicateGroups).toBe(1);
+  expect(report.cyclic).toHaveLength(2);
+});
+it('拒绝不同负载、逐行追加查询和高延迟', () => {
+  const x = { requests: 10, p50Ms: 4, p95Ms: 7, maxQueries: 5, slowQueries: 0 };
+  const base = {
+    scope: 'isolated-business-v1',
+    login: x,
+    crudOne: x,
+    crudPage: x,
+    mcp: x,
+    workflow: x,
+  };
+  expect(compareBusiness(base, base).valid).toBe(true);
+  expect(() =>
+    compareBusiness({ ...base, mcp: { ...x, requests: 20 } }, base),
+  ).toThrow();
+  for (const change of [{ maxQueries: 20 }, { p95Ms: 40 }, { slowQueries: 1 }])
+    expect(
+      compareBusiness({ ...base, crudPage: { ...x, ...change } }, base).valid,
+    ).toBe(false);
+});

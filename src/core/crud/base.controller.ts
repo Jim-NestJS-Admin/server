@@ -135,7 +135,9 @@ export class BaseController<T extends BaseEntity> implements OnModuleInit {
       this.crudRuntime.importers.set(meta.prefix, {
         body: cls.addBody,
         fields: () => service.importColumns(),
-        add: (data, manager) => service.importRow(data as Partial<T>, manager),
+        child: meta.children[0],
+        add: (data, manager, details) =>
+          service.importRow(data as Partial<T>, manager, details),
       });
     }
     this.service = service;

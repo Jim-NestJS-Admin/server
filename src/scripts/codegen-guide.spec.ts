@@ -64,6 +64,36 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
       );
     }
     expect(JSON.stringify(preflight)).not.toContain(process.cwd());
+    const impact = JSON.parse(
+      await request('tools/call', {
+        name: 'inspect_impact',
+        arguments: { files: ['server/src/core/crud/base.service.ts'] },
+      }),
+    );
+    expect(impact.structuredContent.impact.missing).toEqual([]);
+    expect(impact.structuredContent.impact.total).toBeGreaterThan(1);
+    const sample = {
+      requests: 10,
+      p50Ms: 2,
+      p95Ms: 3,
+      maxQueries: 5,
+      slowQueries: 0,
+    };
+    const baseline = {
+      scope: 'isolated-business-v1',
+      login: sample,
+      crudOne: sample,
+      crudPage: sample,
+      workflow: sample,
+      mcp: sample,
+    };
+    const compared = JSON.parse(
+      await request('tools/call', {
+        name: 'compare_business',
+        arguments: { current: baseline, baseline },
+      }),
+    );
+    expect(compared.structuredContent.valid).toBe(true);
     const imported = JSON.parse(
       await request('tools/call', {
         name: 'inspect_import',

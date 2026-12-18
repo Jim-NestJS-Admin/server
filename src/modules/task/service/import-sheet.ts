@@ -12,6 +12,7 @@ import type { Type } from '@nestjs/common';
 
 export type ImportRow = {
   line: number;
+  details?: Record<string, string | number | boolean>[];
   data: Record<string, string | number | boolean>;
 };
 export type Problem = { line: number; field: string; reason: string };
@@ -67,14 +68,14 @@ function boundedZip(input: Buffer) {
     entry.ondata = (error, bytes, last) => {
       if (error) throw error;
       expanded += bytes.length;
-      if (expanded > 8 * 1024 * 1024) throw Error();
+      if (expanded > 20 * 1024 * 1024) throw Error();
       parts.push(Buffer.from(bytes));
       if (last) {
         const content = Buffer.concat(parts);
         if (!name.endsWith('/')) {
           const xml = strFromU8(content);
           if (
-            /<!DOCTYPE|<!ENTITY|<mergeCell|<hyperlink\b|TargetMode\s*=\s*["']External|<f[ >\/]/i.test(
+            /<!DOCTYPE|<!ENTITY|<mergeCell|<hyperlink\b|TargetMode\s*=\s*["']External|<f[ >/]/i.test(
               xml,
             )
           )
@@ -82,13 +83,13 @@ function boundedZip(input: Buffer) {
           if (
             name.startsWith('xl/worksheets/') &&
             (name !== 'xl/worksheets/sheet1.xml' ||
-              (xml.match(/<row\b/g)?.length ?? 0) > 5001 ||
+              (xml.match(/<row\b/g)?.length ?? 0) > 10001 ||
               [
                 ...xml.matchAll(
                   /<(?:row|c)\b[^>]*?\br=["'](?:[A-Z]+)?(\d+)["']/g,
                 ),
-              ].some((match) => Number(match[1]) > 5001) ||
-              (xml.match(/<c\b/g)?.length ?? 0) > 60000)
+              ].some((match) => Number(match[1]) > 10001) ||
+              (xml.match(/<c\b/g)?.length ?? 0) > 120000)
           )
             throw Error();
         }
@@ -135,15 +136,19 @@ export async function readSheet(
   workbookBase64: string,
   fields: CrudFieldMeta[],
   dto: Type,
+  child?: Pick<
+    import('../../../core/crud/crud.types.js').CrudChildMeta,
+    'min' | 'max' | 'rowDtos'
+  >,
 ) {
   const wb = new ExcelJS.Workbook();
   try {
     const raw = Buffer.from(workbookBase64, 'base64');
-    if (raw.length > 640 * 1024) throw Error();
+    if (raw.length > 2 * 1024 * 1024) throw Error();
     await wb.xlsx.load(boundedZip(raw).buffer);
   } catch {
     throw crudErrors.badRequest(
-      '请使用单表 XLSX 模板，文件不超过 640 KB，不含公式、合并单元格或外部链接',
+      '请使用单表 XLSX 模板，文件不超过 2 MiB，不含公式、合并单元格或外部链接',
     );
   }
   const sheet = wb.worksheets[0];
@@ -151,44 +156,110 @@ export async function readSheet(
   if (
     !sheet ||
     wb.worksheets.length !== 1 ||
-    sheet.rowCount > 5001 ||
-    sheet.columnCount > fields.length ||
-    headers.some((name, i) => sheet.getCell(1, i + 1).value !== name)
+    sheet.rowCount > 10001 ||
+    sheet.columnCount !== fields.length ||
+    (child && !child.rowDtos)
   )
-    throw crudErrors.badRequest(
-      '模板列与当前权限不一致或超过 5000 行，请重新下载',
-    );
+    throw crudErrors.badRequest('请检查模板和列权限，最多 10000 行');
+  // 由服务端的可编辑字段生成映射。只接受唯一的字段名或显示名，拒绝多义表头。
+  const order = new Map<string, number>();
+  for (let i = 1; i <= fields.length; i++) {
+    const value = sheet.getCell(1, i).value;
+    const key = typeof value === 'string' ? value.trim() : '';
+    const exact = fields.find((f) => f.property === key);
+    const matches = exact
+      ? [exact]
+      : fields.filter((f) => key && f.label === key);
+    if (matches.length !== 1 || order.has(matches[0].property))
+      throw crudErrors.badRequest(
+        '表头重复、存在歧义或未获授权，请使用模板字段名',
+      );
+    order.set(matches[0].property, i);
+  }
   const rows: ImportRow[] = [],
-    errors: Problem[] = [];
-  const seen = new Set<string>();
+    errors: Problem[] = [],
+    sample: string[][] = [];
+  const seen = new Set<string>(),
+    groups = new Map<string, ImportRow>();
+  // 分批让出事件循环，并在拼装大批共享字符串时提前停止。
+  let bytes = 0;
   for (let line = 2; line <= sheet.rowCount; line++) {
+    if (bytes > 6 * 1024 * 1024)
+      throw crudErrors.badRequest('数据过大，请拆分文件');
+    if (line % 250 === 0)
+      await new Promise<void>((resolve) => setImmediate(resolve));
     const source = sheet.getRow(line);
     if (!source.hasValues) continue;
-    const row: ImportRow = { line, data: {} };
-    rows.push(row);
-    let field = '';
+    const row: ImportRow = { line, data: {} },
+      values: ImportRow['data'] = {},
+      detail: ImportRow['data'] = {};
+    let field = '',
+      inDetail = false;
     try {
-      for (const [i, f] of fields.entries()) {
+      for (const f of fields) {
         field = f.property;
-        const cell = source.getCell(i + 1);
-        if (cell.value != null && cell.value !== '')
-          row.data[field] = parse(cell.value, f);
+        const cell = source.getCell(order.get(field)!);
+        if (cell.value == null || cell.value === '') continue;
+        const v = (values[field] = parse(cell.value, f));
+        if (field.startsWith('lines.')) detail[field.slice(6)] = v;
+        else if (field !== '_group') row.data[field] = v;
       }
+      if (sample.length < 5)
+        sample.push(headers.map((k) => String(values[k] ?? '')));
       field = '';
       await validateRow(dto, row);
+      if (child) {
+        const group = String(values._group ?? '');
+        field = '_group';
+        if (!group || group.length > 128) throw Error();
+        const existing = groups.get(group);
+        if (existing && hash(existing.data) !== hash(row.data)) {
+          errors.push({ line, field, reason: 'mismatch' });
+          continue;
+        }
+        if ((existing?.details?.length ?? 0) >= child.max) {
+          errors.push({ line, field, reason: 'limit' });
+          continue;
+        }
+        field = 'lines';
+        inDetail = true;
+        if (!Object.keys(detail).length) throw Error();
+        await pipe.transform(
+          { ...detail, clientId: 'sheet-' + line },
+          { type: 'body', metatype: child.rowDtos!.AddRow },
+        );
+        if (existing) {
+          bytes += Buffer.byteLength(JSON.stringify(detail));
+          existing.details!.push(detail);
+          continue;
+        }
+        row.details = [detail];
+        groups.set(group, row);
+      }
+      bytes += Buffer.byteLength(JSON.stringify(row));
+      rows.push(row);
       const fingerprint = hash(row.data);
       if (seen.has(fingerprint))
-        errors.push({ line, field, reason: 'duplicate' });
+        errors.push({ line, field: '', reason: 'duplicate' });
       seen.add(fingerprint);
     } catch (e) {
       if (e instanceof BusinessException) {
-        const details = e.details as { errors?: FieldError[] };
-        field = details?.errors?.[0]?.field.replace(/^data\./, '') ?? '';
+        const info = e.details as { errors?: FieldError[] };
+        field =
+          (inDetail ? 'lines.' : '') +
+          (info?.errors?.[0]?.field.replace(/^data\./, '') ?? '');
       }
       errors.push({ line, field, reason: 'invalid' });
     }
   }
-  if (!rows.length || Buffer.byteLength(JSON.stringify(rows)) > 2 * 1024 * 1024)
+  if (child)
+    for (const row of rows)
+      if (row.details!.length < child.min)
+        errors.push({ line: row.line, field: 'lines', reason: 'limit' });
+  if (
+    (!rows.length && !errors.length) ||
+    Buffer.byteLength(JSON.stringify(rows)) > 6 * 1024 * 1024
+  )
     throw crudErrors.badRequest('请填写数据或拆分文件');
-  return { rows, errors, headers };
+  return { rows, errors, headers, sample };
 }

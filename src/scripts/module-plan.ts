@@ -34,8 +34,20 @@ export function modulePlan(input: unknown, approval = false) {
       enabled: !!c.options?.importFields,
       fields: c.options?.importFields ?? [],
       permission: c.permPrefix + ':add',
+      details: c.options?.importDetails ?? [],
+      detailCandidates:
+        c.template === 'master-detail' && c.children?.length === 1
+          ? c.children[0].fields
+              .filter(
+                (f) =>
+                  !f.fieldPerm &&
+                  ['string', 'text', 'boolean', 'int'].includes(f.type),
+              )
+              .map((f) => f.name)
+          : [],
       candidates:
-        c.template === 'single'
+        c.template === 'single' ||
+        (c.template === 'master-detail' && c.children?.length === 1)
           ? c.fields
               .filter(
                 (f) =>
@@ -44,8 +56,9 @@ export function modulePlan(input: unknown, approval = false) {
               )
               .map((f) => f.name)
           : [],
-      maxRows: 5000,
-      maxKB: 640,
+      groupColumn: c.options?.importDetails ? '_group' : undefined,
+      maxRows: 10000,
+      maxKB: 2048,
       steps: ['template', 'preview', 'submit', 'status', 'download'],
       confirmationRequired: true,
     },
@@ -167,7 +180,7 @@ export function modulePlan(input: unknown, approval = false) {
       ...(c.options?.reviewLines
         ? {
             lines: reviewLineConfig(c),
-            total: 'reviewTotal',
+            ...(c.options.reviewLines.quantity ? { total: 'reviewTotal' } : {}),
             preventSelfReview: true,
           }
         : {}),

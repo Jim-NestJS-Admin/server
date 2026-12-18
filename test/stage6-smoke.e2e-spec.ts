@@ -6399,7 +6399,62 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     }).expect(200);
     return result.body.data as { id: string; version: number };
   }
-  it('MCP资源发现、真实协议工具与原控制器权限/DTO管道', async () => {
+  it.runIf(process.env.JIM_BUSINESS_BENCH === '1')(
+    'T198 isolated business benchmark',
+    async () => {
+      const { measure } = await import('./business-probe.js');
+      const { compareBusiness } =
+        await import('../src/scripts/business-metrics.js');
+      await setupMcpQuery();
+      for (let i = 0; i < 20; i++) await parameter();
+      const page = (path: string, size: number) => async () => {
+        const res = await post(path + '/page', tokens[0], {
+          page: 1,
+          size,
+        }).expect(200);
+        expect(res.body.code).toBe(1000);
+        if (path === 'system/parameter')
+          expect(res.body.data.list).toHaveLength(size);
+      };
+      const stats = {
+        scope: 'isolated-business-v1',
+        crudOne: await measure(db, page('system/parameter', 1)),
+        crudPage: await measure(db, page('system/parameter', 20)),
+        workflow: await measure(db, page('workflow/task', 20)),
+        mcp: await measure(db, async () => {
+          const res = await http()
+            .post('/mcp')
+            .set('Authorization', 'Bearer ' + mcpToken)
+            .set('Accept', 'application/json, text/event-stream')
+            .send({
+              jsonrpc: '2.0',
+              id: randomUUID(),
+              method: 'tools/call',
+              params: {
+                name: 'query',
+                arguments: {
+                  resource: 'system.parameter',
+                  input: { page: 1, size: 5 },
+                },
+              },
+            })
+            .expect(200);
+          const event = res.text
+            .split('\n')
+            .findLast((line) => line.startsWith('data: '));
+          const message = event ? JSON.parse(event.slice(6)) : res.body;
+          expect(JSON.parse(message.result.content[0].text).list).toHaveLength(
+            5,
+          );
+        }),
+        login: await measure(db, () => login(0, 'peer'), 3),
+      };
+      process.stdout.write('JIM_BUSINESS ' + JSON.stringify(stats) + '\n');
+      expect(compareBusiness(stats, stats).valid).toBe(true);
+    },
+    60000,
+  );
+  async function setupMcpQuery() {
     const challenge = await http().post('/mcp').send({}).expect(401);
     expect(challenge.headers['www-authenticate']).toContain(
       'resource_metadata',
@@ -6443,6 +6498,9 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       ])
     ).result.body.access_token as string;
     await mcpCall('system.parameter', 'page', { page: 1, size: 5 });
+  }
+  it('MCP资源发现、真实协议工具与原控制器权限/DTO管道', async () => {
+    await setupMcpQuery();
     const result = await http()
       .post('/mcp')
       .set('Authorization', `Bearer ${mcpToken}`)

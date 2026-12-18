@@ -94,6 +94,7 @@ export interface CrudChildOptions {
 export interface CrudControllerOptions<T extends BaseEntity> {
   /** 明确允许批量新增的标量字段。未配置的资源不开启。 */
   importFields?: (keyof T & string)[];
+  importDetails?: string[];
   /** 资源路径，如 system/user，对应接口 /admin/system/user/*，权限码前缀 system:user */
   prefix: string;
   /** 资源显示名称（中文），用于接口文档和页面描述 */
@@ -155,6 +156,7 @@ export interface CrudChildMeta {
 /** 一个资源在启动时整理好的完整定义，页面描述、字段权限、MCP 都从这里读 */
 export interface CrudResourceMeta<T extends BaseEntity = BaseEntity> {
   importFields?: string[];
+  importDetails?: string[];
   standardPage?: boolean;
   prefix: string;
   label: string;

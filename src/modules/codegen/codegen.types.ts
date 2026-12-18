@@ -90,9 +90,10 @@ export interface CodegenConfig {
     formMode?: 'dialog' | 'drawer';
     export?: boolean;
     reviewFields?: string[];
-    reviewLines?: { fields: string[]; quantity: string; unitPrice: string };
+    reviewLines?: { fields: string[]; quantity?: string; unitPrice?: string };
     import?: boolean;
     importFields?: string[];
+    importDetails?: string[];
     parentMenuId?: string | null;
     dataScope?: boolean;
   };
@@ -245,28 +246,36 @@ export function validateCodegenConfig(raw: unknown): Err[] {
         fields(ch?.fields, `children[${i}].fields`);
       });
   }
-  const keys = c.options?.importFields;
+  const keys = c.options?.importFields,
+    details = c.options?.importDetails;
+  const valid = (names: unknown, fields?: CodegenField[]) =>
+    Array.isArray(names) &&
+    names.length > 0 &&
+    new Set(names).size === names.length &&
+    Array.isArray(fields) &&
+    names.every((k) =>
+      fields.some(
+        (f) =>
+          f?.name === k &&
+          ['string', 'text', 'boolean', 'int'].includes(f.type) &&
+          !f.fieldPerm &&
+          f.form !== false,
+      ),
+    ) &&
+    fields.every((f) => !f?.required || names.includes(f.name));
   if (
-    keys !== undefined &&
-    (c.template !== 'single' ||
+    (keys !== undefined || details !== undefined) &&
+    (!valid(keys, c.fields) ||
       !Array.isArray(keys) ||
-      !keys.length ||
-      keys.length > 40 ||
-      new Set(keys).size !== keys.length ||
-      !Array.isArray(c.fields) ||
-      keys.some(
-        (k) =>
-          !c.fields?.some(
-            (f) =>
-              f?.name === k &&
-              ['string', 'text', 'boolean', 'int'].includes(f.type) &&
-              !f.fieldPerm &&
-              f.form !== false,
-          ),
-      ) ||
-      c.fields.some((f) => f?.required && !keys.includes(f.name)))
+      keys.length + (Array.isArray(details) ? details.length + 1 : 0) > 40 ||
+      !(
+        (c.template === 'single' && details === undefined) ||
+        (c.template === 'master-detail' &&
+          c.children?.length === 1 &&
+          valid(details, c.children[0]?.fields))
+      ))
   )
-    bad('options.importFields', '导入仅支持单表普通字段，须包含全部必填项');
+    bad('options.importFields', '导入需要显式选择主表及明细的所有必填普通字段');
   return errs;
 }
 

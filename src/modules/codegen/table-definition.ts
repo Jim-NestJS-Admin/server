@@ -98,7 +98,7 @@ export function tableDefinition(
         ? [{ name: snake(foreignKey), type: 'bigint', unsigned: true }]
         : []),
       ...c.fields.map(field),
-      ...(c.options?.reviewLines
+      ...(c.options?.reviewLines?.quantity
         ? [
             {
               name: 'review_total',

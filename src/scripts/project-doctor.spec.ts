@@ -57,3 +57,21 @@ it('领用单生成与离线规划共用明细和核价契约', () => {
     expect(validateSpec(invalid).length).toBeGreaterThan(0);
   }
 });
+
+it('巡检类明细不强制生成金额，拒绝漏填必填子项', () => {
+  const spec = structuredClone(supply);
+  spec.options!.reviewLines = { fields: ['item'] };
+  expect(validateSpec(spec)).toEqual([]);
+  expect(modulePlan(spec)).toMatchObject({
+    valid: true,
+    document: { preventSelfReview: true },
+  });
+  expect(
+    renderServer(specToConfig(spec), 0).some((f) =>
+      f.content.includes('review_total'),
+    ),
+  ).toBe(false);
+  spec.options!.importFields = ['subject', 'purpose'];
+  spec.options!.importDetails = ['item'];
+  expect(validateSpec(spec).length).toBeGreaterThan(0);
+});

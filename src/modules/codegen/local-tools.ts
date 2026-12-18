@@ -1,5 +1,4 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { projectChecks } from './project-checks.js';
 import type { CodegenService } from './codegen.service.js';
 import type { ModuleSpec } from './module-spec.js';
 import { validateSpec } from './module-spec.js';
@@ -19,7 +18,6 @@ export const LOCAL_TOOLS = [
   'run_checks',
 ] as const;
 export type LocalTool = (typeof LOCAL_TOOLS)[number];
-const execute = promisify(execFile);
 
 /** CLI 和 stdio 使用同一个入口；没有端口、任意命令、任意路径或客户端租户参数。 */
 export class LocalCodegenTools {
@@ -82,77 +80,10 @@ export class LocalCodegenTools {
             );
           }
           case 'run_checks': {
-            const results = [];
-            const { serverRoot, adminRoot } = this.config.codegen;
-            const startedAt = new Date().toISOString();
-            for (const [project, cwd, commands] of [
-              [
-                'server',
-                serverRoot,
-                [
-                  'pnpm typecheck',
-                  'pnpm lint',
-                  'pnpm exec vitest run src/modules/codegen src/scripts',
-                ],
-              ],
-              [
-                'admin',
-                adminRoot,
-                [
-                  'pnpm gen:api:check',
-                  'pnpm gen:crud-schema:check',
-                  'pnpm typecheck',
-                  'pnpm lint',
-                  'pnpm test',
-                ],
-              ],
-            ] as const)
-              for (const command of commands) {
-                if (!cwd) {
-                  results.push({
-                    command,
-                    project,
-                    startedAt,
-                    status: 'skipped',
-                    ok: false,
-                    output: '未配置项目目录',
-                  });
-                  continue;
-                }
-                try {
-                  if (process.platform === 'win32')
-                    await execute('cmd.exe', ['/d', '/s', '/c', command], {
-                      cwd,
-                      windowsHide: true,
-                      timeout: 120000,
-                      maxBuffer: 1024 * 1024,
-                    });
-                  else
-                    await execute('pnpm', command.split(' ').slice(1), {
-                      cwd,
-                      timeout: 120000,
-                      maxBuffer: 1024 * 1024,
-                    });
-                  results.push({
-                    command,
-                    project,
-                    startedAt,
-                    status: 'passed',
-                    ok: true,
-                    output: '',
-                  });
-                } catch {
-                  results.push({
-                    command,
-                    project,
-                    startedAt,
-                    status: 'failed',
-                    ok: false,
-                    output: '请在本地检查该命令的输出，日志不回传',
-                  });
-                }
-              }
-            return results;
+            return projectChecks(
+              this.config.codegen.serverRoot,
+              this.config.codegen.adminRoot,
+            );
           }
           default:
             throw new Error('未知开发工具');
