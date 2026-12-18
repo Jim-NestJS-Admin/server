@@ -385,6 +385,84 @@ export class BaseService<T extends BaseEntity> {
     return { list, total, page, size };
   }
 
+  /** 仅限原生列表。自定义列表或投影可能另有可见性约束，不从原表推算。 */
+  async aggregate(input: {
+    groupBy?: string;
+    sum?: string;
+    day?: boolean;
+    eq?: Record<string, unknown>;
+  }) {
+    const { meta } = this;
+    const deny = () => crudErrors.badRequest('资源或字段不支持统计');
+    if (
+      !meta.standardPage ||
+      this.page !== BaseService.prototype.page ||
+      this.toRow !== BaseService.prototype.toRow ||
+      this.crud.authz.get()?.permission !== meta.permPrefix + ':page'
+    )
+      throw deny();
+    const qb = this.select(this.crud.dataSource.manager, 'page');
+    const allowed = this.queryableByAll();
+    const column = (key: string) => {
+      const dbColumn = this.crud.dataSource
+        .getMetadata(meta.entity)
+        .findColumnWithPropertyName(key);
+      if (
+        !dbColumn ||
+        dbColumn.transformer ||
+        !dbColumn.isSelect ||
+        !meta.fieldEq.includes(key) ||
+        !meta.readable.includes(key) ||
+        !allowed(key) ||
+        !meta.fields.some((f) => f.property === key && f.list !== false)
+      )
+        throw deny();
+      return ALIAS + '.`' + this.column(key) + '`';
+    };
+    for (const [i, [field, value]] of Object.entries(
+      input.eq ?? {},
+    ).entries()) {
+      const sql = column(field);
+      if (value === null) qb.andWhere(sql + ' IS NULL');
+      else qb.andWhere(sql + ' = :filter' + i, { ['filter' + i]: value });
+    }
+    qb.select('COUNT(*)', 'count');
+    if (input.sum) {
+      const sql = column(input.sum);
+      const metadata = this.crud.dataSource
+        .getMetadata(meta.entity)
+        .findColumnWithPropertyName(input.sum);
+      if (
+        !metadata ||
+        !['int', 'integer', 'smallint', 'decimal', 'mediumint'].includes(
+          String(metadata.type),
+        ) ||
+        metadata.transformer
+      )
+        throw deny();
+      qb.addSelect('CAST(SUM(' + sql + ') AS CHAR)', 'sum');
+    }
+    if (input.day) {
+      if (input.groupBy || !meta.readable.includes('createdAt')) throw deny();
+      const day =
+        'DATE_FORMAT(' +
+        ALIAS +
+        '.`' +
+        this.column('createdAt') +
+        "`, '%Y-%m-%d')";
+      qb.addSelect(day, 'bucket').groupBy(day).orderBy(day, 'ASC');
+    } else if (input.groupBy) {
+      const sql = column(input.groupBy);
+      qb.addSelect(sql, 'bucket').groupBy(sql).orderBy(sql, 'ASC');
+    }
+    const rows = await qb
+      .limit(101)
+      .getRawMany<{ bucket?: unknown; count: string; sum?: string | null }>();
+    if (rows.length > 100)
+      throw crudErrors.badRequest('超过100组，请缩小筛选范围');
+    return rows.map((r) => ({ ...r, count: Number(r.count) }));
+  }
+
   /** 仅供已授权的内部批量引用读取，与列表使用同一数据范围和逐行字段投影。 */
   async referenceRows(manager: EntityManager, ids: string[], lock: boolean) {
     if (!ids.length) return [];
@@ -1162,7 +1240,7 @@ export class BaseService<T extends BaseEntity> {
    * 这个字段能不能用来排序、筛选、搜索：后台任务不限；系统字段不受字段权限控制；
    * 其他字段要本次有效角色全部能看原值（T18）。没有授权结果时一律不行。
    */
-  private queryableByAll(): (field: string) => boolean {
+  protected queryableByAll(): (field: string) => boolean {
     const ctx = this.crud.context.current();
     if (ctx.endpoint === 'system') return () => true;
     const authz = this.crud.authz.get();

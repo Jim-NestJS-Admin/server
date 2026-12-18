@@ -152,6 +152,7 @@ export interface CrudChildMeta {
 
 /** 一个资源在启动时整理好的完整定义，页面描述、字段权限、MCP 都从这里读 */
 export interface CrudResourceMeta<T extends BaseEntity = BaseEntity> {
+  standardPage?: boolean;
   prefix: string;
   label: string;
   /** 接口文档和生成代码用的名字，如 system/user → SystemUser */

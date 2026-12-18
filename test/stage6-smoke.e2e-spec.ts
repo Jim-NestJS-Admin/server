@@ -69,7 +69,7 @@ import {
 import { DictionaryTags1794614400000 } from '../src/database/migrations/1794614400000-DictionaryTags.js';
 import { CommonCodeRuleStatus1794618000000 } from '../src/database/migrations/1794618000000-CommonCodeRuleStatus.js';
 import { NotifyWorkerService } from '../src/modules/notify/service/notify-worker.service.js';
-import { reviewAssistant } from '../src/scripts/review-assistant.js';
+import { reviewWorkflow } from '../src/scripts/review-workflow.js';
 import { clearTestRedis, rawRedis } from './support/test-redis.js';
 import { verifyRealtimePeers } from './support/realtime-peers.js';
 import { verifyWorkflowMigrations } from './support/workflow-migrations.js';
@@ -6153,6 +6153,60 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
             ),
         ),
     );
+    const analytics = async (name: string, args: object, bearer = readToken) =>
+      (await protocolRequest('tools/call', { name, arguments: args }, bearer))
+        .result;
+    const order = { resource: 'order.test' };
+    expect(readNames).toContain('data.aggregate');
+    expect(
+      (
+        await analytics('permission.explain', {
+          ...order,
+          action: 'page',
+          field: 'qty',
+        })
+      ).structuredContent.data,
+    ).toMatchObject({ allowed: true, queryable: true, actionOnly: true });
+    expect(
+      (
+        await analytics(
+          'permission.explain',
+          { ...order, action: 'page' },
+          restricted,
+        )
+      ).structuredContent.data,
+    ).toEqual({ allowed: false, reason: 'not_visible' });
+    const grouped = await analytics('data.aggregate', {
+      ...order,
+      groupBy: 'state',
+      sum: 'qty',
+      eq: { qty: 3 },
+    });
+    expect(grouped.structuredContent.data.groups).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          bucket: '1',
+          count: expect.any(Number),
+          sum: expect.any(String),
+        }),
+      ]),
+    );
+    expect(
+      (await analytics('data.aggregate', { ...order, day: true }))
+        .structuredContent.data.groups.length,
+    ).toBeGreaterThan(0);
+    expect(
+      (await analytics('data.aggregate', { ...order, groupBy: 'orderNo' }))
+        .isError,
+    ).toBe(true);
+    expect((await analytics('data.aggregate', order, restricted)).isError).toBe(
+      true,
+    );
+    expect(readNames).toContain('workflow.analyze_bottlenecks');
+    expect(
+      (await analytics('workflow.analyze_bottlenecks', { days: 7 }))
+        .structuredContent.data,
+    ).toMatchObject({ scope: 'mine', nodes: expect.any(Array) });
     const submitToken = mcpToken;
     const resource = 'order.test';
     const preview = {
@@ -6203,12 +6257,13 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         })
       ).result.isError,
     ).toBe(true);
-    const assistant = await reviewAssistant(
+    const assistant = await reviewWorkflow(
       async (name, args) => (await send({ name, arguments: args })).result,
       async ({ data }) => ({ summary: String(data.qty), questions: [] }),
       { resource, id },
-      ['qty'],
+      { fields: ['qty'], when: { field: 'qty', equals: 3 } },
     );
+    if (assistant.state !== 'human_review') throw Error('未到人工复核');
     expect(assistant.advice.summary).toBe('3');
     const receipt = await assistant.requestConfirmation({
       reviewedDigest: previewDigest,

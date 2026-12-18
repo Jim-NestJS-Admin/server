@@ -1,3 +1,4 @@
+import { reviewWorkflow } from './review-workflow.js';
 import { vi } from 'vitest';
 import { reviewAssistant } from './review-assistant.js';
 const target = { resource: 'order.test', id: '1' };
@@ -47,6 +48,49 @@ it('仅筛选授权字段，模型不可调用工具，人工核对后仅创建�
   ]);
   expect(call.mock.calls[2]).toEqual(call.mock.calls[4]);
   expect(JSON.stringify(result.history)).not.toContain('qty');
+});
+it('宿主按授权和条件暂停，传输重试保持幂等，疑点不自动送审', async () => {
+  const policy = { fields: ['qty'], when: { field: 'qty', equals: 2 } };
+  const requests: object[] = [];
+  const call = async (name: string, args: object) => {
+    if (name === 'permission.explain') return envelope({ allowed: true });
+    if (name === 'workflow.preview_submission') return envelope(plan);
+    requests.push(args);
+    if (requests.length === 1)
+      throw Object.assign(Error(), { code: 'ETIMEDOUT' });
+    return envelope({ operationId: '9', status: 'pending' });
+  };
+  await expect(
+    reviewWorkflow(call, advice, target, { ...policy, fields: ['other'] }),
+  ).rejects.toThrow();
+  await expect(
+    reviewWorkflow(
+      async () => envelope({ allowed: false }),
+      advice,
+      target,
+      policy,
+    ),
+  ).rejects.toThrow();
+  const paused = await reviewWorkflow(call, advice, target, {
+    ...policy,
+    when: { field: 'qty', equals: 9 },
+  });
+  expect(paused.state).toBe('paused');
+  expect(paused).not.toHaveProperty('requestConfirmation');
+  expect(
+    await reviewWorkflow(
+      call,
+      async () => ({ summary: '?', questions: ['币种？'] }),
+      target,
+      policy,
+    ),
+  ).toMatchObject({ reason: 'questions' });
+  expect(requests).toHaveLength(0);
+  const result = await reviewWorkflow(call, advice, target, policy);
+  if (result.state !== 'human_review') throw Error();
+  await result.requestConfirmation(decision);
+  expect(requests).toHaveLength(2);
+  expect(requests[0]).toEqual(requests[1]);
 });
 it('越权、预览变化或模型返回动作时停止', async () => {
   const call = vi.fn(async () => envelope(plan));

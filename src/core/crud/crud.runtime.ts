@@ -65,7 +65,7 @@ export class CrudRuntime {
 
   private readonly readers = new Map<
     string,
-    Pick<BaseService<BaseEntity>, 'page' | 'referenceRows'>
+    Pick<BaseService<BaseEntity>, 'page' | 'referenceRows' | 'aggregate'>
   >();
   reader(prefix: string) {
     return this.readers.get(prefix);
@@ -73,7 +73,10 @@ export class CrudRuntime {
 
   register(
     meta: CrudResourceMeta,
-    reader?: Pick<BaseService<BaseEntity>, 'page' | 'referenceRows'>,
+    reader?: Pick<
+      BaseService<BaseEntity>,
+      'page' | 'referenceRows' | 'aggregate'
+    >,
   ): void {
     const existing = this.resources.get(meta.prefix);
     if (existing && existing.entity !== meta.entity)

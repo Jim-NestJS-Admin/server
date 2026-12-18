@@ -72,6 +72,80 @@ export class WorkflowTaskService extends BaseService<WorkflowTask> {
         __assignee: this.crud.context.current().userId,
       });
   }
+  /** 仅分析本人的可见审批任务，按节点标识和名称归并，不返回人员或单据。 */
+  async bottlenecks(days: number) {
+    const required = [
+      'deadline',
+      'createdAt',
+      'completedAt',
+      'nodeId',
+      'name',
+      'kind',
+      'status',
+    ];
+    if (
+      this.crud.authz.get()?.permission !== 'workflow:task:page' ||
+      !required.every(this.queryableByAll())
+    )
+      throw crudErrors.notFound();
+    const asOf = new Date();
+    const since = new Date(asOf.getTime() - days * 86400000);
+    const nodes = await this.select(this.crud.dataSource.manager, 'page')
+      .andWhere('e.kind = :kind', { kind: 'approve' })
+      .andWhere(
+        "(e.status='pending' OR (e.status IN ('approved','rejected') AND e.completedAt >= :since AND e.completedAt <= :asOf))",
+        { since, asOf },
+      )
+      .select('e.nodeId', 'nodeId')
+      .addSelect('e.name', 'name')
+      .addSelect("COUNT(IF(e.status='pending',1,NULL))", 'pending')
+      .addSelect(
+        "COUNT(IF(e.status='pending' AND e.deadline < :asOf,1,NULL))",
+        'overdue',
+      )
+      .addSelect("COUNT(IF(e.status!='pending',1,NULL))", 'handled')
+      .addSelect(
+        "ROUND(AVG(IF(e.status!='pending',TIMESTAMPDIFF(SECOND, e.createdAt, e.completedAt),NULL)))",
+        'avgSeconds',
+      )
+      .addSelect(
+        "MAX(IF(e.status='pending',TIMESTAMPDIFF(SECOND, e.createdAt, :asOf),NULL))",
+        'longestWaitSeconds',
+      )
+      .groupBy('e.nodeId')
+      .addGroupBy('e.name')
+      .orderBy('overdue', 'DESC')
+      .addOrderBy('pending', 'DESC')
+      .addOrderBy('avgSeconds', 'DESC')
+      .addOrderBy('e.nodeId', 'ASC')
+      .addOrderBy('e.name', 'ASC')
+      .limit(51)
+      .getRawMany<{
+        nodeId: string;
+        name: string;
+        pending: string;
+        overdue: string;
+        handled: string;
+        avgSeconds: string | null;
+        longestWaitSeconds: string | null;
+      }>();
+    return {
+      scope: 'mine',
+      asOf: asOf.toISOString(),
+      completedSince: since.toISOString(),
+      truncated: nodes.length > 50,
+      nodes: nodes.slice(0, 50).map((r) => ({
+        ...r,
+        pending: Number(r.pending),
+        overdue: Number(r.overdue),
+        handled: Number(r.handled),
+        avgSeconds: r.avgSeconds === null ? null : Number(r.avgSeconds),
+        longestWaitSeconds:
+          r.longestWaitSeconds === null ? null : Number(r.longestWaitSeconds),
+      })),
+    };
+  }
+
   /** 先按本人范围定位实例，不持有单条待办锁等待同组其他待办。 */
   async instanceForAction(id: string) {
     const row = await this.select(this.crud.dataSource.manager, 'info')

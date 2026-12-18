@@ -63,6 +63,7 @@ import {
     WorkflowRecordController,
   ],
   exports: [
+    WorkflowTaskService,
     WorkflowNodeHooks,
     BusinessSources,
     WorkflowDefinitionService,

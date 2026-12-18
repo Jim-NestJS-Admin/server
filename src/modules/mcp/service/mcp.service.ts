@@ -1,3 +1,5 @@
+import { rawVisibleToAll } from '../../../core/field-perm/field-policy.js';
+import { WorkflowTaskService } from '../../workflow/service/workflow-runtime-views.service.js';
 import { BusinessSources } from '../../workflow/service/business-sources.js';
 import { Injectable } from '@nestjs/common';
 import { effectiveOperationStatus } from './mcp-operation-status.js';
@@ -66,6 +68,7 @@ function needsConfirmation(
 @Injectable()
 export class McpService {
   constructor(
+    private readonly workflowTasks: WorkflowTaskService,
     private readonly sources: BusinessSources,
     readonly registry: ActionRegistry,
     private readonly context: RequestContext,
@@ -183,6 +186,107 @@ export class McpService {
           this.sources.supportsSubmission(a.resource.replaceAll('.', '/')),
       }));
   }
+  async explain(
+    identity: OAuthDelegation,
+    resource: string,
+    name: string,
+    field?: string,
+  ) {
+    const visible = await this.visible(identity);
+    // 未开放的资源、未授权和未知名称统一答复，避免用诊断接口枚举资源。
+    if (!visible.some((a) => a.resource === resource))
+      return { allowed: false, reason: 'not_visible' };
+    const action = this.registry
+      .all()
+      .find((a) => a.resource === resource && a.action === name);
+    if (
+      !action ||
+      !(await this.permissions.permissions()).codes.includes(action.permission)
+    )
+      return { allowed: false, reason: 'check_role_or_package' };
+    const scope = this.scopes.scopeFor(action.permission);
+    if (!scope || !identity.scopes.includes(scope))
+      return { allowed: false, reason: 'check_scope' };
+    return this.oauth.authorizeDelegation(
+      identity,
+      action.permission,
+      async () => {
+        const setting = await this.gate(identity, resource);
+        const authz = this.registry.crud.authz.get();
+        if (!authz) throw forbidden();
+        const meta = this.registry.crud.get(resource.replaceAll('.', '/'));
+        const data = authz.dataScope;
+        const queryable =
+          field && meta && name === 'page'
+            ? meta.readable.includes(field) &&
+              meta.fieldEq.includes(field) &&
+              rawVisibleToAll(authz, meta.permPrefix, meta.entity, field)
+            : undefined;
+        return {
+          allowed: true,
+          scope,
+          actionOnly: true,
+          queryable,
+          roleScope: {
+            all: data.all,
+            self: data.self,
+            organizationCount: data.orgIds.length,
+          },
+          confirmation: action.read
+            ? 'read'
+            : needsConfirmation(action, {}, setting.confirmPermissions)
+              ? 'review'
+              : 'check_at_execution',
+        };
+      },
+    );
+  }
+
+  async analyze(
+    identity: OAuthDelegation,
+    resource: string,
+    input:
+      | {
+          sum?: string;
+          groupBy?: string;
+          day?: boolean;
+          eq?: Record<string, unknown>;
+        }
+      | { days: number },
+  ) {
+    const action = this.registry.get(resource, 'page');
+    if (
+      !action.read ||
+      action.permission !== resource.replaceAll('.', ':') + ':page'
+    )
+      throw forbidden();
+    return this.oauth.authorizeDelegation(
+      identity,
+      action.permission,
+      async () => {
+        await this.gate(identity, resource);
+        const event = 'days' in input ? 'bottlenecks' : 'aggregate';
+        await this.audit(identity, action, event + '.started');
+        try {
+          const reader = this.registry.crud.reader(
+            resource.replaceAll('.', '/'),
+          );
+          if (!reader || ('days' in input && resource !== 'workflow.task'))
+            throw forbidden();
+          const result =
+            'days' in input
+              ? await this.workflowTasks.bottlenecks(input.days)
+              : { resource, groups: await reader.aggregate(input) };
+          await this.audit(identity, action, event + '.completed');
+          return result;
+        } catch (error) {
+          await this.audit(identity, action, event + '.rejected');
+          throw error;
+        }
+      },
+    );
+  }
+
   async describe(identity: OAuthDelegation, resource: string) {
     const actions = (await this.visible(identity)).filter(
       (action) => action.resource === resource,

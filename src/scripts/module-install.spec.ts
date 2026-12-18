@@ -8,7 +8,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { onTestFinished } from 'vitest';
-import { installation, renderRegistry } from './module-install.js';
+import { installation, renderRegistry, lifecycle } from './module-install.js';
 import { auditModule } from './module-audit.js';
 import { supplier } from './codegen-guide.js';
 import { specToConfig } from '../modules/codegen/module-spec.js';
@@ -34,16 +34,23 @@ it('安装预览不写入，过期摘要不生效，重复安装与停用保留�
   put('admin/src/platform/navigation.ts', '...installedViews');
   const view = 'admin/src/views/studio/widget/index.vue';
   put(view, 'v1');
-  const spec = {
-    ...supplier,
+  const spec = Object.assign({}, supplier, {
     moduleName: 'studio',
     businessName: 'widget',
     title: '组件',
     tableName: 'studio_widget',
     permissionPrefix: 'studio:widget',
-  };
+  });
   for (const f of renderServer(specToConfig(spec), 1814906215600))
     put('server/' + f.path, f.content);
+  const events: unknown[] = [];
+  const record = (entry: unknown) => {
+    events.push(entry);
+  };
+  lifecycle.subscribe(record);
+  onTestFinished(() => {
+    lifecycle.unsubscribe(record);
+  });
   const plan = installation(server, spec);
   expect(plan.changes).toHaveLength(3);
   expect(readFileSync(join(root, outputs[0]), 'utf8')).toBe('[]\n');
@@ -61,6 +68,9 @@ it('安装预览不写入，过期摘要不生效，重复安装与停用保留�
     checks: { migrations: true, appModule: true },
   });
   expect(apply().changes).toEqual([]);
+  expect(events).toEqual([
+    expect.objectContaining({ event: 'installed', id: 'studio/widget' }),
+  ]);
   expect(() =>
     installation(server, spec, { requires: ['studio/widget'] }),
   ).toThrow(/循环/);
@@ -73,6 +83,17 @@ it('安装预览不写入，过期摘要不生效，重复安装与停用保留�
     checks: { migrations: false, appModule: false },
   });
   expect(apply().module.enabled).toBe(true);
+  expect(() => installation(server, spec, { uninstall: true })).toThrow(/停用/);
+  expect(apply(true).event).toBe('disabled');
+  const removal = installation(server, spec, { uninstall: true });
+  expect(removal.event).toBe('uninstalled');
+  expect(
+    installation(server, spec, { uninstall: true, apply: removal.digest })
+      .registered,
+  ).toBe(false);
+  expect(readFileSync(join(root, outputs[0]), 'utf8')).toBe('[]\n');
+  expect(readFileSync(join(root, view), 'utf8')).toBe('v2');
+  expect(apply().event).toBe('installed');
   put(outputs[1], 'custom');
   expect(() => installation(server, spec)).toThrow(/人工变更/);
 });
@@ -86,6 +107,11 @@ it('依赖先于模块，仍有依赖方时拒绝停用', () => {
     migrations: ['1814906215699-CreateDemoOne'],
     labels: { title: '一' },
   };
+  const withLines = renderRegistry([
+    { ...a, lines: { title: '明细', itemName: '物品' } },
+  ]);
+  expect(withLines[2]).toContain('"itemName":"Item Name"');
+  expect(renderRegistry(JSON.parse(withLines[0]))).toEqual(withLines);
   const b = {
     ...a,
     id: 'demo/two',

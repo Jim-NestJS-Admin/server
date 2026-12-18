@@ -118,6 +118,17 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
         arguments: { modules: ['member'] },
       }),
     );
+    const upgrade = JSON.parse(
+      await request('tools/call', {
+        name: 'plan_upgrade',
+        arguments: { before: supplier, after: supplier },
+      }),
+    );
+    expect(upgrade.structuredContent).toMatchObject({
+      valid: true,
+      scope: 'spec',
+      converged: false,
+    });
     expect(deps.structuredContent.order).toEqual(['cms', 'member']);
     expect(inspect.structuredContent.installation.mode).toBe('preview');
     expect(call).not.toHaveBeenCalled();
