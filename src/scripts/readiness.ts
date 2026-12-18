@@ -58,8 +58,13 @@ export function boundaries(server: string, changes: string[] = []) {
           copies.set(key, [...(copies.get(key) ?? []), file]);
         }
         if (!path.startsWith('api/')) {
+          // 仅提取本地 Vue 源码中的脚本做静态分析，结束标签可带空白或多余属性。
           const script = path.endsWith('.vue')
-            ? [...text.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)]
+            ? [
+                ...text.matchAll(
+                  /<script\b[^>]*>([\s\S]*?)<\/script(?:[\s/][^>]*)?>/gi,
+                ),
+              ]
                 .map((m) => m[1])
                 .join('\n')
             : text;

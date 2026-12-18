@@ -60,6 +60,25 @@ it('基线升级预检不改变工作区，识别业务冲突和重复迁移时�
   writeFileSync(join(root, 'untracked.ts'), '');
   expect(platformUpgrade(root, 'HEAD').valid).toBe(false);
 }, 25000);
+it.each(['</script>', '</script >', '</ScRiPt\n>', '</script foo="bar">'])(
+  'Vue 脚本以 %s 结束时只扫描脚本内的依赖',
+  (endTag) => {
+    const root = fixture();
+    const src = join(root, 'admin/src');
+    mkdirSync(src, { recursive: true });
+    writeFileSync(join(src, 'used.ts'), '');
+    writeFileSync(join(src, 'ignored.ts'), '');
+    writeFileSync(
+      join(src, 'Page.vue'),
+      `<script setup>import './used'${endTag}
+       <template>import './ignored'</template>`,
+    );
+    const impact = (name: string) =>
+      boundaries(join(root, 'server'), [`admin/src/${name}.ts`]).impact.files;
+    expect(impact('used')).toContain('admin/src/Page.vue');
+    expect(impact('ignored')).not.toContain('admin/src/Page.vue');
+  },
+);
 it('模块静态环、跨目录 Vue 引用、重复实现和未知输入', () => {
   const root = fixture();
   for (const [file, src] of Object.entries({
