@@ -319,7 +319,27 @@ describe('T31 平台租户管理、初始化与事务配额', () => {
       name: plan.name,
     });
     expect(JSON.stringify(data)).not.toMatch(/fingerprint|runKey|lease/);
-    const { id, version } = data.list[0];
+    const { id } = data.list[0];
+    const operations = (
+      await http('task/composition/operations', {
+        page: 1,
+        alertsOnly: true,
+      }).expect(200)
+    ).body.data;
+    expect(operations.alerts).toBeGreaterThan(0);
+    expect(
+      operations.list.find((row: { id: string }) => row.id === id),
+    ).toMatchObject({ canResume: false, canRequest: true, alert: true });
+    const ref = { id, version: data.list[0].version };
+    await http('task/composition/request-recovery', ref).expect(200);
+    await http('task/composition/request-recovery', ref).expect(400);
+    const logs = (
+      await http('task/composition/operations-history', { id }).expect(200)
+    ).body.data.list;
+    expect(logs[0].kind).toBe('requested');
+    const refreshed = (await http(page, { page: 1 })).body.data.list[0];
+    expect(refreshed.recoveryRequested).toBe(true);
+    const version = refreshed.version;
     await http(resume, { id, version: version + 1 }).expect(400);
     await http(resume, { id, version }).expect(400);
     changed = false;
@@ -335,10 +355,11 @@ describe('T31 平台租户管理、初始化与事务配额', () => {
       'committed',
       'committed',
       'resume',
+      'requested',
       'failed',
       'committed',
     ]);
-    expect(events[3]).toMatchObject({
+    expect(events[4]).toMatchObject({
       action: 'b.post',
       failureCode: 'retry_limit',
     });

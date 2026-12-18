@@ -47,6 +47,44 @@ import {
 } from '../../core/swagger/api-result.js';
 import { CodegenService } from './codegen.service.js';
 
+import { modulePolicy, planComposition } from '../../core/composition/plan.js';
+import { crudErrors } from '../../core/crud/crud.errors.js';
+import { z } from 'zod';
+class RegistryBody {
+  @ApiProperty() @Matches(/^[0-9a-f]{64}$/) digest!: string;
+}
+class DeliveryCheck {
+  @ApiProperty() name!: string;
+  @ApiProperty() status!: string;
+}
+class DeliveryReport {
+  @ApiProperty({ type: [DeliveryCheck] }) checks!: DeliveryCheck[];
+  @ApiProperty() digest!: string;
+  @ApiProperty() valid!: boolean;
+  @ApiProperty() applied!: boolean;
+  @ApiProperty({ type: [String] }) changes!: string[];
+  @ApiProperty({ type: [String] }) affected!: string[];
+  @ApiProperty({ type: [String] }) blocked!: string[];
+  @ApiProperty({ type: [String] }) files!: string[];
+  @ApiProperty({ type: [String] }) problems!: string[];
+  @ApiProperty({ type: [String] }) nextSteps!: string[];
+  @ApiProperty() databaseChanged!: boolean;
+  @ApiProperty() runtimeVerified!: boolean;
+}
+class PlanBody {
+  @ApiProperty({ type: Object, additionalProperties: true })
+  @IsObject()
+  plan!: Record<string, unknown>;
+  @ApiPropertyOptional({ type: Object, additionalProperties: true })
+  @IsOptional()
+  @IsObject()
+  policy?: Record<string, unknown>;
+}
+class PlanResult {
+  @ApiProperty({ type: [String] }) waves!: string[];
+  @ApiProperty({ type: [String] }) rollback!: string[];
+  @ApiProperty({ type: [String] }) conditional!: string[];
+}
 const ID = /^[1-9]\d{0,19}$/;
 
 class IdBody {
@@ -149,6 +187,55 @@ export class CodegenController {
     private readonly codegen: CodegenService,
     private readonly permissions: PermissionRegistry,
   ) {}
+  @Post('delivery')
+  @HttpCode(200)
+  @Perms('dev:codegen:list')
+  @ApiOperation({ operationId: 'devCodegenDelivery', summary: '模块安装预检' })
+  @ApiResult(DeliveryReport)
+  delivery() {
+    return this.codegen.delivery();
+  }
+  @Post('register')
+  @HttpCode(200)
+  @Perms('dev:codegen:write', { risk: 'high' })
+  @ApiOperation({
+    operationId: 'devCodegenRegister',
+    summary: '按预览指纹登记本地模块',
+  })
+  @ApiResult(DeliveryReport)
+  register(@Body() body: RegistryBody) {
+    return this.codegen.delivery(body.digest);
+  }
+  @Post('plan')
+  @HttpCode(200)
+  @Perms('dev:codegen:list')
+  @ApiOperation({
+    operationId: 'devCodegenPlan',
+    summary: '只读校验编排及必经步骤',
+  })
+  @ApiResult(PlanResult)
+  plan(@Body() body: PlanBody) {
+    try {
+      const { waves, rollback, conditional } = planComposition(
+        body.plan,
+        body.policy === undefined ? undefined : modulePolicy.parse(body.policy),
+      );
+      return {
+        waves: waves.map((batch) => batch.join(' + ')),
+        rollback,
+        conditional,
+      };
+    } catch (e) {
+      throw crudErrors.badRequest(
+        e instanceof z.ZodError
+          ? e.issues
+              .slice(0, 3)
+              .map((i) => i.path.join('.') + ' ' + i.message)
+              .join(' / ')
+          : '模块标识或必经步骤不符合约束',
+      );
+    }
+  }
   @Post('module-impact')
   @HttpCode(200)
   @Perms('dev:codegen:list')

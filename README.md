@@ -234,3 +234,9 @@ node dist/scripts/jim.js plan .agents/skills/jim-approval/references/supply.json
 - `pnpm jim sync --module warehouse/balance --state disabled` 预览停用影响。核对 `changedModules`、`dependents`、`blockedAdded`。原命令加 `--apply DIGEST` 只保存声明。再单独预览整批 `pnpm jim sync`，确认后用新摘要登记。开发 MCP 的 `preview_module_sync` 只读。
 - [modulePlan](src/core/composition/plan.ts) 用宿主指定的模块和必经顺序约束配置。`pnpm jim compose plan.json --policy policy.json` 与 `plan_composition` 可提前验证条件、重试及依赖。
 - 升级时在启动新代码前执行 `1814906215549`。步骤提交、重试、失败、补偿和恢复动作写入 `sys_composition_event`。本人可用 `POST /admin/task/composition/history` 按 `id` 和可选 `before` 查看历史。未记录的旧步骤不回填。
+
+### 模块安装和编排运维
+
+在 server 执行 `pnpm build`、`pnpm jim delivery`，或用开发 MCP 的 `diagnose_delivery` 只读预检。审核差异后用 `pnpm jim delivery --apply <摘要>` 登记源码。确认目标是本机开发库后，使用**登记后**的摘要执行 `pnpm jim delivery --local <新摘要>`，会重新编译、执行待办迁移和同步菜单。重启后另验套餐、角色、数据范围和真实接口。未声明的旧模块仅提示人工核对，不能据此卸载。
+
+编排监控将 `task:composition:monitor`、`task:composition:request` 和 `task:composition:resume` 分离。运维按授权范围查看异常和申请恢复，只有原办理人能在原组织用最新版本恢复。业务服务必须登记恢复器，重新验证动作权限和原始输入。详见[开发指南](https://jim-nestjs-admin.github.io/doc/tasks.html)。

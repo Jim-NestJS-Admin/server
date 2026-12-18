@@ -241,7 +241,25 @@ it('安装预览不写入，过期摘要不生效，重复安装与停用保留�
     set(state);
     const plan = syncModules(server);
     expect(plan.files.length).toBeGreaterThan(0);
-    syncModules(server, plan.digest);
+    expect(runJim(['delivery'], server)).toMatchObject({
+      digest: plan.digest,
+      databaseChanged: false,
+      applied: false,
+    });
+    expect(() => runJim(['delivery', '--local', plan.digest], server)).toThrow(
+      /登记/,
+    );
+    expect(() =>
+      runJim(['delivery', '--check', '--apply', plan.digest], server),
+    ).toThrow();
+    expect(() => runJim(['delivery', '--apply', 'bad'], server)).toThrow(
+      /预览/,
+    );
+    expect(runJim(['delivery', '--apply', plan.digest], server)).toMatchObject({
+      files: [],
+      applied: true,
+      runtimeVerified: false,
+    });
     expect(syncModules(server).files).toEqual([]);
     expect(runJim(['sync', '--check'], server)).toMatchObject({ valid: true });
     expect(registry().dictionaries.size).toBe(state === 'enabled' ? 1 : 0);

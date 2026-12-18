@@ -3467,6 +3467,9 @@
       },
       "CompositionFilter": {
         "properties": {
+          "alertsOnly": {
+            "type": "boolean"
+          },
           "page": {
             "type": "number"
           },
@@ -3507,6 +3510,12 @@
       },
       "CompositionItem": {
         "properties": {
+          "alert": {
+            "type": "boolean"
+          },
+          "canRequest": {
+            "type": "boolean"
+          },
           "canResume": {
             "type": "boolean"
           },
@@ -3533,6 +3542,9 @@
           "phase": {
             "type": "string"
           },
+          "recoveryRequested": {
+            "type": "boolean"
+          },
           "updatedAt": {
             "format": "date-time",
             "type": "string"
@@ -3550,7 +3562,10 @@
           "failedAction",
           "failureCode",
           "updatedAt",
-          "canResume"
+          "canResume",
+          "canRequest",
+          "recoveryRequested",
+          "alert"
         ],
         "type": "object"
       },
@@ -3586,6 +3601,9 @@
       },
       "CompositionPage": {
         "properties": {
+          "alerts": {
+            "type": "number"
+          },
           "list": {
             "items": {
               "$ref": "#/components/schemas/CompositionItem"
@@ -3597,6 +3615,7 @@
           }
         },
         "required": [
+          "alerts",
           "list",
           "total"
         ],
@@ -4335,6 +4354,21 @@
         ],
         "type": "object"
       },
+      "DeliveryCheck": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "status"
+        ],
+        "type": "object"
+      },
       "DeliveryPage": {
         "properties": {
           "rows": {
@@ -4346,6 +4380,82 @@
         },
         "required": [
           "rows"
+        ],
+        "type": "object"
+      },
+      "DeliveryReport": {
+        "properties": {
+          "affected": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "applied": {
+            "type": "boolean"
+          },
+          "blocked": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "changes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryCheck"
+            },
+            "type": "array"
+          },
+          "databaseChanged": {
+            "type": "boolean"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "nextSteps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "runtimeVerified": {
+            "type": "boolean"
+          },
+          "valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "checks",
+          "digest",
+          "valid",
+          "applied",
+          "changes",
+          "affected",
+          "blocked",
+          "files",
+          "problems",
+          "nextSteps",
+          "databaseChanged",
+          "runtimeVerified"
         ],
         "type": "object"
       },
@@ -10510,6 +10620,22 @@
         ],
         "type": "object"
       },
+      "PlanBody": {
+        "properties": {
+          "plan": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "policy": {
+            "additionalProperties": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "plan"
+        ],
+        "type": "object"
+      },
       "PlanDetail": {
         "properties": {
           "enabled": {
@@ -10651,12 +10777,29 @@
       },
       "PlanResult": {
         "properties": {
-          "id": {
-            "type": "string"
+          "conditional": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rollback": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "waves": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
-          "id"
+          "waves",
+          "rollback",
+          "conditional"
         ],
         "type": "object"
       },
@@ -12569,6 +12712,17 @@
         },
         "required": [
           "list"
+        ],
+        "type": "object"
+      },
+      "RegistryBody": {
+        "properties": {
+          "digest": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "digest"
         ],
         "type": "object"
       },
@@ -26492,6 +26646,57 @@
         }
       }
     },
+    "/admin/dev/codegen/delivery": {
+      "post": {
+        "operationId": "devCodegenDelivery",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/DeliveryReport"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "模块安装预检",
+        "tags": [
+          "dev 代码生成"
+        ],
+        "x-permission": {
+          "code": "dev:codegen:list",
+          "risk": "normal"
+        }
+      }
+    },
     "/admin/dev/codegen/download": {
       "post": {
         "operationId": "devCodegenDownload",
@@ -27087,6 +27292,67 @@
         }
       }
     },
+    "/admin/dev/codegen/plan": {
+      "post": {
+        "operationId": "devCodegenPlan",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PlanResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "只读校验编排及必经步骤",
+        "tags": [
+          "dev 代码生成"
+        ],
+        "x-permission": {
+          "code": "dev:codegen:list",
+          "risk": "normal"
+        }
+      }
+    },
     "/admin/dev/codegen/plugins": {
       "post": {
         "operationId": "devCodegenPlugins",
@@ -27330,6 +27596,67 @@
         "x-permission": {
           "code": "dev:codegen:save",
           "risk": "normal"
+        }
+      }
+    },
+    "/admin/dev/codegen/register": {
+      "post": {
+        "operationId": "devCodegenRegister",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistryBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/DeliveryReport"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "按预览指纹登记本地模块",
+        "tags": [
+          "dev 代码生成"
+        ],
+        "x-permission": {
+          "code": "dev:codegen:write",
+          "risk": "high"
         }
       }
     },
@@ -45708,6 +46035,118 @@
         }
       }
     },
+    "/admin/task/composition/operations": {
+      "post": {
+        "operationId": "taskCompositionOperations",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompositionFilter"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CompositionPage"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "按授权数据范围查看编排与告警",
+        "tags": [
+          "Composition"
+        ],
+        "x-permission": {
+          "code": "task:composition:monitor",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/task/composition/operations-history": {
+      "post": {
+        "operationId": "taskCompositionOperationsHistory",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HistoryQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CompositionHistory"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "按授权数据范围查看编排历史",
+        "tags": [
+          "Composition"
+        ],
+        "x-permission": {
+          "code": "task:composition:monitor",
+          "risk": "normal"
+        }
+      }
+    },
     "/admin/task/composition/page": {
       "post": {
         "operationId": "taskCompositionPage",
@@ -45761,6 +46200,62 @@
         "x-permission": {
           "code": "task:composition:page",
           "risk": "normal"
+        }
+      }
+    },
+    "/admin/task/composition/request-recovery": {
+      "post": {
+        "operationId": "taskCompositionRequest",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompositionRef"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CompositionStatus"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "请原执行人检查并恢复，不代替执行",
+        "tags": [
+          "Composition"
+        ],
+        "x-permission": {
+          "code": "task:composition:request",
+          "risk": "high"
         }
       }
     },
@@ -50126,6 +50621,12 @@
       ]
     },
     {
+      "code": "task:write",
+      "permissions": [
+        "task:composition:monitor"
+      ]
+    },
+    {
       "code": "task:read",
       "permissions": [
         "task:composition:page",
@@ -50137,6 +50638,7 @@
     {
       "code": "task:risk",
       "permissions": [
+        "task:composition:request",
         "task:composition:resume",
         "task:plan:run",
         "task:plan:save"
@@ -50210,6 +50712,7 @@
     "system:write",
     "system:risk",
     "system:read",
+    "task:write",
     "task:read",
     "task:risk",
     "workflow:write",
