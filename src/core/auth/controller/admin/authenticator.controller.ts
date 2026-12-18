@@ -31,6 +31,11 @@ class AuthenticatorProof extends AuthenticatorPassword {
 class AuthenticatorStatus {
   @ApiProperty() available!: boolean;
   @ApiProperty() bound!: boolean;
+  @ApiProperty() canReplace!: boolean;
+  @ApiProperty() supportsRecovery!: boolean;
+}
+class RecoveryBatch {
+  @ApiProperty({ type: [String] }) recoveryCodes!: string[];
 }
 class AuthenticatorSetup {
   @ApiProperty() uri!: string;
@@ -56,8 +61,24 @@ export class AuthenticatorController {
     summary: '查询本人动态码绑定状态',
   })
   @ApiResult(AuthenticatorStatus)
-  status() {
-    return this.service.status();
+  status(@Req() req: AuthedRequest) {
+    if (!req.jnaSession?.sessionId) throw unauthorized();
+    return this.service.status(req.jnaSession.sessionId);
+  }
+  @Post('recovery-codes')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    operationId: 'sessionAuthenticatorRecoveryCodes',
+    summary: '验证密码和动态码，替换整批一次性恢复码',
+  })
+  @ApiResult(RecoveryBatch)
+  issue(@Body() dto: AuthenticatorProof, @Req() req: AuthedRequest) {
+    return this.service.issue(
+      this.session(req),
+      dto.password,
+      dto.oneTimePassword,
+    );
   }
   @Post('begin')
   @HttpCode(200)

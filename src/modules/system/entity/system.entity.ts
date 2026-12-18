@@ -46,6 +46,8 @@ export class SystemUser extends BaseEntity {
   @Column({ type: 'varchar', length: 100, select: false }) passwordHash: string;
   @Column({ type: 'varchar', length: 400, nullable: true, select: false })
   totpCipher: string | null;
+  @Column({ type: 'json', nullable: true, select: false })
+  recoveryDigests: string[] | null;
   @CrudField({ label: '姓名', form: { required: true } })
   @IsString()
   @Length(1, 100)

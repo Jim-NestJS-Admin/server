@@ -51,6 +51,7 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
       scope: 'offline',
       runtimeVerified: false,
       architecture: { violations: [] },
+      assembly: { state: 'aligned', changedFiles: 0 },
     });
     expect(JSON.stringify(preflight)).not.toContain(process.cwd());
     expect(await request('resources/list')).toContain('jim://codegen/guide');

@@ -1,3 +1,4 @@
+import { WorkflowDocumentReader } from './service/workflow-document-reader.js';
 import { WorkflowDelegation } from './entity/workflow-delegation.entity.js';
 import { WorkflowDelegationService } from './service/workflow-delegation.service.js';
 import { BusinessSources } from './service/business-sources.js';
@@ -53,6 +54,7 @@ import {
     WorkflowDelegationService,
     WorkflowTimerService,
     WorkflowRuntimeService,
+    WorkflowDocumentReader,
     WorkflowInstanceService,
     WorkflowTaskService,
     WorkflowRecordService,

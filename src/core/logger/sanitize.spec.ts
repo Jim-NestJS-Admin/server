@@ -10,6 +10,8 @@ describe('日志清洗 scrub', () => {
           body: {
             password: 'CANARY_NESTED',
             oneTimePassword: 'CANARY_FACTOR',
+            recoveryCodes: ['CANARY_RECOVERY'],
+            recoveryDigests: ['CANARY_DIGEST'],
             items: [{ secret: 'CANARY_ARRAY' }, { apiKey: 'CANARY_KEY' }],
           },
         },

@@ -130,6 +130,16 @@ export class OAuthMyGrant {
   @ApiProperty() active!: boolean;
   @ApiProperty({ type: [String] }) scopes!: string[];
 }
+class DeliveryItem {
+  @ApiProperty() clientId!: string;
+  @ApiProperty() state!: string;
+  @ApiProperty() attempts!: number;
+  @ApiProperty() createdAt!: string;
+  @ApiProperty() nextAttemptAt!: string;
+}
+export class LogoutDeliveriesResult {
+  @ApiProperty({ type: [DeliveryItem] }) list!: DeliveryItem[];
+}
 export class OAuthSignOutResult {
   @ApiProperty() revoked!: number;
 }

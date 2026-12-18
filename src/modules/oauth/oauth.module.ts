@@ -13,6 +13,7 @@ import { OAuthClientService } from './service/oauth-client.service.js';
 import { OAuthScopesService } from './service/oauth-scopes.service.js';
 import { OAuthCrypto } from './service/oauth-crypto.js';
 import { OAuthAdapterService } from './service/oauth-adapter.service.js';
+import { LogoutDelivery } from './service/logout-delivery.js';
 import { OAuthGrantService } from './service/oauth-grant.service.js';
 import { OAuthRuntimeService } from './service/oauth-runtime.service.js';
 import { OAuthMetadataFetcher } from './service/oauth-metadata-fetcher.js';
@@ -49,6 +50,7 @@ import {
     OAuthCrypto,
     OAuthAdapterService,
     OAuthGrantService,
+    LogoutDelivery,
     OAuthRuntimeService,
     OAuthMetadataFetcher,
     OAuthTokenStore,

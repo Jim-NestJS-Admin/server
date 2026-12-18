@@ -228,6 +228,11 @@ it('安装预览不写入，过期摘要不生效，重复安装与停用保留�
   expect(() =>
     runJim(['sync', '--check', '--apply', preview.digest], server),
   ).toThrow();
+  expect(runJim(['readiness', '--check'], server)).toMatchObject({
+    ready: false,
+    runtimeVerified: false,
+    assembly: { state: 'drift', affected: ['studio/widget'] },
+  });
   expect(preview.blockedRemoved).toEqual(['studio:widget:add']);
   expect(preview.events[0].dictionaries).toEqual([
     'sys.plugin.studio.widget.status',

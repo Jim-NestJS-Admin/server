@@ -52,8 +52,25 @@ function safe(fn: () => boolean) {
     return false;
   }
 }
+/** 仅预览装配差异，不写注册表，不向 MCP 输出本机路径或配置值。 */
+export function assemblyReport(server: string) {
+  try {
+    const plan = syncModules(server);
+    return {
+      state: plan.files.length ? ('drift' as const) : ('aligned' as const),
+      declared: plan.events.length,
+      enabled: plan.enabled.length,
+      blockedPermissions: plan.blockedPermissions.length,
+      changedFiles: plan.files.length,
+      affected: plan.affected.slice(0, 20),
+    };
+  } catch {
+    return { state: 'invalid' as const };
+  }
+}
 export function projectDoctor(server: string, audit?: Audit) {
   const admin = join(server, '..', 'admin');
+  const assembly = assemblyReport(server);
   const checks: Check[] = [
     check(
       'node',
@@ -76,7 +93,7 @@ export function projectDoctor(server: string, audit?: Audit) {
     ),
     check(
       'module.sync',
-      safe(() => syncModules(server).files.length === 0),
+      assembly.state === 'aligned',
       '保持 server 与 admin 并列，运行 pnpm jim sync 审核模块声明与登记差异',
     ),
     check(
@@ -106,6 +123,7 @@ export function projectDoctor(server: string, audit?: Audit) {
   }
   return {
     node: process.version,
+    assembly,
     checks,
     ...(audit ? { audit } : {}),
     ready: checks.every((c) => c.status === 'pass'),

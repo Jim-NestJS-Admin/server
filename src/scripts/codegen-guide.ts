@@ -366,7 +366,7 @@ export function registerGuide(server: McpServer) {
     'inspect_readiness',
     {
       description:
-        '开发第一步。只读扫描本机工程、契约和核心依赖，返回首个修复建议。不能证明已部署或通过业务验收。',
+        '开发第一步。只读扫描本机工程、契约、核心依赖和模块装配差异（assembly），返回首个修复建议。不能证明已部署或通过业务验收。',
       inputSchema: z.object({}).strict(),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },

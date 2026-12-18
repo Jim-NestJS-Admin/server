@@ -1,3 +1,4 @@
+import { WorkflowDocumentReader } from '../../service/workflow-document-reader.js';
 import {
   DelegationBody,
   DelegationView,
@@ -71,7 +72,10 @@ import {
   },
 })
 export class WorkflowInstanceController extends BaseController<WorkflowInstance> {
-  constructor(private readonly runtime: WorkflowRuntimeService) {
+  constructor(
+    private readonly runtime: WorkflowRuntimeService,
+    private readonly reader: WorkflowDocumentReader,
+  ) {
     super();
   }
   @Post('start')
@@ -148,7 +152,7 @@ export class WorkflowInstanceController extends BaseController<WorkflowInstance>
   @ApiResult(WorkflowDocumentResult)
   @ApiErrors(400, 403, 404)
   document(@Body() body: WorkflowDocumentBody) {
-    return this.runtime.documentView(body.id, body.taskId);
+    return this.reader.documentView(body.id, body.taskId);
   }
   @Post('submission-history')
   @HttpCode(200)
@@ -161,7 +165,7 @@ export class WorkflowInstanceController extends BaseController<WorkflowInstance>
   @ApiResult(SubmissionHistory)
   @ApiErrors(400, 403, 404)
   submissionHistory(@Body() body: SubmissionHistoryBody) {
-    return this.runtime.submissionHistory(body);
+    return this.reader.submissionHistory(body);
   }
   @Post('preview')
   @HttpCode(200)
@@ -174,7 +178,7 @@ export class WorkflowInstanceController extends BaseController<WorkflowInstance>
   @ApiResult(WorkflowDocumentResult)
   @ApiErrors(400, 403, 404)
   preview(@Body() body: WorkflowPreviewBody) {
-    return this.runtime.documentView(
+    return this.reader.documentView(
       body.id,
       body.taskId,
       body.values,
@@ -239,7 +243,7 @@ export class WorkflowInstanceController extends BaseController<WorkflowInstance>
   @Header('X-Content-Type-Options', 'nosniff')
   @Header('Cache-Control', 'private, no-store')
   async formAttachment(@Body() body: FormAttachmentBody) {
-    const file = await this.runtime.formAttachment(body);
+    const file = await this.reader.formAttachment(body);
     return new StreamableFile(file.data, {
       type: file.mime,
       disposition: `attachment; filename="${file.name}"`,
@@ -262,7 +266,7 @@ export class WorkflowInstanceController extends BaseController<WorkflowInstance>
   @Header('X-Content-Type-Options', 'nosniff')
   @Header('Cache-Control', 'private, no-store')
   async attachment(@Body() body: WorkflowAttachmentBody) {
-    const file = await this.runtime.attachment(
+    const file = await this.reader.attachment(
       body.id,
       body.recordId,
       body.fileId,
