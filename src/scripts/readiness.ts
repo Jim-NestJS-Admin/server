@@ -5,6 +5,12 @@ import { join, posix } from 'node:path';
 import { parseEnv } from 'node:util';
 import { validateEnv, NodeEnv } from '../core/config/env.validation.js';
 
+import {
+  reviewDependencies,
+  sourceLinks,
+  fileCycles,
+  type LinkKind,
+} from './dependency-review.js';
 import { contract, projectDoctor } from './project-doctor.js';
 
 // 仅开发命令加载编译器，生产进程无需安装 TypeScript。
@@ -14,7 +20,8 @@ export function boundaries(server: string, changes: string[] = []) {
   ) as typeof import('typescript');
   const counts = { server: 0, admin: 0 };
   const violations: string[] = [];
-  const imports = new Map<string, string[]>(),
+  type Link = { ref: string; kind: LinkKind };
+  const imports = new Map<string, Link[]>(),
     copies = new Map<string, string[]>();
   const area = (file: string) =>
     file.match(/^(?:server\/src\/modules|admin\/src\/views)\/[^/]+/)?.[0];
@@ -49,7 +56,7 @@ export function boundaries(server: string, changes: string[] = []) {
             lines: text.split('\n').length,
           });
         const file = repo + '/src/' + path;
-        const links: string[] = [];
+        const links: Link[] = [];
         imports.set(file, links);
         if (text.length >= 512) {
           const key = createHash('sha256')
@@ -68,9 +75,7 @@ export function boundaries(server: string, changes: string[] = []) {
                 .map((m) => m[1])
                 .join('\n')
             : text;
-          for (const ref of ts.preProcessFile(script, true, true)
-            .importedFiles) {
-            const name = ref.fileName;
+          for (const { name, kind } of sourceLinks(ts, path, script)) {
             const resolved = name.startsWith('.')
               ? posix.join(posix.dirname(path), name)
               : name.replace(/^(?:@|src)\//, '');
@@ -81,7 +86,10 @@ export function boundaries(server: string, changes: string[] = []) {
             )
               violations.push(path);
             if (/^(?:\.|@\/|src\/)/.test(name))
-              links.push(repo + '/src/' + resolved.split('?')[0]);
+              links.push({
+                ref: repo + '/src/' + resolved.split('?')[0],
+                kind,
+              });
           }
         }
       }
@@ -90,13 +98,16 @@ export function boundaries(server: string, changes: string[] = []) {
   }
   const reverse = new Map<string, Set<string>>(),
     edges = new Map<string, Set<string>>();
+  const values = new Map<string, Set<string>>(),
+    files = new Map<string, Set<string>>();
+  const references = { type: 0, lazy: 0, value: 0 };
   const connect = (map: Map<string, Set<string>>, from: string, to: string) => {
     const links = map.get(from) ?? new Set<string>();
     links.add(to);
     map.set(from, links);
   };
   for (const [file, links] of imports) {
-    for (const ref of links) {
+    for (const { ref, kind } of links) {
       const target = [
         ref,
         ref.replace(/\.js$/, '.ts'),
@@ -111,10 +122,15 @@ export function boundaries(server: string, changes: string[] = []) {
         ].map((ext) => ref + ext),
       ].find((k) => imports.has(k));
       if (!target) continue;
+      references[kind]++;
       connect(reverse, target, file);
+      if (kind === 'value') connect(files, file, target);
       const a = area(file),
         b = area(target);
-      if (a && b && a !== b) connect(edges, a, b);
+      if (a && b && a !== b) {
+        connect(edges, a, b);
+        if (kind === 'value') connect(values, a, b);
+      }
     }
   }
   const incoming = (keys: string[], map: Map<string, Set<string>>) => {
@@ -123,10 +139,14 @@ export function boundaries(server: string, changes: string[] = []) {
       for (const next of map.get(key) ?? []) found.add(next);
     return found;
   };
-  const cyclic = [...edges]
-    .filter(([key, links]) => incoming([...links], edges).has(key))
-    .map(([k]) => k)
-    .sort();
+  const cyclicAreas = (graph: Map<string, Set<string>>) =>
+    [...graph]
+      .filter(([key, links]) => incoming([...links], graph).has(key))
+      .map(([k]) => k)
+      .sort();
+  const cyclic = cyclicAreas(edges),
+    valueCycles = cyclicAreas(values),
+    paths = fileCycles(files);
   const missing = changes.filter((k) => !imports.has(k));
   const affected = [
     ...incoming(
@@ -138,6 +158,19 @@ export function boundaries(server: string, changes: string[] = []) {
   return {
     counts,
     cyclic,
+    references,
+    review: reviewDependencies({
+      missing,
+      violations: [...new Set(violations)],
+      paths,
+      valueCycles,
+      duplicates,
+      largest,
+      affected,
+    }),
+    valueCycles,
+    fileCycles: paths.slice(0, 20),
+    fileCyclesTruncated: paths.length > 20,
     duplicateGroups: duplicates.length,
     duplicates: duplicates.slice(0, 10),
     coupling: [...edges]

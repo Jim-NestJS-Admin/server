@@ -2,23 +2,10 @@ import { BusinessSources } from '../../workflow/service/business-sources.js';
 import { Injectable, Optional } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 
-export interface NotificationReference {
-  eventKey: string;
-  event: string;
-  recipientId: string;
-  instanceId: string;
-  taskId: string | null;
-  title: string;
-}
-
-/** 渠道只接收已裁剪的固定提示，平台 API 由 integration 实现。 */
-export abstract class NotificationChannel {
-  abstract channels(recipientId: string): Promise<string[]>;
-  abstract send(
-    channel: string,
-    message: NotificationReference,
-  ): Promise<string | null>;
-}
+export {
+  NotificationChannel,
+  type NotificationReference,
+} from '../../integration/service/notification-channel.js';
 
 export interface ApprovedLeave {
   instanceId: string;

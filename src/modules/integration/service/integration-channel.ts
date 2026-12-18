@@ -3,7 +3,7 @@ import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.
 import {
   NotificationChannel,
   type NotificationReference,
-} from '../../notify/service/notify-ports.js';
+} from './notification-channel.js';
 import { UserSocial, IntegrationCard } from '../entity/integration.entity.js';
 import { WorkflowOutboxService } from '../../workflow/service/workflow-outbox.service.js';
 import { IntegrationCrypto } from './integration-crypto.js';

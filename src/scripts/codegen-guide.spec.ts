@@ -70,6 +70,11 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
         arguments: { files: ['server/src/core/crud/base.service.ts'] },
       }),
     );
+    expect(impact.structuredContent.review).toMatchObject({
+      automaticChanges: false,
+      runtimeVerified: false,
+      findings: expect.any(Array),
+    });
     expect(impact.structuredContent.impact.missing).toEqual([]);
     expect(impact.structuredContent.impact.total).toBeGreaterThan(1);
     const sample = {

@@ -1,3 +1,4 @@
+import { WorkflowDraftsService } from '../../service/workflow-drafts.service.js';
 import { WorkflowDocumentReader } from '../../service/workflow-document-reader.js';
 import {
   DelegationBody,
@@ -73,6 +74,7 @@ import {
 })
 export class WorkflowInstanceController extends BaseController<WorkflowInstance> {
   constructor(
+    private readonly drafts: WorkflowDraftsService,
     private readonly runtime: WorkflowRuntimeService,
     private readonly reader: WorkflowDocumentReader,
   ) {
@@ -114,7 +116,7 @@ export class WorkflowInstanceController extends BaseController<WorkflowInstance>
   @ApiResult(ApplicationDraftRow)
   @ApiErrors(400, 403, 404, 409)
   draftSave(@Body() body: ApplicationInput) {
-    return this.runtime.saveApplicationDraft(body);
+    return this.drafts.saveApplicationDraft(body);
   }
 
   @Post('draft-page')
@@ -126,7 +128,7 @@ export class WorkflowInstanceController extends BaseController<WorkflowInstance>
   })
   @ApiResult(ApplicationDraftPage)
   draftPage(@Body() body: ApplicationDraftPageBody) {
-    return this.runtime.applicationDrafts(body.page);
+    return this.drafts.applicationDrafts(body.page);
   }
 
   @Post('draft-info')
@@ -139,7 +141,7 @@ export class WorkflowInstanceController extends BaseController<WorkflowInstance>
   @ApiResult(ApplicationDraftRow)
   @ApiErrors(404)
   draftInfo(@Body() body: WorkflowDocumentBody) {
-    return this.runtime.applicationDraft(body.id);
+    return this.drafts.applicationDraft(body.id);
   }
   @Post('document')
   @HttpCode(200)

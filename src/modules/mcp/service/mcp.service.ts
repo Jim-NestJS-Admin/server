@@ -135,28 +135,21 @@ export class McpService {
     await this.db.transaction(async (manager) => {
       const limit = await this.quota.mcpCallLimit(identity.tenantId, manager),
         month = new Date().toISOString().slice(0, 7);
-      let usage = await this.repos
+      const usage = await this.repos
         .for(McpUsage)
         .query('u', manager)
         .andWhere('u.month=:month', { month })
         .setLock('pessimistic_write')
         .getOne();
-      if (!usage) {
-        const id = await this.repos
-          .for(McpUsage)
-          .insert({ month, calls: 0 }, manager);
-        usage = await this.repos
-          .for(McpUsage)
-          .query('u', manager)
-          .andWhere('u.id=:id', { id })
-          .getOneOrFail();
-      }
-      if (limit !== null && usage.calls >= limit)
+      if (limit !== null && (usage?.calls ?? 0) >= limit)
         throw new BusinessException(
           ErrorCode.TooManyRequests,
           '已达到套餐MCP月度调用上限',
           429,
         );
+      // 套餐锁与月度行锁仍在同一事务内，首次使用直接记一次。
+      if (!usage)
+        return this.repos.for(McpUsage).append({ month, calls: 1 }, manager);
       await this.repos
         .for(McpUsage)
         .update([usage.id], { calls: usage.calls + 1 }, manager);
@@ -343,7 +336,7 @@ export class McpService {
     operationId: string | null = null,
     manager?: EntityManager,
   ) {
-    await this.repos.for(McpEvent).insert(
+    await this.repos.for(McpEvent).append(
       {
         event,
         clientId: identity.clientId,
@@ -355,7 +348,7 @@ export class McpService {
     );
   }
   async toolAudit(identity: OAuthDelegation, event: string) {
-    await this.repos.for(McpEvent).insert({
+    await this.repos.for(McpEvent).append({
       event,
       clientId: identity.clientId,
       resource: 'mcp',
@@ -1062,7 +1055,7 @@ export class McpService {
             else await this.repos.for(McpExempt).insert(value, manager);
           },
         );
-      await this.repos.for(McpEvent).insert(
+      await this.repos.for(McpEvent).append(
         {
           event: body.permission
             ? body.enabled

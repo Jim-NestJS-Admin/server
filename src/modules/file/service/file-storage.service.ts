@@ -8,7 +8,7 @@ import { ErrorCode } from '../../../core/exceptions/error-code.js';
 import { IdempotencyLedger } from '../../../core/security/idempotency.ledger.js';
 import { RequestContext } from '../../../core/tenant/request-context.js';
 import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.js';
-import { IntegrationCrypto } from '../../integration/service/integration-crypto.js';
+import { IntegrationCrypto } from '../../../core/security/integration-crypto.js';
 import { FileStorage } from '../entity/file-storage.entity.js';
 import type { StorageSaveBody, StorageInfo } from '../dto/file-storage.dto.js';
 import { BlobStore } from '../storage/blob-store.js';

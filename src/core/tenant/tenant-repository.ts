@@ -41,8 +41,18 @@ export class TenantRepository<T extends BaseEntity> {
 
   /** 插入一行，返回编号；租户、所属组织、创建人、修改人由框架填，传进来的系统字段一律忽略 */
   async insert(values: Partial<T>, manager?: EntityManager): Promise<string> {
+    const r = await this.insertion(values, manager).execute();
+    return String(r.identifiers[0]?.id);
+  }
+
+  /** 不需要编号的追加写入，跳过 MySQL 对默认字段的回读。租户及审计列与 insert 相同。 */
+  async append(values: Partial<T>, manager?: EntityManager): Promise<void> {
+    await this.insertion(values, manager).updateEntity(false).execute();
+  }
+
+  private insertion(values: Partial<T>, manager?: EntityManager) {
     const ctx = this.writable();
-    const r = await (manager ?? this.dataSource.manager)
+    return (manager ?? this.dataSource.manager)
       .createQueryBuilder()
       .insert()
       .into(this.entity)
@@ -52,9 +62,7 @@ export class TenantRepository<T extends BaseEntity> {
         orgId: ctx.orgId,
         createdBy: ctx.userId,
         updatedBy: ctx.userId,
-      } as never)
-      .execute();
-    return String(r.identifiers[0]?.id);
+      } as never);
   }
 
   /** 按编号更新当前租户、未删除的行，返回影响行数（不在本租户的行不会被改） */

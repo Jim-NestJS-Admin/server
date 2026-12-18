@@ -1,43 +1,6 @@
-import { Injectable } from '@nestjs/common';
-import {
-  createCipheriv,
-  createDecipheriv,
-  randomBytes,
-  createHash,
-  timingSafeEqual,
-} from 'node:crypto';
-import { AppConfigService } from '../../../core/config/app-config.service.js';
+import { createDecipheriv, createHash, timingSafeEqual } from 'node:crypto';
 import { crudErrors } from '../../../core/crud/crud.errors.js';
-
-@Injectable()
-export class IntegrationCrypto {
-  constructor(private readonly config: AppConfigService) {}
-  private key() {
-    const key = this.config.integration.masterKey;
-    if (!key) throw crudErrors.badRequest('尚未配置集成主密钥');
-    return Buffer.from(key, 'hex');
-  }
-  encrypt(value: string, context: string) {
-    const iv = randomBytes(12);
-    const cipher = createCipheriv('aes-256-gcm', this.key(), iv);
-    cipher.setAAD(Buffer.from(context));
-    const data = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
-    return [iv, cipher.getAuthTag(), data]
-      .map((b) => b.toString('base64'))
-      .join('.');
-  }
-  decrypt(value: string, context: string) {
-    const [iv, tag, data] = value
-      .split('.')
-      .map((v) => Buffer.from(v, 'base64'));
-    const cipher = createDecipheriv('aes-256-gcm', this.key(), iv);
-    cipher.setAAD(Buffer.from(context));
-    cipher.setAuthTag(tag);
-    return Buffer.concat([cipher.update(data), cipher.final()]).toString(
-      'utf8',
-    );
-  }
-}
+export { IntegrationCrypto } from '../../../core/security/integration-crypto.js';
 
 /** 企业微信协议使用 SHA-1 签名及 AES-256-CBC，和数据库凭据加密分开。 */
 export function decryptWecom(input: {
