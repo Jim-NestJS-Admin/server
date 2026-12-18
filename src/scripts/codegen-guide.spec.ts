@@ -129,6 +129,32 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
       }),
     );
     expect(docs.structuredContent.results[0].id).toBe('approval');
+    const prof = JSON.parse(
+      await request('tools/call', {
+        name: 'preview_profile',
+        arguments: { modules: ['member'] },
+      }),
+    );
+    expect(prof.structuredContent).toMatchObject({
+      order: ['cms', 'member'],
+      applied: false,
+    });
+    const comp = JSON.parse(
+      await request('tools/call', {
+        name: 'plan_composition',
+        arguments: {
+          plan: {
+            name: 'demo',
+            mode: 'atomic',
+            steps: [{ action: 'lab.check' }],
+          },
+        },
+      }),
+    );
+    expect(comp.structuredContent).toMatchObject({
+      readOnly: true,
+      mode: 'atomic',
+    });
     const discovery = JSON.parse(
       await request('tools/call', { name: 'discover_modules', arguments: {} }),
     );

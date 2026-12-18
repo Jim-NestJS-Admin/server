@@ -168,7 +168,16 @@ it('安装预览不写入，过期摘要不生效，重复安装与停用保留�
     installation(server, spec, { uninstall: true, apply: removal.digest })
       .registered,
   ).toBe(false);
-  expect(readFileSync(join(root, outputs[0]), 'utf8')).toBe('[]\n');
+  expect(registry().entries[0].archived).toBe(true);
+  expect(registry().entries[0].optional).toEqual(item.optional);
+  expect(removal.module.archived).toBe(true);
+  expect(installation(server, spec, { uninstall: true }).event).toBe(
+    'unchanged',
+  );
+  expect(apply().event).toBe('installed');
+  expect(registry().entries[0].archived).toBeUndefined();
+  // 下方单独验证未登记旧项目的静态接管。
+  renderRegistry([]).forEach((s, i) => put(outputs[i], s));
   expect(readFileSync(join(root, view), 'utf8')).toBe('v2');
   const name = plan.module.name;
   const file = plan.module.migrations[0]!;

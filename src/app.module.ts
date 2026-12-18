@@ -1,4 +1,5 @@
 import { installedModules } from './installed.js';
+import { CompositionModule } from './core/composition/runner.js';
 import { examples } from './examples.js';
 import { SupplierModule } from './modules/purchasing/supplier.module.js';
 import { AttendanceModule } from './modules/attendance/attendance.module.js';
@@ -52,6 +53,7 @@ import {
     }),
     TenantModule,
     FormModule,
+    CompositionModule,
     WorkflowModule,
     NotifyModule,
     AttendanceModule,
@@ -95,6 +97,7 @@ import {
     }),
     FileModule.register({
       configurableStorage: true,
+      endpoints: examples.includes('file'),
       store: new LocalBlobStore(resolve(process.cwd(), 'deploy/data/files')),
       policy: {
         maxBytes: 10 * 1024 * 1024,

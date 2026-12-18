@@ -1,3 +1,5 @@
+import { CompositionRun1814906215547 } from '../database/migrations/1814906215547-CompositionRun.js';
+import { ModuleArchive1814906215546 } from '../database/migrations/1814906215546-ModuleArchive.js';
 import { plugins } from '../core/plugins.js';
 import { installedMigrations } from '../installed.js';
 import { examples } from '../examples.js';
@@ -187,6 +189,8 @@ async function bootstrapLocal(): Promise<void> {
           AttendancePeriod1814906215543,
           ...installedMigrations,
           WorkflowSnapshot1814906215545,
+          ModuleArchive1814906215546,
+          CompositionRun1814906215547,
           FileStorage1814906215530,
         ],
     namingStrategy: new SnakeNamingStrategy(),
@@ -281,6 +285,34 @@ async function seedMenus(
   const byPath = new Map(
     rows.filter((r) => r.type !== 'button').map((r) => [r.path, r]),
   );
+  // 只处理登记快照认领的页面与直属按钮，保留自定义菜单和授权关系。
+  const owners = new Map<string, boolean>();
+  for (const item of plugins.entries) {
+    if (!item.resources) continue;
+    const page = byPath.get(item.resources.path);
+    if (
+      page?.type === 'page' &&
+      page.component === item.id &&
+      page.permission === item.resources.permissions[0]
+    ) {
+      owners.set(page.id, !!item.archived);
+      const own = new Set(item.resources.permissions);
+      for (const row of rows)
+        if (
+          row.type === 'button' &&
+          row.parentId === page.id &&
+          row.permission &&
+          own.has(row.permission)
+        )
+          owners.set(row.id, !!item.archived);
+    }
+  }
+  for (const state of [true, false]) {
+    const ids = rows
+      .filter((r) => owners.get(r.id) === state && r.moduleArchived !== state)
+      .map((r) => r.id);
+    if (ids.length) await repo.update(ids, { moduleArchived: state }, manager);
+  }
   const buttons = new Set(
     rows
       .filter((r) => r.type === 'button')

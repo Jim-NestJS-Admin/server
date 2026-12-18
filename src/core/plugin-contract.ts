@@ -60,6 +60,7 @@ export const entry = z
     requires: list,
     optional: list.optional(),
     enabled: z.boolean(),
+    archived: z.literal(true).optional(),
     migrations: z.array(z.string().regex(/^\d{13}-Create\w+$/)).min(1),
     lines: labels.optional(),
     labels,
@@ -113,6 +114,8 @@ export function resolvePlugins(input: unknown) {
   unique(entries.map((m) => m.source));
   unique(entries.flatMap((m) => m.migrations.map((x) => x.slice(0, 13))));
   unique(entries.flatMap((m) => (m.resources ? [m.resources.path] : [])));
+  for (const e of entries)
+    if (e.archived && e.enabled) throw Error('归档模块不能启用');
   const active = new Set(entries.filter((m) => m.enabled).map((m) => m.id));
   const optionalDependencies = entries
     .filter((m) => m.enabled)

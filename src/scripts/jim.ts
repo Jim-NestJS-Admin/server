@@ -1,4 +1,6 @@
-import { discoverPlugins } from './plugin-discovery.js';
+import { profile } from './profile.js';
+import { inventory } from './inventory.js';
+import { planComposition } from '../core/composition/plan.js';
 import 'reflect-metadata';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
@@ -31,7 +33,7 @@ import { planUpgrade } from './module-upgrade.js';
 import { modulePlan } from './module-plan.js';
 
 const help =
-  'npm run jim -- pipeline plan.json | workflow-check flow.json | workflow [policy.json] | upgrade before.json after.json [--preview preview.json] [--check] | install <spec.json> [--requires area/key,...] [--optional area/key,...] [--adopt] [--disable | --uninstall] [--apply digest] | discover | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,order,supplier] [--apply]';
+  'npm run jim -- compose plan.json | profile [cms,member,file,order,supplier|none] [--apply digest] | pipeline plan.json | workflow-check flow.json | workflow [policy.json] | upgrade before.json after.json [--preview preview.json] [--check] | install <spec.json> [--requires area/key,...] [--optional area/key,...] [--adopt] [--disable | --uninstall] [--apply digest] | discover | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,file,order,supplier] [--apply]';
 export function selectModules(list: string | undefined) {
   const modules = new Set(
     list === undefined ? [] : list.split(',').map((s) => s.trim()),
@@ -128,6 +130,23 @@ function runJimAudit(args: string[], server: string) {
 export function runJim(argv: string[], server = process.cwd()) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === '--help') return { help };
+  if (cmd === 'profile') {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: { apply: { type: 'string' } },
+    });
+    if (positionals.length > 1) throw Error(help);
+    return profile(
+      server,
+      positionals[0] === 'none' ? [] : positionals[0]?.split(','),
+      values.apply,
+    );
+  }
+  if (cmd === 'compose') {
+    if (rest.length !== 1) throw Error(help);
+    return planComposition(JSON.parse(readFileSync(rest[0], 'utf8')));
+  }
   if (cmd === 'pipeline') {
     if (rest.length !== 1) throw Error(help);
     return planPipeline(JSON.parse(readFileSync(rest[0]!, 'utf8')));
@@ -148,7 +167,7 @@ export function runJim(argv: string[], server = process.cwd()) {
   }
   if (cmd === 'discover') {
     if (rest.length) throw Error(help);
-    return { modules: discoverPlugins(server), readOnly: true };
+    return { modules: inventory(server), readOnly: true };
   }
   if (cmd === 'modules') {
     if (rest.length > 1) throw Error(help);
@@ -293,7 +312,10 @@ export function runJim(argv: string[], server = process.cwd()) {
     files: files.length,
     dirty,
   }));
-  const selected = selectModules(values.modules);
+  // 新项目默认保留文件上传。预览和落盘使用同一份依赖清单。
+  const requested = values.modules?.split(',').map((s) => s.trim()) ?? [];
+  const dependencies = resolveModules([...requested, 'file']);
+  const selected = [...dependencies.order].sort();
   const dest = resolve(server, positionals[0]);
   const name = basename(dest);
   if (!/^[a-zA-Z0-9][\w-]{0,63}$/.test(name))
@@ -304,9 +326,7 @@ export function runJim(argv: string[], server = process.cwd()) {
   const result = {
     target,
     selected,
-    dependencies: resolveModules(
-      values.modules?.split(',').map((s) => s.trim()) ?? [],
-    ),
+    dependencies,
     sources: summary,
     created: false,
   };
@@ -366,7 +386,8 @@ export function runJim(argv: string[], server = process.cwd()) {
       '3. server: pnpm build && pnpm jim doctor. Start server and admin separately. 按需配置业务租户、菜单、套餐和角色。',
       '4. node dist/scripts/jim.js plan supplier --approval → inspect_module → preview_spec → review → write_spec → preview_install → jim install spec.json → audit. Review individual files before writing.',
       '5. 复核工作流、历史快照和字段权限，测试桌面、中英文及窄屏。Never grant menus automatically.',
-      '6. pnpm jim modules member → pnpm jim docs approval --lang en → pnpm jim read approval --lang en. 查看依赖与当前版本的本地指南。',
+      '6. pnpm jim profile 显示全部可选模块。新项目保留文件上传。Use jim profile with the complete keep list to preview changes. Use jim compose to validate a local transaction plan.',
+      '7. pnpm jim modules member → pnpm jim docs approval --lang en → pnpm jim read approval --lang en. 查看依赖与当前版本的本地指南。',
       'Skills: https://github.com/Jim-NestJS-Admin/skills',
     ].join('\n') + '\n',
     { flag: 'wx' },

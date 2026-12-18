@@ -193,7 +193,7 @@ node dist/scripts/jim.js plan .agents/skills/jim-approval/references/supply.json
 
 ### 存量模块和业务分析
 
-在 server 使用 `pnpm jim upgrade before.json after.json` 或本地 MCP 的 `plan_upgrade`。复检加 `--preview fresh.json --check`，检查 preview_spec 的最新文件状态。先停用再用 `jim install spec.json --uninstall` 移除登记，保留源码和数据库。成功变更通过 diagnostics_channel 的 jim.module.lifecycle 在本进程发布。
+在 server 使用 `pnpm jim upgrade before.json after.json` 或本地 MCP 的 `plan_upgrade`。复检加 `--preview fresh.json --check`，检查 preview_spec 的最新文件状态。先停用再用 `jim install spec.json --uninstall` 归档登记，保留源码和数据库。成功变更通过 diagnostics_channel 的 jim.module.lifecycle 在本进程发布。
 
 业务 MCP 新增 permission.explain、data.aggregate 和 workflow.analyze_bottlenecks。权限诊断限定本人，审批分析限定本人待办和已办。可信客户端用 `pnpm jim workflow policy.json` 校验策略，导入 review-workflow.js 组合授权、模型复核、条件暂停和后台人工确认。[示例与限制](https://jim-nestjs-admin.github.io/doc/connect.html)
 
@@ -215,3 +215,9 @@ node dist/scripts/jim.js plan .agents/skills/jim-approval/references/supply.json
 在 server 构建后运行 `pnpm jim discover`，或让开发 MCP 调用 `discover_modules`。只读取模块声明，未登记代码不会自动执行。`*.menu.json` 旁可放同名 `*.plugin.json`，声明必选依赖、可选依赖、按钮降级规则和只读共享字典。查看 [采购与库存的完整示例](https://jim-nestjs-admin.github.io/doc/codegen.html#plugin-list)。
 
 运行 `pnpm jim install spec.json` 预览，核对下游受影响的权限和差异，再用相同参数追加 `--apply DIGEST`。重建、重启生效。迁移、菜单同步和授权独立执行。停用不删表或撤销人工授权。
+
+### 业务模块裁剪和事务编排
+
+- 构建后执行 `pnpm jim profile` 查看当前内置模块。用 `pnpm jim profile member,file` 预览完整保留清单，会员自动保留 CMS，示例订单和供应商会被停用。开发 MCP 对应 `preview_profile`。核对后追加 `--apply DIGEST`，重建并重启。文件接口可关，内部存储保留。
+- 生成模块先停用再归档。保留规格、源码、迁移和角色关联，恢复时复用原规格安装。升级时先审查迁移 1814906215546、1814906215547，在批准环境执行迁移并同步菜单，核对旧授权。
+- `pnpm jim compose receive.json` 和开发 MCP 的 `plan_composition` 只读预览。可信后台任务通过 [CompositionRunner](src/core/composition/runner.ts) 使用同库事务或带补偿的分步事务。动作使用传入的事务管理器，检查数据范围。超时为协作式取消，暂停后按同一身份、业务键和输入恢复。禁止直接执行外部副作用。

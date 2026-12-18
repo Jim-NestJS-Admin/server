@@ -122,9 +122,10 @@ export function discoverPlugins(
       );
       const enabled =
         registered?.(resources.permissions[0]) ?? installed?.enabled;
-      const state =
-        !files.includes(key + '.module.ts') ||
-        requires.some((dep) => !active.has(dep))
+      const state = installed?.archived
+        ? 'archived'
+        : !files.includes(key + '.module.ts') ||
+            requires.some((dep) => !active.has(dep))
           ? 'incomplete'
           : !installed
             ? enabled
@@ -164,7 +165,7 @@ export function discoverPlugins(
       rows.push({
         id: m.id,
         title: m.labels.title,
-        state: 'incomplete',
+        state: m.archived ? 'archived' : 'incomplete',
         requires: m.requires,
         optional: m.optional ?? [],
         missing: [],

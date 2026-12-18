@@ -1,4 +1,6 @@
-import { discoverPlugins } from './plugin-discovery.js';
+import { profile } from './profile.js';
+import { inventory } from './inventory.js';
+import { planComposition, composition } from '../core/composition/plan.js';
 import { readFileSync } from 'node:fs';
 import { projectDoctor } from './project-doctor.js';
 import { auditEvidence, auditModule } from './module-audit.js';
@@ -171,6 +173,40 @@ export function registerGuide(server: McpServer) {
     },
   );
   server.registerTool(
+    'plan_composition',
+    {
+      description:
+        '离线校验业务步骤、条件、事务与补偿顺序。只预览，不注册或执行动作，不能授予权限。',
+      inputSchema: z.object({ plan: composition }).strict(),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ plan }) => {
+      const data = planComposition(plan);
+      return {
+        structuredContent: data,
+        content: [{ type: 'text', text: JSON.stringify(data) }],
+      };
+    },
+  );
+  server.registerTool(
+    'preview_profile',
+    {
+      description:
+        '按完整保留清单预览内置模块裁剪、传递依赖和停用影响。省略 modules 查当前配置，空数组裁剪全部可选模块。只读。',
+      inputSchema: z
+        .object({ modules: z.array(z.string().max(32)).max(16).optional() })
+        .strict(),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ modules }) => {
+      const data = profile(process.cwd(), modules);
+      return {
+        structuredContent: data,
+        content: [{ type: 'text', text: JSON.stringify(data) }],
+      };
+    },
+  );
+  server.registerTool(
     'discover_modules',
     {
       description:
@@ -179,7 +215,7 @@ export function registerGuide(server: McpServer) {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async () => {
-      const data = { modules: discoverPlugins(process.cwd()), readOnly: true };
+      const data = { modules: inventory(process.cwd()), readOnly: true };
       return {
         structuredContent: data,
         content: [{ type: 'text', text: JSON.stringify(data) }],

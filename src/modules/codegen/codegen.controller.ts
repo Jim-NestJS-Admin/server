@@ -1,5 +1,5 @@
 import { PermissionRegistry } from '../../core/permission/permission-registry.js';
-import { discoverPlugins } from '../../scripts/plugin-discovery.js';
+import { inventory } from '../../scripts/inventory.js';
 import { CrudSchema } from '../../core/crud/crud-schema.js';
 import { validateSpec } from './module-spec.js';
 import {
@@ -104,6 +104,7 @@ class PluginSummary {
       'disabled',
       'degraded',
       'manual',
+      'archived',
       'incomplete',
       'stale',
     ],
@@ -134,10 +135,7 @@ export class CodegenController {
   @ApiCodegenArray(PluginSummary)
   @ApiErrors(401, 403)
   plugins() {
-    return discoverPlugins(
-      process.cwd(),
-      (code) => !!this.permissions.get(code),
-    );
+    return inventory(process.cwd(), (code) => !!this.permissions.get(code));
   }
 
   @Post('field-types')

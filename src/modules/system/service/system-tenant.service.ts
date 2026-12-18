@@ -97,6 +97,7 @@ export class SystemTenantService {
       this.repos
         .for(SystemMenu)
         .query('m', manager)
+        .andWhere('m.moduleArchived = false')
         .orderBy('m.rank', 'ASC')
         .addOrderBy('m.id', 'ASC')
         .getMany(),

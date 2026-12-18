@@ -209,6 +209,9 @@ export class SystemUserRole extends BaseEntity {
 
 @Entity('sys_menu')
 export class SystemMenu extends BaseEntity {
+  /** 受管模块卸载时仅标记归档，保留原菜单 ID 和手工设置。 */
+  @Column({ type: 'boolean', default: false })
+  moduleArchived!: boolean;
   @CrudField({
     label: '菜单范围',
     dict: [
