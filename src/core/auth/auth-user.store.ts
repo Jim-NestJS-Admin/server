@@ -6,6 +6,7 @@ export interface AuthUser {
   id: string;
   /** bcrypt 哈希 */
   passwordHash: string;
+  totpCipher?: string | null;
   /** 停用的账号一律按「账号或密码错误」处理 */
   enabled: boolean;
   /** 登录后默认进入的组织；为空或不在可切换列表里时取列表第一个 */
@@ -41,6 +42,12 @@ export interface AuthProfile {
  * 用户被移出某个组织或收回该组织下全部角色时，权限守卫（T06）每次请求都会核对组织归属。
  */
 export abstract class AuthUserStore {
+  swapAuthenticator?(
+    userId: string,
+    expected: string | null,
+    next: string | null,
+    passwordHash: string,
+  ): Promise<boolean>;
   /** username 已经规范化（去首尾空格、转小写），按租户 + 规范化账号查 */
   abstract findForLogin(
     tenantId: string,

@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { EnvironmentVariables, NodeEnv } from './env.validation.js';
+import {
+  parseLogoutTargets,
+  EnvironmentVariables,
+  NodeEnv,
+} from './env.validation.js';
 import { parseOrigins, type CorsOrigins } from '../security/http-security.js';
 
 export interface AuthConfig {
@@ -20,6 +24,14 @@ export interface AuthConfig {
 /** 带类型的配置读取。业务代码不要直接读 process.env */
 @Injectable()
 export class AppConfigService {
+  get logoutTargets() {
+    return parseLogoutTargets(
+      this.config.get('OAUTH_LOGOUT_TARGETS', { infer: true }),
+    );
+  }
+  get totpKey() {
+    return this.config.get('AUTH_TOTP_KEY', { infer: true });
+  }
   get mcpOrigins() {
     return (this.config.get('MCP_ALLOWED_ORIGINS', { infer: true }) ?? '')
       .split(',')

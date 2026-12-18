@@ -44,6 +44,15 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
       clientInfo: { name: 'test', version: '1' },
     });
     await b.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    const preflight = JSON.parse(
+      await request('tools/call', { name: 'inspect_readiness', arguments: {} }),
+    );
+    expect(preflight.structuredContent).toMatchObject({
+      scope: 'offline',
+      runtimeVerified: false,
+      architecture: { violations: [] },
+    });
+    expect(JSON.stringify(preflight)).not.toContain(process.cwd());
     expect(await request('resources/list')).toContain('jim://codegen/guide');
     const json = await request('resources/read', {
       uri: 'jim://codegen/examples/supplier',

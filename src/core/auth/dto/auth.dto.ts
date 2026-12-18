@@ -124,6 +124,7 @@ export class TenantHintResult {
   rememberDays!: number[];
   @ApiPropertyOptional({ description: '已配置全局后台二次验证' })
   secondFactor?: boolean;
+  @ApiPropertyOptional() authenticatorAvailable?: boolean;
   @ApiProperty({
     enum: ['domain', 'code'],
     description:

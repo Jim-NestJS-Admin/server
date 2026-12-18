@@ -1,3 +1,6 @@
+import { rollback } from './module-rollback.js';
+import { readiness, benchmark, releaseCheck } from './readiness.js';
+import { localSetup } from './local-setup.js';
 import { profile } from './profile.js';
 import { inventory } from './inventory.js';
 import { planComposition, modulePolicy } from '../core/composition/plan.js';
@@ -34,7 +37,7 @@ import { modulePlan } from './module-plan.js';
 
 import { delivery } from './module-delivery.js';
 const help =
-  'npm run jim -- delivery [--check | --apply digest | --local digest] | sync [--module area/key --state enabled|disabled|archived] [--check | --apply digest] | compose plan.json [--policy policy.json] | profile [cms,member,file,order,supplier|none] [--apply digest] | pipeline plan.json | workflow-check flow.json | workflow [policy.json] | upgrade before.json after.json [--preview preview.json] [--check] | install <spec.json> [--requires area/key,...] [--optional area/key,...] [--adopt] [--disable | --uninstall] [--apply digest] | discover | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,file,order,supplier] [--apply]';
+  'npm run jim -- readiness | release-check <env-file> | benchmark <port> | delivery [--check | --apply digest | --local digest] | sync [--module area/key --state enabled|disabled|archived] [--check | --apply digest] | compose plan.json [--policy policy.json] | profile [cms,member,file,order,supplier|none] [--apply digest] | pipeline plan.json | workflow-check flow.json | workflow [policy.json] | rollback <HEAD-sha> [--admin] [--apply digest] | upgrade before.json after.json [--from x.y.z --to x.y.z] [--preview preview.json] [--check] | install <spec.json> [--requires area/key,...] [--optional area/key,...] [--adopt] [--disable | --uninstall] [--apply digest] | discover | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,file,order,supplier] [--setup] [--apply]';
 export function selectModules(list: string | undefined) {
   const modules = new Set(
     list === undefined ? [] : list.split(',').map((s) => s.trim()),
@@ -278,6 +281,9 @@ export function runJim(argv: string[], server = process.cwd()) {
           server,
         );
   }
+  if (cmd === 'release-check' && rest.length === 1)
+    return releaseCheck(server, rest[0]);
+  if (cmd === 'readiness' && !rest.length) return readiness(server);
   if (cmd === 'doctor') {
     const sources = projects.map((project) => {
       const root = resolve(server, '..', project);
@@ -316,16 +322,38 @@ export function runJim(argv: string[], server = process.cwd()) {
     if (rest.length !== 1) throw Error(help);
     return checkWorkflow(JSON.parse(readFileSync(rest[0]!, 'utf8')));
   }
+  if (cmd === 'rollback') {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: { admin: { type: 'boolean' }, apply: { type: 'string' } },
+    });
+    if (positionals.length !== 1) throw Error(help);
+    return rollback(
+      values.admin ? resolve(server, '..', 'admin') : server,
+      positionals[0],
+      values.apply,
+    );
+  }
   if (cmd === 'upgrade') {
     const { values, positionals } = parseArgs({
       args: rest,
       allowPositionals: true,
-      options: { preview: { type: 'string' }, check: { type: 'boolean' } },
+      options: {
+        from: { type: 'string' },
+        to: { type: 'string' },
+        preview: { type: 'string' },
+        check: { type: 'boolean' },
+      },
     });
     if (positionals.length !== 2) throw Error(help);
     const read = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
     return planUpgrade({
       before: read(positionals[0]),
+      versions:
+        values.from !== undefined || values.to !== undefined
+          ? { from: values.from, to: values.to }
+          : undefined,
       after: read(positionals[1]),
       preview: values.preview ? read(values.preview) : undefined,
       check: values.check,
@@ -378,7 +406,11 @@ export function runJim(argv: string[], server = process.cwd()) {
   const { values, positionals } = parseArgs({
     args: rest,
     allowPositionals: true,
-    options: { modules: { type: 'string' }, apply: { type: 'boolean' } },
+    options: {
+      modules: { type: 'string' },
+      setup: { type: 'boolean' },
+      apply: { type: 'boolean' },
+    },
   });
   if (positionals.length !== 1) throw Error(help);
   const sources = projects.map((project) =>
@@ -406,6 +438,7 @@ export function runJim(argv: string[], server = process.cwd()) {
     selected,
     dependencies,
     sources: summary,
+    setup: !!values.setup,
     created: false,
   };
   if (!values.apply) return result;
@@ -437,6 +470,7 @@ export function runJim(argv: string[], server = process.cwd()) {
     'shell-emulator=true\nshamefully-hoist=true\nenable-pre-post-scripts=false\nstrict-peer-dependencies=false\n',
     { flag: 'wx' },
   );
+  if (values.setup) localSetup(target);
   const config = join(target, 'server/src/examples.ts');
   const text = readFileSync(config, 'utf8');
   const next = text.replace(
@@ -460,7 +494,9 @@ export function runJim(argv: string[], server = process.cwd()) {
     [
       '# Jim · Local development / 本地开发',
       '1. server 和 admin 分别初始化 Git 并运行 pnpm install --frozen-lockfile。Use separate Git repositories. 导出 OpenAPI 后先核对并在 server 提交，再运行前端 gen:api。Commit the reviewed server contract before generating the client.',
-      '2. Copy .env.example locally. 配置独立 MySQL、测试库、Redis 和随机密钥，禁止提交 .env。确认目标后运行 pnpm bootstrap:local。',
+      values.setup
+        ? '2. Local credentials generated in server/.env. 核对隔离环境与端口后再执行 pnpm bootstrap:local，切勿提交 .env。'
+        : '2. Copy .env.example locally. 配置独立 MySQL、测试库、Redis 和随机密钥，禁止提交 .env。确认目标后运行 pnpm bootstrap:local。',
       '3. server: pnpm build && pnpm jim doctor. Start server and admin separately. 按需配置业务租户、菜单、套餐和角色。',
       '4. node dist/scripts/jim.js plan supplier --approval → inspect_module → preview_spec → review → write_spec → preview_module_sync → jim sync → audit. Review individual files before writing.',
       '5. 复核工作流、历史快照和字段权限，测试桌面、中英文及窄屏。Never grant menus automatically.',
@@ -480,7 +516,10 @@ if (
   try {
     const args = process.argv.slice(2);
     const live = args[0] === 'doctor' && args.includes('--live');
-    const result = runJim(live ? args.filter((v) => v !== '--live') : args);
+    const result =
+      args[0] === 'benchmark' && args.length === 2
+        ? await benchmark(Number(args[1]))
+        : runJim(live ? args.filter((v) => v !== '--live') : args);
     if (live && 'checks' in result && 'sources' in result) {
       const extra = await localChecks(process.cwd());
       result.checks.push(...extra);

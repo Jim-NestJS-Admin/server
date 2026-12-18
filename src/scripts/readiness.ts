@@ -1,0 +1,174 @@
+import { createRequire } from 'node:module';
+import { existsSync, readFileSync, readdirSync, lstatSync } from 'node:fs';
+import { join, posix } from 'node:path';
+import { parseEnv } from 'node:util';
+import { validateEnv, NodeEnv } from '../core/config/env.validation.js';
+import { contract, projectDoctor } from './project-doctor.js';
+
+// 仅开发命令加载编译器，生产进程无需安装 TypeScript。
+export function boundaries(server: string) {
+  const ts = createRequire(import.meta.url)(
+    'typescript',
+  ) as typeof import('typescript');
+  const counts = { server: 0, admin: 0 };
+  const violations: string[] = [];
+  const largest: { file: string; lines: number }[] = [];
+  for (const repo of ['server', 'admin'] as const) {
+    const root = join(server, '..', repo, 'src');
+    if (!existsSync(root) || lstatSync(root).isSymbolicLink()) continue;
+    function visit(dir: string) {
+      for (const entry of readdirSync(join(root, dir), {
+        withFileTypes: true,
+      })) {
+        const path = posix.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          visit(path);
+          continue;
+        }
+        if (!entry.isFile() || !/(?<!\.d)(?<!\.spec)\.(ts|vue)$/.test(path))
+          continue;
+        counts[repo]++;
+        const text = readFileSync(join(root, path), 'utf8');
+        if (repo !== 'admin' || !path.startsWith('api/'))
+          largest.push({
+            file: repo + '/src/' + path,
+            lines: text.split('\n').length,
+          });
+        if (repo === 'server' && path.startsWith('core/')) {
+          for (const ref of ts.preProcessFile(text, true, true).importedFiles) {
+            const name = ref.fileName;
+            const resolved = name.startsWith('.')
+              ? posix.join(posix.dirname(path), name)
+              : name.replace(/^(?:@|src)\//, '');
+            if (resolved.startsWith('modules/')) violations.push(path);
+          }
+        }
+      }
+    }
+    visit('');
+  }
+  return {
+    counts,
+    violations: [...new Set(violations)].sort(),
+    largest: largest
+      .sort((a, b) => b.lines - a.lines || a.file.localeCompare(b.file))
+      .slice(0, 5),
+  };
+}
+export function readiness(server: string) {
+  const doctor = projectDoctor(server);
+  const architecture = boundaries(server);
+  const blockers = doctor.checks
+    .filter((c) => c.status !== 'pass')
+    .map((c) => ({ name: c.name, fix: c.hint }));
+  if (!architecture.counts.server || !architecture.counts.admin)
+    blockers.unshift({
+      name: 'sources',
+      fix: '核对 server/src 和 admin/src 目录',
+    });
+  if (architecture.violations.length)
+    blockers.unshift({
+      name: 'core.dependencies',
+      fix: '通过注入接口隔离业务模块',
+    });
+  return {
+    scope: 'offline',
+    ready: !blockers.length,
+    runtimeVerified: false,
+    architecture,
+    blockers,
+    next:
+      blockers[0]?.fix ??
+      'inspect_module → preview_spec → review → audit_module → run_checks → browser',
+  };
+}
+
+// 在打包区验收候选配置，既不加载进进程，也不输出环境值或解析异常。
+export function releaseCheck(server: string, file: string) {
+  const admin = join(server, '..', 'admin');
+  const blockers: string[] = [];
+  try {
+    const env = validateEnv(parseEnv(readFileSync(file, 'utf8')));
+    if (
+      env.NODE_ENV !== NodeEnv.Production ||
+      env.OPENAPI_EXPORT ||
+      env.CODEGEN_ENABLED ||
+      env.SWAGGER_ENABLED ||
+      env.DB_SYNCHRONIZE
+    )
+      blockers.push('production.mode');
+    if (
+      [env.DB_PASSWORD, env.REDIS_PASSWORD, env.AUTH_JWT_SECRET].some(
+        (s) => !s || s.startsWith('change-me'),
+      )
+    )
+      blockers.push('production.credentials');
+    if (env.AUTH_TOTP_KEY && env.AUTH_TOTP_KEY === env.AUTH_JWT_SECRET)
+      blockers.push('production.keys');
+  } catch {
+    blockers.push('production.config');
+  }
+  try {
+    if (!contract(server, admin)) blockers.push('api.contract');
+  } catch {
+    blockers.push('api.contract');
+  }
+  if (!existsSync(join(server, 'dist/main.js'))) blockers.push('server.build');
+  if (!existsSync(join(admin, 'dist/index.html'))) blockers.push('admin.build');
+  return {
+    scope: 'artifacts',
+    ready: !blockers.length,
+    blockers,
+    runtimeVerified: false,
+    deployed: false,
+  };
+}
+export async function benchmark(port: number) {
+  if (!Number.isInteger(port) || port < 1024 || port > 65535)
+    throw Error('请指定本机隔离服务端口');
+  const durations: number[] = [];
+  let failures = 0;
+  const probe = async () => {
+    const start = performance.now();
+    try {
+      const result = await fetch('http://127.0.0.1:' + port + '/health', {
+        redirect: 'error',
+        signal: AbortSignal.timeout(2500),
+      });
+      if (
+        result.status !== 200 ||
+        ((await result.json()) as { status?: string }).status !== 'ok'
+      )
+        throw Error();
+      durations.push(performance.now() - start);
+    } catch {
+      failures++;
+    }
+  };
+  await probe();
+  if (failures) throw Error('健康检查失败，已停止');
+  durations.length = 0;
+  const start = performance.now();
+  await Promise.all(
+    Array.from({ length: 8 }, async () => {
+      for (let i = 0; i < 25; i++) await probe();
+    }),
+  );
+  const elapsedMs = Math.round(performance.now() - start);
+  durations.sort((a, b) => a - b);
+  const pct = (p: number) =>
+    durations.length
+      ? Number(durations[Math.ceil(p * durations.length) - 1].toFixed(2))
+      : null;
+  return {
+    scope: 'loopback-health',
+    concurrency: 8,
+    requests: 200,
+    failures,
+    elapsedMs,
+    p50Ms: pct(0.5),
+    p95Ms: pct(0.95),
+    p99Ms: pct(0.99),
+    valid: !failures,
+  };
+}

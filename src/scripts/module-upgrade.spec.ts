@@ -11,6 +11,16 @@ it('增量规划阻断破坏性修改和手改冲突，复检必须无差异', (
     nullable: true,
   });
   const input = { before, after };
+  const upgrade = (to: string) =>
+    planUpgrade({ ...input, versions: { from: '1.9.0', to } });
+  expect(upgrade('1.9.1').conflicts).toContain('version:minor');
+  expect(upgrade('1.10.0')).toMatchObject({
+    valid: true,
+    minimumBump: 'minor',
+    rollback: 'review_schema_first',
+  });
+  expect(upgrade('1.8.0').valid).toBe(false);
+  expect(() => upgrade('latest')).toThrow();
   expect(planUpgrade(input)).toMatchObject({
     valid: true,
     converged: false,

@@ -44,6 +44,8 @@ export class SystemUser extends BaseEntity {
   username: string;
   // 只允许密码专用入口写入，不声明为CRUD字段，不进入接口文档或详情。
   @Column({ type: 'varchar', length: 100, select: false }) passwordHash: string;
+  @Column({ type: 'varchar', length: 400, nullable: true, select: false })
+  totpCipher: string | null;
   @CrudField({ label: '姓名', form: { required: true } })
   @IsString()
   @Length(1, 100)

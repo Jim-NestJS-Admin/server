@@ -43,6 +43,11 @@ const toBool = ({ value }: { value: unknown }) => {
  * 新增配置项时同步写进 .env.example。
  */
 export class EnvironmentVariables {
+  @IsOptional() @IsString() OAUTH_LOGOUT_TARGETS?: string;
+  @Transform(({ value }) => (value === '' ? undefined : value))
+  @IsOptional()
+  @Matches(/^[a-fA-F0-9]{64}$/)
+  AUTH_TOTP_KEY?: string;
   @Transform(toBool) @IsOptional() @IsBoolean() OAUTH_ENABLED?: boolean;
   @Transform(toBool) @IsOptional() @IsBoolean() MCP_ENABLED?: boolean;
   @IsOptional() @IsString() MCP_ALLOWED_ORIGINS?: string;
@@ -396,6 +401,7 @@ export function validateEnv(
       );
     }
   }
+  parseLogoutTargets(env.OAUTH_LOGOUT_TARGETS);
   if (env.OAUTH_ENABLED && !env.OPENAPI_EXPORT) {
     try {
       const issuer = new URL(env.OAUTH_ISSUER ?? '');
@@ -443,4 +449,38 @@ export function validateEnv(
     }
   }
   return env;
+}
+
+export function parseLogoutTargets(raw?: string) {
+  const targets = new Map<string, string>();
+  if (!raw) return targets;
+  try {
+    const input: unknown = JSON.parse(raw);
+    if (
+      !input ||
+      typeof input !== 'object' ||
+      Array.isArray(input) ||
+      Object.keys(input).length > 32
+    )
+      throw Error();
+    for (const [id, value] of Object.entries(input)) {
+      if (!id || typeof value !== 'string') throw Error();
+      const u = new URL(value);
+      if (
+        u.protocol !== 'https:' ||
+        u.username ||
+        u.password ||
+        u.hash ||
+        u.search ||
+        u.href !== value
+      )
+        throw Error();
+      targets.set(id, u.href);
+    }
+    return targets;
+  } catch {
+    throw Error(
+      'OAUTH_LOGOUT_TARGETS 须为最多 32 项客户端 ID 与完整 HTTPS 退出地址的映射',
+    );
+  }
 }

@@ -1,3 +1,5 @@
+import { AuthenticatorService } from './authenticator.js';
+import { AuthenticatorController } from './controller/admin/authenticator.controller.js';
 import {
   Module,
   type DynamicModule,
@@ -39,8 +41,9 @@ export class AuthModule {
       module: AuthModule,
       global: true,
       imports: options.imports ?? [],
-      controllers: [AuthController, SessionController],
+      controllers: [AuthenticatorController, AuthController, SessionController],
       providers: [
+        AuthenticatorService,
         TokenService,
         SessionService,
         LoginAttempts,

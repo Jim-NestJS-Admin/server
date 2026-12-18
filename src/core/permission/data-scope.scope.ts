@@ -1,3 +1,4 @@
+import type { DataScopeGrant } from './authz-context.js';
 import { Injectable } from '@nestjs/common';
 import {
   col,
@@ -50,29 +51,42 @@ export class DataScopeCrudScope extends TenantOnlyScope {
     }
     if (!meta.dataScope || ctx.endpoint === 'system') return out;
     const a = this.authz.get();
-    if (!a) return [...out, { sql: '1 = 0', params: {} }];
-    const ds = a.dataScope;
-    if (ds.all) return out;
-    const parts: string[] = [];
-    const params: Record<string, unknown> = {};
-    const document = documentAccess(ctx, meta.permPrefix);
-    if (document) {
-      parts.push(`${col(alias, 'id')} = :__documentId`);
-      params.__documentId = document;
-    }
-    if (ds.orgIds.length) {
-      parts.push(`${col(alias, 'org_id')} IN (:...__dsOrgs)`);
-      params.__dsOrgs = [...ds.orgIds];
-    }
-    if (ds.self && ctx.userId) {
-      parts.push(`${col(alias, 'created_by')} = :__dsUser`);
-      params.__dsUser = ctx.userId;
-    }
-    out.push(
-      parts.length
-        ? { sql: `(${parts.join(' OR ')})`, params }
-        : { sql: '1 = 0', params: {} },
+    const condition = authorizedRows(
+      a?.dataScope,
+      ctx.userId,
+      alias,
+      documentAccess(ctx, meta.permPrefix),
     );
+    if (condition) out.push(condition);
     return out;
   }
+}
+
+export function authorizedRows(
+  ds: Readonly<DataScopeGrant> | undefined,
+  userId?: string | null,
+  alias?: string,
+  document?: string | null,
+): ScopeCondition | undefined {
+  if (!ds) return { sql: '1 = 0', params: {} };
+
+  if (ds.all) return;
+  const parts: string[] = [];
+  const params: Record<string, unknown> = {};
+
+  if (document) {
+    parts.push(`${col(alias, 'id')} = :__documentId`);
+    params.__documentId = document;
+  }
+  if (ds.orgIds.length) {
+    parts.push(`${col(alias, 'org_id')} IN (:...__dsOrgs)`);
+    params.__dsOrgs = [...ds.orgIds];
+  }
+  if (ds.self && userId) {
+    parts.push(`${col(alias, 'created_by')} = :__dsUser`);
+    params.__dsUser = userId;
+  }
+  return parts.length
+    ? { sql: `(${parts.join(' OR ')})`, params }
+    : { sql: '1 = 0', params: {} };
 }

@@ -1,3 +1,4 @@
+import { authorizedRows } from '../permission/data-scope.scope.js';
 import { Body, HttpCode, Injectable, Post } from '@nestjs/common';
 import {
   ApiBody,
@@ -119,15 +120,12 @@ export class CompositionController {
       throw crudErrors.notFound();
     const query = this.repos.for(CompositionRun).query('r', manager);
     if (operations) {
-      const scope = this.authz.get()?.dataScope;
-      if (scope?.all) return query;
-      const parts: string[] = [];
-      if (scope?.self) parts.push('r.createdBy = :owner');
-      if (scope?.orgIds.length) parts.push('r.orgId IN (:...orgs)');
-      return query.andWhere(
-        parts.length ? '(' + parts.join(' OR ') + ')' : '1=0',
-        { owner: actor.userId, orgs: scope?.orgIds },
+      const filter = authorizedRows(
+        this.authz.get()?.dataScope,
+        actor.userId,
+        'r',
       );
+      return filter ? query.andWhere(filter.sql, filter.params) : query;
     }
     return query.andWhere('r.createdBy = :owner AND r.orgId <=> :org', {
       owner: actor.userId,
