@@ -1,7 +1,8 @@
 # 业务模块开发
 ## approval 单据审批
-在代码生成的「选项」中开启业务单据审批。主表需有非空布尔字段 enabled，组织数据范围和软删除自动启用。只选择审批人确实需要的公开字段。主表 1–20 项，单张明细表 3–20 项。数量选整数，单价选两位小数金额。服务器重新计算行小计和总额，申请人不能审批自己的明细单据。
-参考 jim://codegen/examples/supply。reviewFields 控制主表，reviewLines.fields 控制明细，quantity 与 unitPrice 必须同时被选中。驳回重提后核对两次送审快照。
+在代码生成的「选项」中开启业务单据审批。主表保留必填布尔字段 enabled、组织范围和软删除。reviewFields 选择 1–20 个必要的公开字段。单张明细表的 reviewLines.fields 应列出不重复、非空、公开的字段。
+非金额单据选择 1–20 项，省略 quantity 和 unitPrice。设备巡检示例 jim://codegen/examples/inspection 使用 item 和 result。在 server 运行 pnpm jim plan .agents/skills/jim-crud/references/inspection.json --approval。
+核价单据选择 3–20 项，必须同时选中并映射整数 quantity 与两位小数金额 unitPrice。参考 jim://codegen/examples/supply。服务器计算行小计和总额。两类明细均禁止自审，驳回重提后应核对两次送审快照。
 ## generator 生成与安装
 先 module_dependencies 查看依赖，例如 member 需要 cms。用 inspect_module 或 pnpm jim plan spec.json 核对 installation.steps。--approval 只附加接入建议，生成审批需要显式设置 reviewFields。离线工具不会读取数据库。
 用开发环境的 preview_spec 复核差异。仅经确认后将同一规格和指纹交给 write_spec。登记模块、迁移、菜单、导航与双语文案，更新 OpenAPI 和客户端。迁移执行和权限变更需独立授权。

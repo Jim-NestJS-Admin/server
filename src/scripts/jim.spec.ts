@@ -339,3 +339,19 @@ it('只有同一个干净开发分支的单模块提交能按摘要回退，不�
   expect(git('rev-parse', 'HEAD')).toBe(hash);
   expect(() => runJim([...args, '--apply', preview.digest], root)).toThrow();
 }, 20000);
+
+it('无 Git 历史不能通过工作区检查', () => {
+  const root = mkdtempSync(join(tmpdir(), 'jim-unversioned-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  for (const repo of ['server', 'admin']) mkdirSync(join(root, repo));
+  expect(runJim(['doctor'], join(root, 'server'))).toMatchObject({
+    ready: false,
+    checks: expect.arrayContaining([
+      expect.objectContaining({
+        name: 'git.clean',
+        status: 'skipped',
+        hint: expect.stringContaining('server、admin'),
+      }),
+    ]),
+  });
+});

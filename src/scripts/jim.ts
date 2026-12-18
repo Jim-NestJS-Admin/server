@@ -341,17 +341,26 @@ export function runJim(argv: string[], server = process.cwd()) {
     });
     const audit = rest.length ? runJimAudit(rest, server) : undefined;
     const report = projectDoctor(server, audit);
-    const clean = !sources.some((s) => s.dirty);
+    const missing = sources.filter((s) => !s.versioned).map((s) => s.project);
+    const clean = !missing.length && !sources.some((s) => s.dirty);
     report.checks.push(
-      clean
-        ? { name: 'git.clean', status: 'pass' }
-        : {
+      missing.length
+        ? {
             name: 'git.clean',
-            status: 'fail',
-            hint: sources.some((s) => s.revision === null)
-              ? '仓库尚无提交，请先审查并完成首次提交'
-              : '存在已跟踪文件修改，请先审查差异再初始化项目',
-          },
+            status: 'skipped',
+            hint:
+              missing.join('、') +
+              ' 未初始化 Git，请分别建仓并审查首次提交后再检查。',
+          }
+        : clean
+          ? { name: 'git.clean', status: 'pass' }
+          : {
+              name: 'git.clean',
+              status: 'fail',
+              hint: sources.some((s) => s.revision === null)
+                ? '仓库尚无提交，请先审查并完成首次提交'
+                : '存在已跟踪文件修改，请先审查差异再初始化项目',
+            },
     );
     return {
       ...report,

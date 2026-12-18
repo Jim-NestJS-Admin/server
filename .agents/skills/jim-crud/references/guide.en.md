@@ -1,7 +1,8 @@
 # Module development
 ## approval Document approval
-Enable document approval in Options. Use a required boolean named enabled. Organization scope and soft deletion are enabled automatically. Choose only required public fields reviewers need. Select 1–20 header fields and 3–20 fields in a single child table. Map an integer quantity and a two-decimal money unit price. The server calculates totals and prevents self-review of itemized documents.
-Read jim://codegen/examples/supply. Use reviewFields for the header and reviewLines.fields for lines. Include both quantity and unitPrice. Compare snapshots after rejection and resubmission.
+Enable approval in Options. Keep a required enabled boolean, organization scope and soft deletion. Choose 1–20 public reviewFields on the header. The single child table must have distinct, required public reviewLines.fields.
+For unpriced lines, select 1–20 fields and omit quantity and unitPrice. The equipment inspection example jim://codegen/examples/inspection uses item and result. Run pnpm jim plan .agents/skills/jim-crud/references/inspection.json --approval in server.
+For priced lines, select 3–20 fields including both an integer quantity and a two-decimal money unitPrice. See jim://codegen/examples/supply. The server calculates totals. Both variants prevent self-review. Compare both snapshots after rejection and resubmission.
 ## generator Generate and install
 Check module_dependencies first. For example, member requires cms. Read installation.steps with inspect_module or pnpm jim plan spec.json. The --approval flag only requests advice. Set reviewFields to generate approval. Offline tools never access a database.
 Inspect preview_spec in development. Only after approval, send the unchanged specification and fingerprint to write_spec. Register the module, migrations, menu, navigation and translations. Regenerate OpenAPI and the client. Obtain separate approval for migrations and permission changes.

@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "moduleName": "equipment",
+  "businessName": "inspection",
+  "title": "设备巡检单",
+  "permissionPrefix": "equipment:inspection",
+  "tableName": "equipment_inspection",
+  "template": "masterDetail",
+  "options": {
+    "scopeEnabled": true,
+    "deleteMode": "soft",
+    "exportEnabled": false,
+    "reviewFields": [
+      "inspectionNo",
+      "inspector"
+    ],
+    "reviewLines": {
+      "fields": [
+        "item",
+        "result"
+      ]
+    },
+    "importFields": [
+      "inspectionNo",
+      "inspector"
+    ],
+    "importDetails": [
+      "item",
+      "result"
+    ]
+  },
+  "fields": [
+    {
+      "property": "inspectionNo",
+      "column": "inspection_no",
+      "label": "巡检编号",
+      "type": "string",
+      "length": 64,
+      "unique": true
+    },
+    {
+      "property": "inspector",
+      "column": "inspector",
+      "label": "巡检人",
+      "type": "string",
+      "length": 64
+    },
+    {
+      "property": "enabled",
+      "column": "enabled",
+      "label": "启用",
+      "type": "boolean",
+      "defaultValue": true
+    }
+  ],
+  "children": [
+    {
+      "tableName": "equipment_line",
+      "foreignKey": "inspectionId",
+      "title": "巡检明细",
+      "fields": [
+        {
+          "property": "item",
+          "column": "item",
+          "label": "巡检项目",
+          "type": "string",
+          "length": 100
+        },
+        {
+          "property": "result",
+          "column": "result",
+          "label": "巡检结果",
+          "type": "string",
+          "length": 200
+        }
+      ]
+    }
+  ]
+}

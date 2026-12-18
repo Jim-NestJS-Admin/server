@@ -1,3 +1,4 @@
+import { readGuide } from './local-guide.js';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { validateSpec } from '../modules/codegen/module-spec.js';
 import { LocalCodegenTools } from '../modules/codegen/local-tools.js';
@@ -160,6 +161,23 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
     expect(
       validateSpec(JSON.parse(JSON.parse(supply).contents[0].text)),
     ).toEqual([]);
+    for (const lang of ['zh', 'en'] as const)
+      expect(readGuide('approval', lang).text).toContain(
+        'jim://codegen/examples/inspection',
+      );
+    const inspection = await request('resources/read', {
+      uri: 'jim://codegen/examples/inspection',
+    });
+    for (const [resource, priced] of [
+      [inspection, false],
+      [supply, true],
+    ] as const) {
+      const spec = JSON.parse(JSON.parse(resource).contents[0].text);
+      const plan = modulePlan(spec, true);
+      if (!plan.valid) throw Error('随附审批规格不合法');
+      expect(plan.document.checks.includes('totals')).toBe(priced);
+      expect(plan.document.preventSelfReview).toBe(true);
+    }
     const diagnosis = JSON.parse(
       await request('tools/call', { name: 'diagnose_delivery', arguments: {} }),
     );
