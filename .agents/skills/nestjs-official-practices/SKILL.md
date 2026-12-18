@@ -5,7 +5,9 @@ description: Use NestJS official documentation when designing, implementing, rev
 
 # NestJS 官方开发实践
 
-先读项目的 `docs/AGENTS.md`、`docs/ARCHITECTURE.md`、`docs/TASKS.md`、`docs/FEATURES.md` 和 `server/AGENTS.md`，核对 `server/package.json` 与锁文件的实际版本。按本次改动查对应官方页面。涉及框架 API、模块行为或新增依赖时，核对官方文档和项目版本的兼容性。需要实现细节时，查看官方包源码或官方示例。
+原项目先读 `docs/AGENTS.md`、`docs/ARCHITECTURE.md`、`docs/TASKS.md`、`docs/FEATURES.md` 和 `server/AGENTS.md`。若为 `jim init` 导出的独立项目，根目录有 `jim-project.json` 且未附带 `docs/`，先读根目录的 `START.md`、`server/AGENTS.md` 和 `server/README.md`。
+
+核对 `server/package.json` 与锁文件的实际版本。按本次改动查对应官方页面。涉及框架 API、模块行为或新增依赖时，核对官方文档和项目版本的兼容性。需要实现细节时，查看官方包源码或官方示例。
 
 官方教程用于核对设计和验证方法。项目继续沿用已确认的 TypeORM、MySQL、租户上下文和权限机制。教程里的替代数据库、ORM、校验库或认证栈，只有在当前任务确实需要切换时才评估。
 
