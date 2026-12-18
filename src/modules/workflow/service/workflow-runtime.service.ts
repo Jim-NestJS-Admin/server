@@ -1,3 +1,4 @@
+import { attendancePeriod } from './attendance-period.js';
 import { WorkflowDocumentReader } from './workflow-document-reader.js';
 import { checkReviewer, NO_SELF_REVIEW } from './node-hooks.js';
 import { rewindPlan } from './workflow-rewind.js';
@@ -1329,7 +1330,11 @@ export class WorkflowRuntimeService {
       (approvedBy[task.nodeId] ??= []).push(task.assigneeId);
     if (signal && approver) (approvedBy[signal.nodeId] ??= []).push(approver);
     const effectiveValues = { ...values, ...instance.formChanges };
-    const attendance = this.attendancePeriod(instance, effectiveValues);
+    const attendance = attendancePeriod(
+      instance,
+      () => this.reader.formSubmission(instance),
+      effectiveValues,
+    );
     const advanced = await advanceWorkflow({
       code: instance.code,
       revision: instance.revision,
@@ -1354,56 +1359,6 @@ export class WorkflowRuntimeService {
   }
 
   // 发起、重提和节点补填均使用这次推进的主单快照，避免回写时再读一版。
-  private attendancePeriod(
-    instance: WorkflowInstance,
-    values: Record<string, unknown>,
-  ): WorkflowOutbox['attendance'] {
-    const { attendanceDateField: start, attendanceEndDateField: end } =
-      instance.designer;
-    if (!start) return null;
-    const readDate = (field: string) => {
-      const date = values[field];
-      if (
-        typeof date !== 'string' ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
-        !Number.isFinite(Date.parse(date)) ||
-        new Date(date).toISOString().slice(0, 10) !== date ||
-        date < '1000-01-01'
-      )
-        throw crudErrors.badRequest('请填写有效的考勤日期');
-      return date;
-    };
-    const period = values[start];
-    if (
-      period &&
-      typeof period === 'object' &&
-      'automatic' in period &&
-      'start' in period &&
-      'end' in period &&
-      typeof period.start === 'string' &&
-      typeof period.end === 'string'
-    ) {
-      return {
-        date: period.start.slice(0, 10),
-        endDate: period.end.slice(0, 10),
-        applicantId: instance.applicantId,
-        submissionId: this.reader.formSubmission(instance),
-        orgId: instance.applicantOrgId,
-      };
-    }
-    const date = readDate(start);
-    const endDate = end ? readDate(end) : undefined;
-    if (endDate && endDate < date)
-      throw crudErrors.badRequest('请假结束日期不能早于开始日期');
-    return {
-      date,
-      ...(endDate ? { endDate } : {}),
-      applicantId: instance.applicantId,
-      submissionId: this.reader.formSubmission(instance),
-      orgId: instance.applicantOrgId,
-    };
-  }
-
   private async sync(
     instance: WorkflowInstance,
     advanced: WorkflowAdvance & { attendance: WorkflowOutbox['attendance'] },

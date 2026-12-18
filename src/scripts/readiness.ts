@@ -95,9 +95,27 @@ export function readiness(server: string) {
 }
 
 // 在打包区验收候选配置，既不加载进进程，也不输出环境值或解析异常。
-export function releaseCheck(server: string, file: string) {
+export function releaseCheck(
+  server: string,
+  file: string,
+  samples?: { baseline: string; current: string },
+) {
   const admin = join(server, '..', 'admin');
   const blockers: string[] = [];
+  let performanceCheck: ReturnType<typeof compareBenchmark> | undefined;
+  if (samples) {
+    try {
+      const sample = (path: string) =>
+        JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''));
+      performanceCheck = compareBenchmark(
+        sample(samples.current),
+        sample(samples.baseline),
+      );
+      if (!performanceCheck.valid) blockers.push('benchmark.regression');
+    } catch {
+      blockers.push('benchmark.invalid');
+    }
+  }
   try {
     const env = validateEnv(parseEnv(readFileSync(file, 'utf8')));
     if (
@@ -128,10 +146,39 @@ export function releaseCheck(server: string, file: string) {
   if (!existsSync(join(admin, 'dist/index.html'))) blockers.push('admin.build');
   return {
     scope: 'artifacts',
+    ...(performanceCheck ? { performanceCheck } : {}),
     ready: !blockers.length,
     blockers,
     runtimeVerified: false,
     deployed: false,
+  };
+}
+export function compareBenchmark(current: unknown, baseline: unknown) {
+  const p95 = (value: unknown) => {
+    const v = value as Record<string, unknown>;
+    if (
+      !v ||
+      v.scope !== 'loopback-health' ||
+      v.requests !== 200 ||
+      v.concurrency !== 8 ||
+      v.failures !== 0 ||
+      v.valid !== true ||
+      typeof v.p95Ms !== 'number' ||
+      !Number.isFinite(v.p95Ms) ||
+      v.p95Ms <= 0
+    )
+      throw Error('需要同口径且无失败的本机健康检查样本');
+    return v.p95Ms;
+  };
+  const now = p95(current),
+    before = p95(baseline);
+  const limit = Math.max(before * 1.25, before + 5);
+  return {
+    baselineMs: before,
+    currentMs: now,
+    limitMs: limit,
+    deltaPercent: Number(((now / before - 1) * 100).toFixed(2)),
+    valid: now <= limit,
   };
 }
 export async function benchmark(port: number) {

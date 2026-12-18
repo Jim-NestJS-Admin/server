@@ -30,6 +30,25 @@ export function modulePlan(input: unknown, approval = false) {
   return {
     valid: true as const,
     component,
+    spreadsheet: {
+      enabled: !!c.options?.importFields,
+      fields: c.options?.importFields ?? [],
+      permission: c.permPrefix + ':add',
+      candidates:
+        c.template === 'single'
+          ? c.fields
+              .filter(
+                (f) =>
+                  !f.fieldPerm &&
+                  ['string', 'text', 'boolean', 'int'].includes(f.type),
+              )
+              .map((f) => f.name)
+          : [],
+      maxRows: 5000,
+      maxKB: 640,
+      steps: ['template', 'preview', 'submit', 'status', 'download'],
+      confirmationRequired: true,
+    },
     installation: {
       version: 1,
       mode: 'preview',

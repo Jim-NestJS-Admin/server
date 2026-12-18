@@ -536,6 +536,30 @@ export class BaseService<T extends BaseEntity> {
     return this.addWithTransaction(data, children);
   }
 
+  importColumns() {
+    const ctx = this.crud.context.current();
+    if (
+      ctx.endpoint !== 'admin' ||
+      ctx.ignoreTenant ||
+      this.crud.authz.get()?.permission !== this.meta.permPrefix + ':add'
+    )
+      return [];
+    const allowed = this.fieldAccess({
+      orgId: ctx.orgId,
+      createdBy: ctx.userId,
+    });
+    return (this.meta.importFields ?? []).flatMap((key) => {
+      const f = this.meta.fields.find((x) => x.property === key);
+      return f && allowed?.(key).state === 'editable' ? [f] : [];
+    });
+  }
+  async importRow(data: Partial<T>, manager: EntityManager) {
+    const allowed = this.importColumns().map((f) => f.property);
+    if (!allowed.length || Object.keys(data).some((k) => !allowed.includes(k)))
+      throw crudErrors.notFound();
+    await this.addWithTransaction(data, undefined, manager);
+  }
+
   protected async addWithTransaction(
     data: Partial<T>,
     children?: unknown,

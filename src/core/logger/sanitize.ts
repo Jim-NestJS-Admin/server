@@ -7,7 +7,7 @@ export const CENSOR = '[已隐去]';
 
 /** 字段名包含这些词就隐去（不区分大小写） */
 const SENSITIVE_KEY =
-  /pass(word|wd)?$|^pwd$|secret|token|api[-_]?key|authorization|cookie|session|id[-_]?card|credential|recovery[-_]?(codes?|digests?)|private[-_]?key|signature|captcha|^altcha$/i;
+  /pass(word|wd)?$|^pwd$|secret|token|api[-_]?key|authorization|cookie|session|id[-_]?card|credential|recovery[-_]?(codes?|digests?)|private[-_]?key|signature|captcha|^altcha$|^workbookBase64$/i;
 /** URL 查询参数里额外按敏感处理的名字（OAuth2 授权码、票据等） */
 const SENSITIVE_QUERY = new Set([
   'code',

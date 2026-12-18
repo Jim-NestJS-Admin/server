@@ -190,6 +190,12 @@ export function CrudController<T extends BaseEntity>(
         )[spec.method];
         if (typeof base !== 'function')
           throw new Error(`${target.name} 必须继承 BaseController`);
+        if (
+          meta.importFields &&
+          spec.method === 'add' &&
+          base !== BaseController.prototype.add
+        )
+          throw Error('自定义新增控制器不允许通用导入');
         if (spec.method === 'page' && base === BaseController.prototype.page)
           meta.standardPage = true;
         Object.defineProperty(proto, spec.method, {
@@ -247,7 +253,11 @@ export function CrudController<T extends BaseEntity>(
       for (const d of decorators) d(proto, spec.method, descriptor);
     }
 
-    Reflect.defineMetadata(CRUD_RESOURCE, { options, meta }, target);
+    Reflect.defineMetadata(
+      CRUD_RESOURCE,
+      { options, meta, addBody: dtos.AddBody },
+      target,
+    );
     ApiTags(`${meta.prefix} ${label}`)(target);
     AdminController(meta.prefix)(target);
   };

@@ -21,14 +21,24 @@ import {
 } from './service/task.service.js';
 import { DispatchService } from './service/dispatch.service.js';
 
+import { ImportController } from './controller/admin/import.controller.js';
+import { ImportService } from './service/import.service.js';
+import { ImportJob } from './entity/import-job.js';
 @Module({
   imports: [
-    TypeOrmModule.forFeature([TaskPlan, TaskRun]),
+    TypeOrmModule.forFeature([TaskPlan, TaskRun, ImportJob]),
     IntegrationModule,
     NotifyModule,
   ],
-  providers: [TaskService, TaskCatalog, DispatchService, PlanList, RunList],
-  exports: [TaskService, DispatchService, PlanList, RunList],
+  providers: [
+    ImportService,
+    TaskService,
+    TaskCatalog,
+    DispatchService,
+    PlanList,
+    RunList,
+  ],
+  exports: [ImportService, TaskService, DispatchService, PlanList, RunList],
 })
 export class TaskCoreModule {}
 
@@ -37,11 +47,20 @@ const queueName = 'scheduled-tasks';
 export class TaskWorker extends WorkerHost {
   constructor(
     private dispatch: DispatchService,
+    private imports: ImportService,
     @InjectQueue(queueName) private queue: Queue,
   ) {
     super();
   }
   async process(job: Job<{ tenantId: string; id: string }>) {
+    if (job.name === 'import') {
+      await this.imports.execute(
+        job.data.tenantId,
+        job.data.id,
+        job.attemptsMade + 1 >= (job.opts.attempts ?? 1),
+      );
+      return;
+    }
     if (job.name === 'tick') {
       await this.dispatch.eachTenant(async (tenantId) => {
         const runs = await this.dispatch.due();
@@ -53,6 +72,19 @@ export class TaskWorker extends WorkerHost {
               opts: { jobId: 't-' + tenantId + '-' + r.id },
             })),
           );
+        for (const id of await this.imports.pending()) {
+          await this.queue.add(
+            'import',
+            { tenantId, id },
+            {
+              jobId: 'i-' + tenantId + '-' + id,
+              attempts: 3,
+              backoff: { type: 'exponential', delay: 3000 },
+              removeOnComplete: true,
+              removeOnFail: true,
+            },
+          );
+        }
       });
     } else if (job.name === 'execute')
       await this.dispatch.execute(job.data.tenantId, job.data.id);
@@ -65,6 +97,7 @@ class ScheduleRecovery {
     @InjectQueue(queueName) private queue: Queue,
     private dispatch: DispatchService,
     private tasks: TaskService,
+    private imports: ImportService,
   ) {}
   onApplicationBootstrap() {
     return this.reconcile();
@@ -85,6 +118,7 @@ class ScheduleRecovery {
           },
         );
       await this.dispatch.eachTenant(() => this.tasks.catalog.ensureDefault());
+      await this.dispatch.eachTenant(() => this.imports.purgeExpired());
     } catch {
       Logger.error('任务调度器初始化失败，将自动重试', 'TaskScheduler');
     } finally {
@@ -120,6 +154,6 @@ export class TaskQueueModule {}
       (env) => env.NODE_ENV !== 'test' && env.OPENAPI_EXPORT !== 'true',
     ),
   ],
-  controllers: [TaskController, TaskRunController],
+  controllers: [TaskController, TaskRunController, ImportController],
 })
 export class TaskModule {}
