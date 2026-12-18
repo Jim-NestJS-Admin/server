@@ -1,3 +1,4 @@
+import { pluginRevision, plugins } from '../plugins.js';
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { BusinessException } from '../exceptions/business.exception.js';
 import { ErrorCode } from '../exceptions/error-code.js';
@@ -108,8 +109,29 @@ export class PermissionService {
    * 租户能用的菜单（契约 tenant.md 第 5 节）：平台用全部；租户去掉平台专用菜单和套餐外的菜单。
    * 菜单数据本身由 PermissionSource 提供（多租户后是平台统一的一份）。
    */
+  private async availableMenus(tenantId: string) {
+    const rows = await this.source.loadMenus(tenantId);
+    // 仅清理生成目录下已移除的页面和按钮，保留原菜单记录和人工配置。
+    const roots = new Set(
+      rows
+        .filter((m) => m.type === 'directory' && m.path === '/business')
+        .map((m) => m.id),
+    );
+    const pages = new Set(
+      rows
+        .filter((m) => m.parentId && roots.has(m.parentId) && m.type === 'page')
+        .map((m) => m.id),
+    );
+    return rows.filter(
+      (m) =>
+        !m.permission ||
+        (plugins.allows(m.permission) &&
+          (!(pages.has(m.id) || (m.parentId && pages.has(m.parentId))) ||
+            !!this.registry.get(m.permission))),
+    );
+  }
   async menusFor(tenantId: string): Promise<MenuNode[]> {
-    const menus = await this.source.loadMenus(tenantId);
+    const menus = await this.availableMenus(tenantId);
     if (tenantId === PLATFORM_TENANT_ID) return menus;
     const allowed = await this.tenants.packageMenuIds(tenantId);
     const inPackage = allowed ? new Set(allowed) : null;
@@ -124,9 +146,10 @@ export class PermissionService {
    * 没挂在任何菜单上的码（导出、字段权限配置等）不受套餐限制，仍按角色授予。platform:* 永远不给租户。
    */
   async packageCodes(tenantId: string): Promise<string[]> {
-    const menus = await this.source.loadMenus(tenantId);
+    const menus = await this.availableMenus(tenantId);
     const all = new Set<string>();
-    for (const p of this.registry.all()) all.add(p.code);
+    for (const p of this.registry.all())
+      if (plugins.allows(p.code)) all.add(p.code);
     for (const m of menus) if (m.permission) all.add(m.permission);
     if (tenantId === PLATFORM_TENANT_ID) return [...all].sort();
     const usable = new Set(
@@ -224,6 +247,7 @@ export class PermissionService {
       userId,
       orgId ?? NO_ORG,
       `v${version}`,
+      pluginRevision,
     );
     const cached = await this.redis.call((r) => r.get(key));
     if (cached) return { authz: JSON.parse(cached) as UserAuthz, version };
@@ -307,6 +331,7 @@ export class PermissionService {
    * 当前组织里已经没有角色（被移出组织、角色被收回）：401，前端刷新失败后回登录页重新选组织。
    */
   async authorize(code: string): Promise<void> {
+    if (!plugins.allows(code)) throw forbidden();
     const { tenantId, userId, orgId } = this.context.current();
     if (!userId) throw unauthorized();
     const { authz } = await this.load(tenantId, userId, orgId);
@@ -364,7 +389,7 @@ export class PermissionService {
       for (const c of authz.allowed ?? (await this.packageCodes(tenantId)))
         codes.add(c);
     for (const r of authz.roles) for (const p of r.perms) codes.add(p);
-    return { codes: [...codes].sort(), version };
+    return { codes: [...codes].filter(plugins.allows).sort(), version };
   }
 
   /** 菜单树（不含按钮）+ 权限码 + 授权版本（契约 sessionMenu） */

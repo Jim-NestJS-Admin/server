@@ -1,3 +1,4 @@
+import { plugins } from '../core/plugins.js';
 import { installedMigrations } from '../installed.js';
 import { examples } from '../examples.js';
 import { WorkflowSnapshot1814906215545 } from '../database/migrations/1814906215545-WorkflowSnapshot.js';
@@ -416,6 +417,28 @@ async function seedMenus(
 
   // 代码生成器生成的模块：放在「业务模块」目录下
   const usable = generated.filter(({ menu }) => {
+    const installed = plugins.entries.find((m) => m.id === menu.page.component);
+    if (installed && !installed.enabled) return false;
+    if (installed?.resources) {
+      const { path, permissions } = installed.resources;
+      if (
+        path !== menu.page.path ||
+        JSON.stringify(permissions) !==
+          JSON.stringify([
+            menu.page.permission,
+            ...menu.buttons.map((b) => b.permission),
+          ]) ||
+        permissions.some((p) => !codes.has(p))
+      )
+        throw Error('模块登记或权限声明不一致 ' + installed.id);
+      const previous = byPath.get(path);
+      if (
+        previous &&
+        (previous.component !== installed.id ||
+          previous.permission !== menu.page.permission)
+      )
+        throw Error('菜单路径已占用 ' + path);
+    }
     if (codes.has(menu.page.permission)) return true;
     stats.skipped.push(menu.page.title);
     return false;

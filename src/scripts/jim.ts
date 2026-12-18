@@ -1,3 +1,4 @@
+import { discoverPlugins } from './plugin-discovery.js';
 import 'reflect-metadata';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
@@ -30,7 +31,7 @@ import { planUpgrade } from './module-upgrade.js';
 import { modulePlan } from './module-plan.js';
 
 const help =
-  'npm run jim -- pipeline plan.json | workflow-check flow.json | workflow [policy.json] | upgrade before.json after.json [--preview preview.json] [--check] | install <spec.json> [--requires area/key,...] [--optional area/key,...] [--adopt] [--disable | --uninstall] [--apply digest] | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,order,supplier] [--apply]';
+  'npm run jim -- pipeline plan.json | workflow-check flow.json | workflow [policy.json] | upgrade before.json after.json [--preview preview.json] [--check] | install <spec.json> [--requires area/key,...] [--optional area/key,...] [--adopt] [--disable | --uninstall] [--apply digest] | discover | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,order,supplier] [--apply]';
 export function selectModules(list: string | undefined) {
   const modules = new Set(
     list === undefined ? [] : list.split(',').map((s) => s.trim()),
@@ -144,6 +145,10 @@ export function runJim(argv: string[], server = process.cwd()) {
       prompt: 'review-submission',
       automaticConfirmation: false,
     };
+  }
+  if (cmd === 'discover') {
+    if (rest.length) throw Error(help);
+    return { modules: discoverPlugins(server), readOnly: true };
   }
   if (cmd === 'modules') {
     if (rest.length > 1) throw Error(help);

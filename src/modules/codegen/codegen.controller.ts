@@ -1,3 +1,5 @@
+import { PermissionRegistry } from '../../core/permission/permission-registry.js';
+import { discoverPlugins } from '../../scripts/plugin-discovery.js';
 import { CrudSchema } from '../../core/crud/crud-schema.js';
 import { validateSpec } from './module-spec.js';
 import {
@@ -91,11 +93,52 @@ class SaveBody {
 /**
  * 代码生成（T21）：只在开发环境且 CODEGEN_ENABLED=true 时注册（AppModule 里按配置装配），生产环境没有这些接口。
  */
+class PluginSummary {
+  @ApiProperty() id!: string;
+  @ApiProperty() title!: string;
+  @ApiProperty() path!: string;
+  @ApiProperty({
+    enum: [
+      'discovered',
+      'enabled',
+      'disabled',
+      'degraded',
+      'manual',
+      'incomplete',
+      'stale',
+    ],
+  })
+  state!: string;
+  @ApiProperty({ type: [String] }) requires!: string[];
+  @ApiProperty({ type: [String] }) optional!: string[];
+  @ApiProperty({ type: [String] }) missing!: string[];
+  @ApiProperty({ type: [String] }) blocked!: string[];
+  @ApiProperty({ type: [String] }) permissions!: string[];
+  @ApiProperty({ type: [String] }) dictionaries!: string[];
+}
 @ApiTags('dev 代码生成')
 @ApiBearerAuth()
 @AdminController('dev/codegen')
 export class CodegenController {
-  constructor(private readonly codegen: CodegenService) {}
+  constructor(
+    private readonly codegen: CodegenService,
+    private readonly permissions: PermissionRegistry,
+  ) {}
+  @Post('plugins')
+  @HttpCode(200)
+  @Perms('dev:codegen:list')
+  @ApiOperation({
+    operationId: 'devCodegenPlugins',
+    summary: '只读核对业务模块和依赖',
+  })
+  @ApiCodegenArray(PluginSummary)
+  @ApiErrors(401, 403)
+  plugins() {
+    return discoverPlugins(
+      process.cwd(),
+      (code) => !!this.permissions.get(code),
+    );
+  }
 
   @Post('field-types')
   @HttpCode(200)

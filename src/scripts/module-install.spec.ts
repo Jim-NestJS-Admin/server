@@ -1,3 +1,5 @@
+import { discoverPlugins } from './plugin-discovery.js';
+import { resolvePlugins } from '../core/plugin-contract.js';
 import {
   mkdirSync,
   mkdtempSync,
@@ -43,6 +45,35 @@ it('安装预览不写入，过期摘要不生效，重复安装与停用保留�
   });
   for (const f of renderServer(specToConfig(spec), 1814906215600))
     put('server/' + f.path, f.content);
+  expect(discoverPlugins(server)[0]).toMatchObject({
+    state: 'discovered',
+    id: 'studio/widget',
+  });
+  const descriptor = 'server/src/modules/studio/widget.plugin.json';
+  const config = {
+    version: 1,
+    optional: ['extras/stock'],
+    gates: [{ permission: 'studio:widget:add', needs: 'extras/stock' }],
+    dictionaries: [
+      {
+        code: 'sys.plugin.studio.widget.status',
+        name: '状态',
+        items: [{ value: 'a', label: '可用' }],
+      },
+    ],
+  };
+  put('server/src/modules/studio/broken.menu.json', '{bad');
+  expect(discoverPlugins(server)).toMatchObject([
+    { id: 'studio/broken', state: 'incomplete', permissions: [] },
+    { id: 'studio/widget', state: 'discovered' },
+  ]);
+  rmSync(join(server, 'src/modules/studio/broken.menu.json'));
+  const stalePlan = installation(server, spec);
+  put(descriptor, JSON.stringify(config));
+  expect(() => installation(server, spec, { apply: stalePlan.digest })).toThrow(
+    /预览/,
+  );
+  expect(() => installation(server, spec, { optional: [] })).toThrow(/冲突/);
   const events: unknown[] = [];
   const record = (entry: unknown) => {
     events.push(entry);
@@ -64,6 +95,17 @@ it('安装预览不写入，过期摘要不生效，重复安装与停用保留�
       apply: installation(server, spec, { disable }).digest,
     });
   expect(apply().applied).toBe(true);
+  const registry = () =>
+    resolvePlugins(JSON.parse(readFileSync(join(root, outputs[0]), 'utf8')));
+  expect(discoverPlugins(server)[0]).toMatchObject({
+    state: 'degraded',
+    missing: ['extras/stock'],
+    blocked: ['studio:widget:add'],
+  });
+  expect(registry().allows('studio:widget:add')).toBe(false);
+  expect(registry().allows('studio:widget:page')).toBe(true);
+  expect(registry().dictionaries.size).toBe(1);
+  expect(discoverPlugins(server, () => false)[0].state).toBe('stale');
   expect(auditModule(spec, false, undefined, server)).toMatchObject({
     checks: { migrations: true, appModule: true },
   });
@@ -78,11 +120,46 @@ it('安装预览不写入，过期摘要不生效，重复安装与停用保留�
     installation(server, spec, { requires: ['missing/item'] }),
   ).toThrow(/未知/);
   expect(apply(true).module.enabled).toBe(false);
+  expect(registry().allows('studio:widget:page')).toBe(false);
+  expect(registry().dictionaries.size).toBe(0);
+  expect(discoverPlugins(server)[0].state).toBe('disabled');
   expect(readFileSync(join(root, view), 'utf8')).toBe('v2');
   expect(auditModule(spec, false, undefined, server)).toMatchObject({
     checks: { migrations: false, appModule: false },
   });
   expect(apply().module.enabled).toBe(true);
+  expect(registry().dictionaries.size).toBe(1);
+  const item = registry().entries[0];
+  const stock = {
+    ...item,
+    id: 'extras/stock',
+    source: 'extras/stock',
+    resources: undefined,
+    optional: [],
+    migrations: ['1814906215700-CreateStock'],
+  };
+  expect(resolvePlugins([item, stock]).allows('studio:widget:add')).toBe(true);
+  expect(
+    resolvePlugins([item, { ...stock, enabled: false }]).allows(
+      'studio:widget:add',
+    ),
+  ).toBe(false);
+  for (const bad of [
+    { version: 2 },
+    { ...config, script: 'test' },
+    {
+      ...config,
+      gates: [{ permission: 'studio:widget:page', needs: 'extras/stock' }],
+    },
+    {
+      ...config,
+      dictionaries: [{ ...config.dictionaries[0], code: 'sys.common_status' }],
+    },
+  ]) {
+    put(descriptor, JSON.stringify(bad));
+    expect(() => installation(server, spec)).toThrow();
+  }
+  put(descriptor, JSON.stringify(config));
   expect(() => installation(server, spec, { uninstall: true })).toThrow(/停用/);
   expect(apply(true).event).toBe('disabled');
   const removal = installation(server, spec, { uninstall: true });
