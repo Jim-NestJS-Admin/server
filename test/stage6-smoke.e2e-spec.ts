@@ -7206,23 +7206,25 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         input: { id: target.id },
       })
     ).structuredContent.data;
-    const actor = {
-      tenantId: tenants[0]!,
-      userId: await context.run(
-        { tenantId: tenants[0] },
-        async () =>
-          (
-            await repos
-              .for(SystemUser)
-              .query('u')
-              .andWhere('u.username=:name', { name: 'limited' })
-              .getOneOrFail()
-          ).id,
-      ),
-      orgId: orgs[0]!,
+    // 检查点与 HTTP 调用使用同一份已验签的委托身份。
+    const actor = await app
+      .get(OAuthRuntimeService)
+      .withDelegation(
+        token,
+        audience,
+        async ({ tenantId, userId, orgId, clientId }) => ({
+          tenantId,
+          userId,
+          orgId,
+          clientId,
+        }),
+      );
+    expect(actor).toMatchObject({
+      tenantId: tenants[0],
+      orgId: orgs[0],
       clientId: oauthClientId,
-    };
-    const signingKey = Buffer.from(randomUUID());
+    });
+    const signingKey = Buffer.from(crypto.getRandomValues(new Uint8Array(32)));
     const host = () => new McpPipeline(app.get(RedisService), signingKey);
     const runId = randomUUID();
     const plan = {
@@ -7244,6 +7246,9 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     };
     const paused = await host().run(actor, runId, plan, invoke);
     expect(paused.state).toBe('paused');
+    expect(
+      await host().status({ ...actor, clientId: randomUUID() }, runId),
+    ).toBeNull();
     expect(
       await host().status({ ...actor, tenantId: tenants[1]! }, runId),
     ).toBeNull();
