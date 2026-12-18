@@ -26,7 +26,10 @@ import {
   McpUsage,
 } from '../src/modules/mcp/entity/mcp.entity.js';
 import { OAuthClient } from '../src/modules/oauth/entity/oauth.entity.js';
-import { NotifyMessage } from '../src/modules/notify/entity/notify.entity.js';
+import {
+  NotifyMessage,
+  NotifyDelivery,
+} from '../src/modules/notify/entity/notify.entity.js';
 import { WorkflowOutbox } from '../src/modules/workflow/entity/workflow-runtime.entity.js';
 import { OAuthMetadataFetcher } from '../src/modules/oauth/service/oauth-metadata-fetcher.js';
 import { ConfigService } from '@nestjs/config';
@@ -1562,6 +1565,20 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         }).expect(200)
       ).body.data.list;
       expect(inbox).toHaveLength(1);
+      const receipt = (
+        await post('notify/message/deliveries', assigneeToken, {
+          id: inbox[0].id,
+        }).expect(200)
+      ).body.data;
+      expect(receipt.rows[0]).toMatchObject({
+        channel: 'inbox',
+        status: 'sent',
+      });
+      await post(
+        'notify/message/deliveries',
+        assigneeToken === peerToken ? token : peerToken,
+        { id: inbox[0].id },
+      ).expect(404);
       expect(inbox[0]).toMatchObject({ event: 'task.created', instanceId });
       const pending = (
         await post('workflow/task/page', assigneeToken, {
@@ -3156,6 +3173,227 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     );
   });
 
+  it('T142–T145 认领不泄露单据，并发互斥、移交防自审、按实际变更重审', async () => {
+    const token = tokens[0]!;
+    await context.run({ tenantId: tenants[0] }, () =>
+      app.get(CodeRuleService).ensureDocumentDefaults(),
+    );
+    const form = (
+      await post('form/definition/add', token, {
+        data: {
+          name: '连续性测试',
+          designer: {
+            schemaVersion: 1,
+            rule: ['memo', 'note'].map((field) => ({
+              type: 'input',
+              field,
+              title: field,
+            })),
+          },
+        },
+      }).expect(200)
+    ).body.data;
+    const step = (id: string, user: string) => ({
+      id,
+      name: id,
+      type: 'approve',
+      actor: { type: 'users', ids: [user] },
+      mode: 'any',
+      empty: 'stop',
+      skipRepeated: false,
+      rejectTo: 'applicant',
+      notification: 'inbox',
+    });
+    async function launch(designer: object) {
+      const flow = (
+        await post('workflow/definition/add', token, {
+          data: {
+            name: '连续性',
+            category: '行政',
+            description: '认领与交接',
+            formDefinitionId: form.id,
+            designer: { schemaVersion: 1, ...designer },
+          },
+        }).expect(200)
+      ).body.data;
+      await post('workflow/definition/publish', token, {
+        id: flow.id,
+        version: flow.version,
+      }).expect(200);
+      return (
+        await post('workflow/instance/start-application', token, {
+          definitionId: flow.id,
+          values: { memo: 'A', note: 'X' },
+        }).expect(200)
+      ).body.data.id;
+    }
+    // 先消化同套件旧事件，避免抢占当前测试的 20 条批次。
+    const priorWorker = app.get(NotifyWorkerService) as unknown as {
+      consume(): Promise<void>;
+    };
+    await context.run({ tenantId: tenants[0] }, async () => {
+      for (let i = 0; i < 30; i++) {
+        if (
+          !(await repos
+            .for(WorkflowOutbox)
+            .query('o')
+            .andWhere("o.status = 'pending'")
+            .getCount())
+        )
+          break;
+        await priorWorker.consume();
+      }
+    });
+    let id = await launch({
+      nodes: [{ ...step('pool142', peerId), claimPool: true }],
+    });
+    const queue = async (who: string) =>
+      (
+        await post('workflow/task/queue', who, {}).expect(200)
+      ).body.data.rows.find((r: { name: string }) => r.name === 'pool142');
+    expect(await queue(token)).toBeUndefined();
+    expect(await queue(tokens[1]!)).toBeUndefined();
+    const item = await queue(peerToken);
+    expect(item).toMatchObject({ state: 'open' });
+    expect(item).not.toHaveProperty('instanceId');
+    const key = ({ id, version }: { id: string; version: number }) => ({
+      id,
+      version,
+    });
+    const claim = () => post('workflow/task/claim', peerToken, key(item));
+    expect(
+      (await Promise.all([claim(), claim()]))
+        .map((r) => r.status)
+        .sort((a, b) => a - b),
+    ).toEqual([200, 409]);
+    expect(await queue(peerToken)).toBeUndefined();
+    const pending = async (who: string) =>
+      (
+        await post('workflow/task/page', who, {
+          eq: { instanceId: id, status: 'pending' },
+        }).expect(200)
+      ).body.data.list[0];
+    const assigned = await post('workflow/task/queue', token, {
+      kind: 'handover',
+    }).expect(200);
+    expect(assigned.body.data.rows).toContainEqual(
+      expect.objectContaining({ id: item.id, state: 'assigned' }),
+    );
+    await post('workflow/task/queue', token, { kind: 'exceptions' }).expect(
+      200,
+    );
+    await post('workflow/task/handover', token, {
+      ...key(await pending(peerToken)),
+      targetId: users[0],
+      comment: '自审',
+    }).expect(400);
+    const act = async (who: string, action: string) =>
+      post('workflow/task/' + action, who, {
+        ...key(await pending(who)),
+        comment: '复核',
+      }).expect(200);
+    // 真实发件箱和投递事务，仅替换外部网络边界，绝不调用企业微信。
+    const worker = app.get(NotifyWorkerService) as unknown as {
+      channel: unknown;
+      consume(): Promise<void>;
+      deliver(): Promise<void>;
+    };
+    const original = worker.channel;
+    const tenant = async (fn: () => Promise<void>) =>
+      context.run({ tenantId: tenants[0] }, fn);
+    const receipt = async (instanceId: string) => {
+      const msg = (
+        await post('notify/message/page', peerToken, {
+          eq: { instanceId },
+        }).expect(200)
+      ).body.data.list[0];
+      const rows = (
+        await post('notify/message/deliveries', peerToken, {
+          id: msg.id,
+        }).expect(200)
+      ).body.data.rows;
+      return { rows, messageId: msg.id };
+    };
+    let attempts = 0;
+    try {
+      worker.channel = {
+        channels: async (userId: string) =>
+          userId === peerId ? ['wecom'] : [],
+        send: async (_channel: string, message: { instanceId: string }) => {
+          if (message.instanceId === id && ++attempts === 1)
+            throw Error('test provider unavailable');
+          return 'test-only';
+        },
+      };
+      await tenant(async () => {
+        await worker.consume();
+      });
+      expect((await receipt(id)).rows).toHaveLength(1);
+      await act(peerToken, 'approve');
+      id = await launch({
+        nodes: [{ ...step('notify', peerId), notification: 'configured' }],
+      });
+      await tenant(async () => {
+        await worker.consume();
+        await worker.deliver();
+      });
+      const failed = await receipt(id);
+      expect(failed.rows[1]).toMatchObject({
+        channel: 'wecom',
+        status: 'pending',
+        attempts: 1,
+        retryAt: expect.any(String),
+      });
+      await tenant(async () => {
+        const job = await repos
+          .for(NotifyDelivery)
+          .query('d')
+          .andWhere('d.messageId = :id', { id: failed.messageId })
+          .getOneOrFail();
+        await repos
+          .for(NotifyDelivery)
+          .update([job.id], { nextAttemptAt: new Date(0) });
+        await worker.deliver();
+      });
+      expect((await receipt(id)).rows[1]).toMatchObject({
+        status: 'sent',
+        attempts: 2,
+        retryAt: null,
+      });
+      expect(attempts).toBe(2);
+      await act(peerToken, 'approve');
+    } finally {
+      worker.channel = original;
+    }
+    id = await launch({
+      smartReview: true,
+      nodes: [
+        { ...step('first', users[0]!), fieldPermissions: { note: 'hidden' } },
+        step('second', peerId),
+      ],
+    });
+    const submit = async (values: object) => {
+      const doc = (
+        await post('workflow/instance/document', token, { id }).expect(200)
+      ).body.data;
+      expect(doc.smartReview).toBe(true);
+      await post('workflow/instance/resubmit', token, {
+        id,
+        version: doc.instance.version,
+        values,
+        comment: '更新',
+      }).expect(200);
+    };
+    await act(token, 'approve');
+    await act(peerToken, 'reject');
+    await submit({ note: 'Y' });
+    expect(await pending(token)).toBeUndefined();
+    await act(peerToken, 'reject');
+    await submit({ memo: 'B' });
+    expect((await pending(token)).nodeId).toBe('first');
+    await act(token, 'approve');
+    await act(peerToken, 'approve');
+  });
   it('T93 仅补充说明时回到驳回人，修改主单后从第一步重新审批', async () => {
     const token = tokens[0]!;
     await context.run({ tenantId: tenants[0] }, () =>

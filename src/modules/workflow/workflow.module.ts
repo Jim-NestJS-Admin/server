@@ -16,6 +16,7 @@ import { WORKFLOW_RUNTIME_ENTITIES } from './entity/workflow-runtime.entity.js';
 import { FileUsageModule } from '../file/file-usage.module.js';
 import { WorkflowTimer } from './entity/workflow-timer.entity.js';
 import { WorkflowTimerService } from './service/workflow-timer.service.js';
+import { WorkflowQueue } from './service/workflow-queue.js';
 import { WorkflowPlanner } from './service/workflow-plan.js';
 import { WorkflowRuntimeService } from './service/workflow-runtime.service.js';
 import {
@@ -48,6 +49,7 @@ import {
     WorkflowOutboxService,
     WorkflowDefinitionService,
     WorkflowPlanner,
+    WorkflowQueue,
     WorkflowDelegationService,
     WorkflowTimerService,
     WorkflowRuntimeService,

@@ -17,6 +17,13 @@ import { crudErrors } from '../../../core/crud/crud.errors.js';
 import { BusinessException } from '../../../core/exceptions/business.exception.js';
 import { ErrorCode } from '../../../core/exceptions/error-code.js';
 import { FormSubmissionService } from '../../form/service/form-submission.service.js';
+import { reviewPrefix } from './workflow-review.js';
+import { WorkflowQueue } from './workflow-queue.js';
+import type {
+  QueueQuery,
+  ClaimBody,
+  HandoverBody,
+} from '../dto/workflow-runtime.dto.js';
 import { SystemDirectory } from '../../system/service/system-directory.service.js';
 import { SystemFieldCatalog } from '../../system/service/system-field.catalog.js';
 import { SystemOperationRecorder } from '../../system-log/service/system-audit.service.js';
@@ -82,6 +89,7 @@ export class WorkflowRuntimeService {
     private readonly tasks: WorkflowTaskService,
     private readonly records: WorkflowRecordService,
     private readonly planner: WorkflowPlanner,
+    private readonly queues: WorkflowQueue,
     private readonly fields: SystemFieldCatalog,
     private readonly db: DataSource,
     private readonly attachments: FileUsageService,
@@ -501,7 +509,12 @@ export class WorkflowRuntimeService {
         currentNode.hooks?.includes(NO_SELF_REVIEW)
       )
         checkReviewer(instance.applicantId, userId);
-      if (action === 'transfer' && currentNode.allowTransfer === false)
+      if (
+        action === 'transfer' &&
+        (currentNode.allowTransfer === false ||
+          currentNode.claimPool ||
+          instance.designer.smartReview)
+      )
         throw crudErrors.badRequest('当前节点不允许手动转交');
       if (
         action === 'reject' &&
@@ -831,6 +844,7 @@ export class WorkflowRuntimeService {
         manager,
       );
       if (!identity) throw crudErrors.notFound();
+      const previous = instance.formChanges;
       if (body.values)
         instance.formChanges = await this.document(instance, async () =>
           this.submissions.workflowPatch(
@@ -840,7 +854,18 @@ export class WorkflowRuntimeService {
             manager,
           ),
         );
-      // 只有补充说明可沿用此前审批。主单或人员变化都需要重新审阅。
+      let prefix: string[] = [];
+      if (instance.designer.smartReview && !body.selections) {
+        const trail = await this.repos
+          .for(WorkflowTask)
+          .query('t', manager)
+          .select(['t.nodeId', 't.status', 't.round', 't.assigneeId'])
+          .andWhere('t.instanceId=:id', { id: instance.id })
+          .orderBy('t.id', 'ASC')
+          .getMany();
+        prefix = reviewPrefix(instance, trail, previous, instance.formChanges);
+      }
+      // 普通返回策略仍只接受补充说明。
       const resume =
         instance.designer.resumeRejected &&
         !Object.keys(body.values ?? {}).length &&
@@ -851,7 +876,9 @@ export class WorkflowRuntimeService {
       instance.status = 'running';
       instance.endedAt = null;
       if (!resume) {
-        instance.actors = {};
+        instance.actors = Object.fromEntries(
+          prefix.map((id) => [id, instance.actors[id]!]),
+        );
         instance.decisions = {};
       }
       instance.applicantRoles = identity.roleIds;
@@ -862,6 +889,7 @@ export class WorkflowRuntimeService {
         undefined,
         undefined,
         !resume,
+        prefix,
       );
       if (resume && advanced.waits.length !== 1)
         throw this.conflict('无法恢复唯一驳回节点');
@@ -1215,13 +1243,17 @@ export class WorkflowRuntimeService {
       ...(rewind?.action === 'rework'
         ? { reworkTarget: rewind.target.name }
         : {}),
+      ...(instance.designer.smartReview ? { smartReview: true } : {}),
       ...(instance.designer.resumeRejected ? { resumeRejected: true } : {}),
       ...(activeNode
         ? {
             allowCollaboration: collaboration?.available,
             collaboration: collaboration?.mode,
             allowTransfer:
-              !collaboration?.mode && activeNode.allowTransfer !== false,
+              !collaboration?.mode &&
+              !activeNode.claimPool &&
+              !instance.designer.smartReview &&
+              activeNode.allowTransfer !== false,
             ...(!collaboration?.mode &&
             activeNode.hooks?.includes('require-comment.v1')
               ? { requireApproveComment: true }
@@ -1332,6 +1364,109 @@ export class WorkflowRuntimeService {
   }
 
   /** 被独立调度器调用，认领后办理仍按task → instance → timer，结果和计时器完成同事务提交。 */
+  queue(input: QueueQuery) {
+    return this.db.transaction((manager) => this.queues.page(input, manager));
+  }
+  takeTask(body: ClaimBody | HandoverBody, handover: boolean) {
+    return this.transaction(async (manager) => {
+      const operator = await this.queues.operator(manager);
+      const request = handover && 'targetId' in body ? body : undefined;
+      if (handover && (!operator.administrator || !request))
+        throw crudErrors.notFound();
+      const ref = await this.repos
+        .for(WorkflowTask)
+        .query('t', manager)
+        .select(['t.instanceId'])
+        .andWhere('t.id=:id', { id: body.id })
+        .getOne();
+      if (!ref) throw crudErrors.notFound();
+      const task = (await this.pending(ref.instanceId, manager)).find(
+        (t) => t.id === body.id,
+      );
+      if (!task || task.kind !== 'approve' || task.version !== body.version)
+        throw crudErrors.versionConflict();
+      const instance = await this.repos
+        .for(WorkflowInstance)
+        .query('i', manager)
+        .andWhere(
+          "i.id=:id AND i.applicantOrgId <=> :org AND i.status='running'",
+          { id: task.instanceId, org: operator.orgId },
+        )
+        .setLock('pessimistic_write')
+        .getOne();
+      if (
+        !instance ||
+        instance.round !== task.round ||
+        instance.actors[task.nodeId]?.[task.actorIndex] !== task.assigneeId
+      )
+        throw crudErrors.notFound();
+      const target = request?.targetId ?? operator.userId;
+      if (request && !request.comment.trim())
+        throw crudErrors.badRequest('请填写交接原因');
+      if (target === instance.applicantId)
+        throw crudErrors.badRequest('不能交给申请人本人');
+      if (
+        !(
+          await this.directory.workflowReviewers(
+            [target],
+            instance.applicantOrgId,
+            manager,
+          )
+        ).length
+      )
+        throw crudErrors.badRequest('接收人已停用或在该组织无审批权限');
+      if (task.assigneeId === '0') {
+        const eligible = await this.queues.candidates(instance, task, manager);
+        if (request ? eligible.length > 0 : !eligible.includes(target))
+          throw crudErrors.notFound();
+        if (
+          !(await this.directory.workflowEnabledUsers([target], manager)).length
+        )
+          throw crudErrors.badRequest('接收人不可用');
+        await this.repos
+          .for(WorkflowTask)
+          .update(
+            [task.id],
+            { assigneeId: target, viewerIds: [target] },
+            manager,
+          );
+        instance.actors[task.nodeId]![task.actorIndex] = target;
+        await this.record(
+          instance,
+          'transfer',
+          operator.userId,
+          task,
+          request ? '异常接管：' + request.comment.trim() : '认领待办',
+          [],
+          manager,
+          undefined,
+          target,
+        );
+        await this.event(instance, 'task.created', task.id, target, manager);
+      } else {
+        if (!request) throw crudErrors.versionConflict();
+        await this.reassign(
+          instance,
+          task,
+          target,
+          operator.userId,
+          '管理员交接：' + request.comment.trim(),
+          [],
+          manager,
+        );
+      }
+      await this.updateViewers(instance, manager);
+      // 这里只变更受托人，不能让尚非参与者的管理员读取或回写单据。
+      await this.repos
+        .for(WorkflowInstance)
+        .update(
+          [instance.id],
+          { actors: instance.actors, viewerIds: instance.viewerIds },
+          manager,
+        );
+      return { taskId: task.id };
+    });
+  }
   async departed(userId: string) {
     if (
       this.context.current().endpoint !== 'system' ||
@@ -1369,7 +1504,10 @@ export class WorkflowRuntimeService {
           manager,
         );
         const target = supervisors.find(
-          (id) => id !== userId && !instance.actors[task.nodeId]?.includes(id),
+          (id) =>
+            id !== userId &&
+            id !== instance.applicantId &&
+            !instance.actors[task.nodeId]?.includes(id),
         );
         if (target) {
           await this.reassign(
@@ -1860,7 +1998,8 @@ export class WorkflowRuntimeService {
     if (
       !node ||
       !userId ||
-      !(await this.directory.workflowEnabledUsers([userId], manager)).length
+      (!(node.claimPool && userId === '0') &&
+        !(await this.directory.workflowEnabledUsers([userId], manager)).length)
     )
       throw crudErrors.badRequest('办理人已停用或删除，请联系管理员调整流程');
     if (
@@ -1893,12 +2032,13 @@ export class WorkflowRuntimeService {
       status,
       kind: status === 'copied' ? 'copy' : 'approve',
       fieldPermissions: node.fieldPermissions ?? {},
-      viewerIds: [userId],
+      viewerIds: userId === '0' ? [] : [userId],
       completedAt: status === 'pending' ? null : new Date(),
       lastUrgedAt: null,
     };
     const id = await this.repos.for(WorkflowTask).insert(values, manager);
     const task = Object.assign(new WorkflowTask(), values, { id });
+    if (userId === '0') return task;
     if (!instance.viewerIds.includes(userId)) instance.viewerIds.push(userId);
     if (status === 'pending') {
       await this.event(instance, 'task.created', id, userId, manager);
@@ -2117,6 +2257,7 @@ export class WorkflowRuntimeService {
     suffix = '',
     attendance: WorkflowOutbox['attendance'] = null,
   ) {
+    if (recipientId === '0') return;
     return this.repos.for(WorkflowOutbox).insert(
       {
         attendance,
@@ -2143,7 +2284,10 @@ export class WorkflowRuntimeService {
       })
       .getMany();
     instance.viewerIds = [
-      ...new Set([instance.applicantId, ...tasks.map((t) => t.assigneeId)]),
+      ...new Set([
+        instance.applicantId,
+        ...tasks.map((t) => t.assigneeId).filter((id) => id !== '0'),
+      ]),
     ];
     const records = await this.repos
       .for(WorkflowRecord)

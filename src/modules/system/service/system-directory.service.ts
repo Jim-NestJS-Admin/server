@@ -238,7 +238,12 @@ export class SystemDirectory {
           .setLock('pessimistic_read')
           .getMany()
       : [];
-    return { userId, orgId, roleIds: roles.map((r) => r.id) };
+    return {
+      userId,
+      orgId,
+      roleIds: roles.map((r) => r.id),
+      administrator: roles.some((r) => r.allPermissions),
+    };
   }
 
   async workflowActors(
@@ -324,6 +329,48 @@ export class SystemDirectory {
   }
 
   /** 运行期只返回仍启用的同租户成员编号，不泄露账号资料。 */
+  // 认领和交接不能把任务交给在申请组织已无办理权限的人。
+  async workflowReviewers(
+    ids: string[],
+    orgId: string | null,
+    manager: EntityManager,
+  ) {
+    const enabled = await this.workflowEnabledUsers(ids, manager);
+    if (!enabled.length) return [];
+    const grants = await this.repos
+      .for(SystemUserRole)
+      .query('g', manager)
+      .andWhere(
+        'g.userId IN (:...ids) AND (g.scopeOrgId IS NULL OR g.scopeOrgId = :orgId)',
+        { ids: enabled, orgId },
+      )
+      .setLock('pessimistic_read')
+      .getMany();
+    if (!grants.length) return [];
+    const roles = await this.repos
+      .for(SystemRole)
+      .query('r', manager)
+      .andWhere('r.id IN (:...ids) AND r.enabled = :enabled', {
+        ids: [...new Set(grants.map((g) => g.roleId))],
+        enabled: true,
+      })
+      .setLock('pessimistic_read')
+      .getMany();
+    const allowed = new Set(
+      roles
+        .filter(
+          (r) =>
+            r.allPermissions || r.permissions.includes('workflow:task:approve'),
+        )
+        .map((r) => r.id),
+    );
+    return [
+      ...new Set(
+        grants.filter((g) => allowed.has(g.roleId)).map((g) => g.userId),
+      ),
+    ];
+  }
+
   async workflowEnabledUsers(
     ids: string[],
     manager: EntityManager,

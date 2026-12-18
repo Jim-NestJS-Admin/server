@@ -169,23 +169,27 @@ export class NotifyWorkerService
               },
               manager,
             );
-            for (const channel of (await this.channel?.channels(
-              event.recipientId,
-            )) ?? [])
-              await this.repos.for(NotifyDelivery).insert(
-                {
-                  messageId,
-                  channel,
-                  status: 'pending',
-                  attempts: 0,
-                  nextAttemptAt: new Date(),
-                  claimToken: null,
-                  claimedUntil: null,
-                  lastError: '',
-                  externalId: null,
-                },
-                manager,
-              );
+            if (
+              this.channel &&
+              (await this.outbox.externalAllowed(event, manager))
+            )
+              for (const channel of (await this.channel?.channels(
+                event.recipientId,
+              )) ?? [])
+                await this.repos.for(NotifyDelivery).insert(
+                  {
+                    messageId,
+                    channel,
+                    status: 'pending',
+                    attempts: 0,
+                    nextAttemptAt: new Date(),
+                    claimToken: null,
+                    claimedUntil: null,
+                    lastError: '',
+                    externalId: null,
+                  },
+                  manager,
+                );
           }
         }
         await this.outbox.acknowledge(event.id, manager);

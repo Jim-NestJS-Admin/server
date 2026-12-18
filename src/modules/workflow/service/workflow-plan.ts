@@ -224,6 +224,11 @@ export class WorkflowPlanner {
     for (const node of nodes) {
       if (!node.actor || Object.hasOwn(actors, node.id)) continue;
       const actor = node.actor;
+      // 0 是未认领的执行槽，不授予任何账号参与者权限。
+      if (node.claimPool && mode === 'start') {
+        actors[node.id] = ['0'];
+        continue;
+      }
       let ids: string[];
       if (
         actor.type === 'users' ||

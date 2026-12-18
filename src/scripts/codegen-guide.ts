@@ -3,6 +3,7 @@ import { projectDoctor } from './project-doctor.js';
 import { auditEvidence, auditModule } from './module-audit.js';
 import { registerLocalGuide } from './local-guide.js';
 import { installation } from './module-install.js';
+import { checkWorkflow, checkInput } from './workflow-check.js';
 import { planUpgrade, upgradeInput } from './module-upgrade.js';
 import { modulePlan } from './module-plan.js';
 import type { McpServer } from '@modelcontextprotocol/server';
@@ -116,6 +117,23 @@ export function registerGuide(server: McpServer) {
         },
       ],
     }),
+  );
+  server.registerTool(
+    'check_workflow',
+    {
+      description:
+        '用服务端规则离线检查 designer、字段与委派上限，返回认领节点、重审策略与站内信节点。不访问租户，不发布。',
+      inputSchema: checkInput,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async (args) => {
+      const report = checkWorkflow(args);
+      return {
+        isError: !report.valid,
+        structuredContent: report,
+        content: [{ type: 'text', text: JSON.stringify(report) }],
+      };
+    },
   );
   server.registerTool(
     'plan_upgrade',

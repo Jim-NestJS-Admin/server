@@ -118,6 +118,35 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
         arguments: { modules: ['member'] },
       }),
     );
+    const checked = JSON.parse(
+      await request('tools/call', {
+        name: 'check_workflow',
+        arguments: {
+          designer: {
+            schemaVersion: 1,
+            nodes: [
+              {
+                id: 'pool',
+                name: '认领',
+                type: 'approve',
+                actor: { type: 'users', ids: ['1'] },
+                claimPool: true,
+                notification: 'inbox',
+                mode: 'any',
+                skipRepeated: false,
+                empty: 'stop',
+                rejectTo: 'applicant',
+              },
+            ],
+          },
+        },
+      }),
+    );
+    expect(checked.structuredContent).toMatchObject({
+      valid: true,
+      queues: ['pool'],
+      inboxOnly: ['pool'],
+    });
     const upgrade = JSON.parse(
       await request('tools/call', {
         name: 'plan_upgrade',

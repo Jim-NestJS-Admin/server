@@ -196,3 +196,9 @@ node dist/scripts/jim.js plan .agents/skills/jim-approval/references/supply.json
 在 server 使用 `pnpm jim upgrade before.json after.json` 或本地 MCP 的 `plan_upgrade`。复检加 `--preview fresh.json --check`，检查 preview_spec 的最新文件状态。先停用再用 `jim install spec.json --uninstall` 移除登记，保留源码和数据库。成功变更通过 diagnostics_channel 的 jim.module.lifecycle 在本进程发布。
 
 业务 MCP 新增 permission.explain、data.aggregate 和 workflow.analyze_bottlenecks。权限诊断限定本人，审批分析限定本人待办和已办。可信客户端用 `pnpm jim workflow policy.json` 校验策略，导入 review-workflow.js 组合授权、模型复核、条件暂停和后台人工确认。[示例与限制](https://jim-nestjs-admin.github.io/doc/connect.html)
+
+## 审批交接与重审
+
+- [流程设计与工作台](https://jim-nestjs-admin.github.io/doc/workflow.html#continuity)支持管理员逐项交接、异常接管、候选人独占认领、字段重审与节点通知。沿用原任务、参与者、发件箱和投递记录，无新增依赖或数据库迁移。
+- [本地 MCP 配置示例](https://jim-nestjs-admin.github.io/doc/mcp-development.html#check-workflow)可直接交给 `check_workflow`，或在构建后运行 `pnpm jim workflow-check flow.json`。离线校验只检查结构。联调时另验组织、角色、操作权限和渠道绑定。
+- `POST /admin/workflow/task/queue` 仅提供队列摘要。认领与交接分别使用 `claim`、`handover`，带任务编号、版本和幂等键，交接还需接收人与原因。本人投递状态从 `POST /admin/notify/message/deliveries` 读取。
