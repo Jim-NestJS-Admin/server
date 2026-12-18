@@ -185,7 +185,11 @@ export class CompositionRunner {
         if (liveLease(row)) return result();
         if (['completed', 'compensated', 'failed'].includes(row.phase))
           return result();
-        if (first && command !== 'run') await record(manager, row, command);
+        if (first && command !== 'run') {
+          await record(manager, row, command);
+          if (row.recoveryRequested)
+            await repo.update([row.id], { recoveryRequested: false }, manager);
+        }
         if (first && command === 'cancel' && row.phase !== 'compensating')
           row.phase = plan.mode === 'atomic' ? 'failed' : 'compensating';
         if (row.phase === 'paused') {
@@ -315,6 +319,7 @@ export class CompositionRunner {
           [row.id],
           {
             ...result(),
+            recoveryRequested: false,
             failureCode: row.failedAction ? row.failureCode : null,
             lease: null,
             leaseUntil: null,
@@ -393,6 +398,7 @@ export class CompositionRunner {
           [row.id],
           {
             ...snapshot(),
+            recoveryRequested: false,
             lease: null,
             leaseUntil: null,
             failureCode: issue ? failure(issue.error) : null,

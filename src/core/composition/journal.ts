@@ -20,6 +20,7 @@ export class CompositionRun extends BaseEntity {
   leaseUntil!: Date | null;
   @Column({ type: 'varchar', length: 24, nullable: true }) failureCode!:
     string | null;
+  @Column({ type: 'boolean', default: false }) recoveryRequested!: boolean;
   @Column({ type: 'char', length: 64 }) runKey!: string;
   @Column({ type: 'char', length: 64 }) fingerprint!: string;
   @Column({ type: 'varchar', length: 16 }) phase!: Phase;
@@ -33,7 +34,13 @@ export class CompositionRun extends BaseEntity {
 export class CompositionEvent extends BaseEntity {
   @Column({ type: 'bigint', unsigned: true }) runId!: string;
   @Column({ type: 'varchar', length: 24 }) kind!:
-    'resume' | 'cancel' | 'committed' | 'failed' | 'retry' | 'compensated';
+    | 'requested'
+    | 'resume'
+    | 'cancel'
+    | 'committed'
+    | 'failed'
+    | 'retry'
+    | 'compensated';
   @Column({ type: 'varchar', length: 96, nullable: true }) action!:
     string | null;
   @Column({ type: 'varchar', length: 24, nullable: true }) failureCode!:

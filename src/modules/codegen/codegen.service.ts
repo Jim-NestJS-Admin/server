@@ -1,3 +1,4 @@
+import { delivery } from '../../scripts/module-delivery.js';
 import { formatFiles } from './format-files.js';
 import { stableStringify } from '../../core/swagger/swagger.js';
 import { textDiff } from './text-diff.js';
@@ -138,6 +139,20 @@ export class CodegenService {
     }
   }
 
+  delivery(digest?: string) {
+    const roots = this.roots();
+    try {
+      const server = realpathSync(roots.server);
+      if (
+        server !== realpathSync(process.cwd()) ||
+        realpathSync(roots.admin) !== join(server, '..', 'admin')
+      )
+        throw Error();
+      return delivery(server, digest);
+    } catch {
+      throw crudErrors.badRequest('请核对开发目录和预览版本后重新预检');
+    }
+  }
   transition(target: z.infer<typeof moduleTarget>, digest?: string) {
     const roots = this.roots();
     try {

@@ -32,8 +32,9 @@ import { checkWorkflow } from './workflow-check.js';
 import { planUpgrade } from './module-upgrade.js';
 import { modulePlan } from './module-plan.js';
 
+import { delivery } from './module-delivery.js';
 const help =
-  'npm run jim -- sync [--module area/key --state enabled|disabled|archived] [--check | --apply digest] | compose plan.json [--policy policy.json] | profile [cms,member,file,order,supplier|none] [--apply digest] | pipeline plan.json | workflow-check flow.json | workflow [policy.json] | upgrade before.json after.json [--preview preview.json] [--check] | install <spec.json> [--requires area/key,...] [--optional area/key,...] [--adopt] [--disable | --uninstall] [--apply digest] | discover | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,file,order,supplier] [--apply]';
+  'npm run jim -- delivery [--check | --apply digest | --local digest] | sync [--module area/key --state enabled|disabled|archived] [--check | --apply digest] | compose plan.json [--policy policy.json] | profile [cms,member,file,order,supplier|none] [--apply digest] | pipeline plan.json | workflow-check flow.json | workflow [policy.json] | upgrade before.json after.json [--preview preview.json] [--check] | install <spec.json> [--requires area/key,...] [--optional area/key,...] [--adopt] [--disable | --uninstall] [--apply digest] | discover | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,file,order,supplier] [--apply]';
 export function selectModules(list: string | undefined) {
   const modules = new Set(
     list === undefined ? [] : list.split(',').map((s) => s.trim()),
@@ -130,6 +131,50 @@ function runJimAudit(args: string[], server: string) {
 export function runJim(argv: string[], server = process.cwd()) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === '--help') return { help };
+  if (cmd === 'delivery') {
+    const { values } = parseArgs({
+      args: rest,
+      options: {
+        apply: { type: 'string' },
+        local: { type: 'string' },
+        check: { type: 'boolean' },
+      },
+    });
+    if (values.local !== undefined) {
+      if (values.check || values.apply !== undefined || !values.local)
+        throw Error('单独使用 delivery --local 与登记后的摘要');
+      const report = delivery(server);
+      if (
+        values.local !== report.digest ||
+        report.files.length ||
+        report.problems.some((p) => p.includes(' / incomplete'))
+      )
+        throw Error('请先完成登记，再重新预检');
+      const execute = (args: string[]) => {
+        const child = spawnSync(process.execPath, args, {
+          cwd: server,
+          stdio: ['ignore', 2, 2],
+        });
+        if (child.status !== 0)
+          throw Error('本机安装未完成，请检查构建与本地数据库状态后再试');
+      };
+      execute(['node_modules/typescript/bin/tsc', '-p', 'tsconfig.build.json']);
+      if (delivery(server).digest !== values.local)
+        throw Error('构建期间预览发生变化');
+      execute(['dist/scripts/bootstrap-local.js', '--menus-only']);
+      return {
+        localSyncComplete: true,
+        runtimeVerified: false,
+        nextSteps: report.nextSteps.slice(1),
+      };
+    }
+    if (values.check && values.apply !== undefined)
+      throw Error('检查模式不能写入');
+    const { valid, ...report } = delivery(server, values.apply);
+    return values.check
+      ? { ...report, valid }
+      : { ...report, staticReady: valid };
+  }
   if (cmd === 'sync') {
     const { values } = parseArgs({
       args: rest,

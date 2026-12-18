@@ -1,3 +1,4 @@
+import { CompositionOperations1814906215550 } from '../database/migrations/1814906215550-CompositionOperations.js';
 import { CompositionEvents1814906215549 } from '../database/migrations/1814906215549-CompositionEvents.js';
 import { CompositionMonitor1814906215548 } from '../database/migrations/1814906215548-CompositionMonitor.js';
 import { CompositionRun1814906215547 } from '../database/migrations/1814906215547-CompositionRun.js';
@@ -195,6 +196,7 @@ async function bootstrapLocal(): Promise<void> {
           CompositionRun1814906215547,
           CompositionMonitor1814906215548,
           CompositionEvents1814906215549,
+          CompositionOperations1814906215550,
           FileStorage1814906215530,
         ],
     namingStrategy: new SnakeNamingStrategy(),

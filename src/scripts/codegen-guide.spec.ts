@@ -84,6 +84,20 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
     expect(
       validateSpec(JSON.parse(JSON.parse(supply).contents[0].text)),
     ).toEqual([]);
+    const diagnosis = JSON.parse(
+      await request('tools/call', { name: 'diagnose_delivery', arguments: {} }),
+    );
+    expect(diagnosis.structuredContent).toMatchObject({
+      applied: false,
+      databaseChanged: false,
+      runtimeVerified: false,
+      checks: expect.arrayContaining([
+        expect.objectContaining({ name: 'api.contract' }),
+      ]),
+    });
+    expect(JSON.stringify(diagnosis)).not.toMatch(
+      /DB_PASSWORD|AUTH_JWT_SECRET/,
+    );
     const report = JSON.parse(
       await request('tools/call', {
         name: 'project_doctor',

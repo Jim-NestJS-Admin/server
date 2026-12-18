@@ -5,7 +5,17 @@ import {
   ApiProperty,
   ApiPropertyOptional,
 } from '@nestjs/swagger';
-import { IsIn, IsInt, IsOptional, Matches, Max, Min } from 'class-validator';
+import { DataSource, type EntityManager } from 'typeorm';
+import { AuthzContext } from '../permission/authz-context.js';
+import {
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsOptional,
+  Matches,
+  Max,
+  Min,
+} from 'class-validator';
 import { AdminController } from '../endpoint/endpoint.decorators.js';
 import { ApiResult } from '../swagger/api-result.js';
 import { Perms } from '../permission/perms.decorator.js';
@@ -42,6 +52,7 @@ class CompositionHistory {
   @ApiProperty() more!: boolean;
 }
 class CompositionFilter {
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() alertsOnly?: boolean;
   @ApiProperty() @IsInt() @Min(1) @Max(1000000) page!: number;
   @ApiPropertyOptional({ enum: phases })
   @IsOptional()
@@ -60,8 +71,12 @@ class CompositionItem extends CompositionRef {
   @ApiProperty({ type: String, nullable: true }) failureCode!: string | null;
   @ApiProperty() updatedAt!: Date;
   @ApiProperty() canResume!: boolean;
+  @ApiProperty() canRequest!: boolean;
+  @ApiProperty() recoveryRequested!: boolean;
+  @ApiProperty() alert!: boolean;
 }
 class CompositionPage {
+  @ApiProperty() alerts!: number;
   @ApiProperty({ type: [CompositionItem] }) list!: CompositionItem[];
   @ApiProperty() total!: number;
 }
@@ -91,22 +106,33 @@ export class CompositionRegistry {
 @AdminController('task/composition')
 export class CompositionController {
   constructor(
+    private readonly source: DataSource,
+    private readonly authz: AuthzContext,
     private readonly runner: CompositionRunner,
     private readonly registry: CompositionRegistry,
     private readonly ctx: RequestContext,
     private readonly repos: TenantRepositoryFactory,
   ) {}
-  private mine() {
+  private scoped(operations = false, manager?: EntityManager) {
     const actor = this.ctx.current();
     if (!actor.userId || actor.ignoreTenant || actor.member)
       throw crudErrors.notFound();
-    return this.repos
-      .for(CompositionRun)
-      .query('r')
-      .andWhere('r.createdBy = :owner AND r.orgId <=> :org', {
-        owner: actor.userId,
-        org: actor.orgId,
-      });
+    const query = this.repos.for(CompositionRun).query('r', manager);
+    if (operations) {
+      const scope = this.authz.get()?.dataScope;
+      if (scope?.all) return query;
+      const parts: string[] = [];
+      if (scope?.self) parts.push('r.createdBy = :owner');
+      if (scope?.orgIds.length) parts.push('r.orgId IN (:...orgs)');
+      return query.andWhere(
+        parts.length ? '(' + parts.join(' OR ') + ')' : '1=0',
+        { owner: actor.userId, orgs: scope?.orgIds },
+      );
+    }
+    return query.andWhere('r.createdBy = :owner AND r.orgId <=> :org', {
+      owner: actor.userId,
+      org: actor.orgId,
+    });
   }
   private handler(row: CompositionRun) {
     if (
@@ -127,7 +153,29 @@ export class CompositionController {
   @ApiBody({ type: CompositionFilter })
   @ApiResult(CompositionPage)
   async page(@Body() filter: CompositionFilter): Promise<CompositionPage> {
-    const query = this.mine();
+    return this.list(filter, false);
+  }
+  @Post('operations')
+  @HttpCode(200)
+  @Perms('task:composition:monitor')
+  @ApiOperation({
+    operationId: 'taskCompositionOperations',
+    summary: '按授权数据范围查看编排与告警',
+  })
+  @ApiBody({ type: CompositionFilter })
+  @ApiResult(CompositionPage)
+  operations(@Body() filter: CompositionFilter) {
+    return this.list(filter, true);
+  }
+  private async list(filter: CompositionFilter, operations: boolean) {
+    const cutoff = new Date(Date.now() - 300000);
+    const query = this.scoped(operations);
+    const where =
+      "(r.recoveryRequested = 1 OR r.phase IN ('paused','failed') OR (r.phase='compensating' AND r.failureCode='compensation') OR (r.phase IN ('running','compensating') AND r.updatedAt < :cutoff))";
+    const alerts = await this.scoped(operations)
+      .andWhere(where, { cutoff })
+      .getCount();
+    if (filter.alertsOnly) query.andWhere(where, { cutoff });
     if (filter.phase)
       query.andWhere('r.phase = :phase', { phase: filter.phase });
     const [rows, total] = await query
@@ -146,9 +194,24 @@ export class CompositionController {
         failedAction: r.failedAction,
         failureCode: r.failureCode,
         updatedAt: r.updatedAt,
-        canResume: !!this.handler(r),
+        canResume: !operations && !!this.handler(r),
+        canRequest:
+          operations &&
+          !r.recoveryRequested &&
+          !!this.handler(r) &&
+          (r.phase === 'paused' ||
+            r.phase === 'compensating' ||
+            r.updatedAt < cutoff),
+        recoveryRequested: r.recoveryRequested,
+        alert:
+          r.recoveryRequested ||
+          ['paused', 'failed'].includes(r.phase) ||
+          (r.phase === 'compensating' && r.failureCode === 'compensation') ||
+          (['running', 'compensating'].includes(r.phase) &&
+            r.updatedAt < cutoff),
       })),
       total,
+      alerts,
     };
   }
   @Post('history')
@@ -161,7 +224,22 @@ export class CompositionController {
   @ApiBody({ type: HistoryQuery })
   @ApiResult(CompositionHistory)
   async history(@Body() ref: HistoryQuery): Promise<CompositionHistory> {
-    const row = await this.mine()
+    return this.logs(ref, false);
+  }
+  @Post('operations-history')
+  @HttpCode(200)
+  @Perms('task:composition:monitor')
+  @ApiOperation({
+    operationId: 'taskCompositionOperationsHistory',
+    summary: '按授权数据范围查看编排历史',
+  })
+  @ApiBody({ type: HistoryQuery })
+  @ApiResult(CompositionHistory)
+  operationsHistory(@Body() ref: HistoryQuery) {
+    return this.logs(ref, true);
+  }
+  private async logs(ref: HistoryQuery, operations: boolean) {
+    const row = await this.scoped(operations)
       .andWhere('r.id = :id', { id: ref.id })
       .getOne();
     if (!row) throw crudErrors.notFound();
@@ -184,6 +262,39 @@ export class CompositionController {
       more: events.length > 20,
     };
   }
+  @Post('request-recovery')
+  @HttpCode(200)
+  @Perms('task:composition:request', { risk: 'high' })
+  @ApiOperation({
+    operationId: 'taskCompositionRequest',
+    summary: '请原执行人检查并恢复，不代替执行',
+  })
+  @ApiBody({ type: CompositionRef })
+  @ApiResult(CompositionStatus)
+  requestRecovery(@Body() ref: CompositionRef) {
+    return this.source.transaction(async (manager) => {
+      const row = await this.scoped(true, manager)
+        .andWhere('r.id=:id', { id: ref.id })
+        .setLock('pessimistic_write')
+        .getOne();
+      if (!row) throw crudErrors.notFound();
+      if (
+        !this.handler(row) ||
+        row.version !== ref.version ||
+        row.recoveryRequested ||
+        (row.phase === 'running' &&
+          row.updatedAt.getTime() >= Date.now() - 300000)
+      )
+        throw crudErrors.badRequest('当前状态不可申请恢复');
+      await this.repos
+        .for(CompositionRun)
+        .update([row.id], { recoveryRequested: true }, manager);
+      await this.repos
+        .for(CompositionEvent)
+        .insert({ runId: row.id, kind: 'requested' }, manager);
+      return { phase: row.phase };
+    });
+  }
   @Post('resume')
   @HttpCode(200)
   @Perms('task:composition:resume', { risk: 'high' })
@@ -194,7 +305,7 @@ export class CompositionController {
   @ApiBody({ type: CompositionRef })
   @ApiResult(CompositionStatus)
   async resume(@Body() ref: CompositionRef): Promise<CompositionStatus> {
-    const row = await this.mine()
+    const row = await this.scoped()
       .andWhere('r.id = :id', { id: ref.id })
       .getOne();
     if (!row) throw crudErrors.notFound();
