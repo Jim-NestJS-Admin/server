@@ -47,12 +47,22 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
     const preflight = JSON.parse(
       await request('tools/call', { name: 'inspect_readiness', arguments: {} }),
     );
+    // CI 单独检出 server。缺少前端登记表时，预检与同步预览都必须阻断。
+    const hasAdminRegistry = existsSync('../admin/src/platform/installed.ts');
     expect(preflight.structuredContent).toMatchObject({
       scope: 'offline',
       runtimeVerified: false,
       architecture: { violations: [] },
-      assembly: { state: 'aligned', changedFiles: 0 },
+      assembly: hasAdminRegistry
+        ? { state: 'aligned', changedFiles: 0 }
+        : { state: 'invalid' },
     });
+    if (!hasAdminRegistry) {
+      expect(preflight.structuredContent.ready).toBe(false);
+      expect(preflight.structuredContent.blockers).toContainEqual(
+        expect.objectContaining({ name: 'modules.invalid' }),
+      );
+    }
     expect(JSON.stringify(preflight)).not.toContain(process.cwd());
     expect(await request('resources/list')).toContain('jim://codegen/guide');
     const json = await request('resources/read', {
@@ -167,8 +177,7 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
         arguments: {},
       }),
     );
-    if (!existsSync('../admin/src/platform/installed.ts'))
-      expect(sync.isError).toBe(true);
+    if (!hasAdminRegistry) expect(sync.isError).toBe(true);
     else
       expect(sync.structuredContent).toMatchObject({
         applied: false,
