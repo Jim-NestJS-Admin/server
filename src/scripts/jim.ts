@@ -24,11 +24,12 @@ import { catalog, resolveModules } from './module-catalog.js';
 import { searchGuide, readGuide } from './local-guide.js';
 import { workflowSteps, reviewPolicy } from './review-workflow.js';
 import { installation } from './module-install.js';
+import { checkWorkflow } from './workflow-check.js';
 import { planUpgrade } from './module-upgrade.js';
 import { modulePlan } from './module-plan.js';
 
 const help =
-  'npm run jim -- workflow [policy.json] | upgrade before.json after.json [--preview preview.json] [--check] | install <spec.json> [--requires area/key,...] [--disable | --uninstall] [--apply digest] | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,order,supplier] [--apply]';
+  'npm run jim -- workflow-check flow.json | workflow [policy.json] | upgrade before.json after.json [--preview preview.json] [--check] | install <spec.json> [--requires area/key,...] [--disable | --uninstall] [--apply digest] | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,order,supplier] [--apply]';
 export function selectModules(list: string | undefined) {
   const modules = new Set(
     list === undefined ? [] : list.split(',').map((s) => s.trim()),
@@ -203,6 +204,10 @@ export function runJim(argv: string[], server = process.cwd()) {
       sources,
       ready: report.ready && clean,
     };
+  }
+  if (cmd === 'workflow-check') {
+    if (rest.length !== 1) throw Error(help);
+    return checkWorkflow(JSON.parse(readFileSync(rest[0]!, 'utf8')));
   }
   if (cmd === 'upgrade') {
     const { values, positionals } = parseArgs({

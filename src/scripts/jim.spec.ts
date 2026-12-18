@@ -219,3 +219,55 @@ it('旧项目在业务表前显式创建元数据表可通过，缺失时阻断'
   check('purchasing_supplier', false);
   check('typeorm_metadata', true);
 });
+
+it('T143–T145 CLI 和 MCP 共用离线流程配置检查，禁止与自动通过、任意外部渠道混用', () => {
+  const root = mkdtempSync(join(tmpdir(), 'jim-workflow-check-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, 'flow.json');
+  const input = {
+    designer: {
+      schemaVersion: 1,
+      nodes: [
+        {
+          id: 'warehouse',
+          name: 'Warehouse',
+          type: 'approve',
+          actor: { type: 'users', ids: ['12', '15'] },
+          mode: 'any',
+          claimPool: true,
+          notification: 'inbox',
+          empty: 'stop',
+          skipRepeated: false,
+          allowTransfer: false,
+          rejectTo: 'applicant',
+        },
+      ],
+    },
+  };
+  const check = (patch: object) => {
+    writeFileSync(
+      file,
+      JSON.stringify({
+        designer: {
+          ...input.designer,
+          nodes: [{ ...input.designer.nodes[0], ...patch }],
+        },
+      }),
+    );
+    return runJim(['workflow-check', file]);
+  };
+  expect(check({})).toMatchObject({
+    valid: true,
+    queues: ['warehouse'],
+    inboxOnly: ['warehouse'],
+  });
+  for (const patch of [
+    { mode: 'all' },
+    { notification: 'url' },
+    { empty: 'pass' },
+    { allowTransfer: true },
+    { skipRepeated: true },
+    { timeout: { minutes: 30, action: 'remind' } },
+  ])
+    expect(check(patch)).toMatchObject({ valid: false });
+});

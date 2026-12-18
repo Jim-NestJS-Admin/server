@@ -19,6 +19,11 @@ import {
   WorkflowRecord,
 } from '../../entity/workflow-runtime.entity.js';
 import {
+  QueueQuery,
+  QueuePage,
+  QueueResult,
+  ClaimBody,
+  HandoverBody,
   StartWorkflowBody,
   ApplicationInput,
   ApplicationDraftRow,
@@ -286,6 +291,42 @@ export class WorkflowInstanceController extends BaseController<WorkflowInstance>
 export class WorkflowTaskController extends BaseController<WorkflowTask> {
   constructor(private readonly runtime: WorkflowRuntimeService) {
     super();
+  }
+  @Post('queue')
+  @HttpCode(200)
+  @Perms('workflow:task:page', { effect: 'read' })
+  @ApiOperation({
+    operationId: 'workflowTaskQueue',
+    summary: '当前候选人的认领池或管理员交接清单',
+  })
+  @ApiBody({ type: QueueQuery })
+  @ApiResult(QueuePage)
+  @ApiErrors(400, 403, 404, 409)
+  queue(@Body() body: QueueQuery) {
+    return this.runtime.queue(body);
+  }
+  @Post('claim')
+  @HttpCode(200)
+  @Perms('workflow:task:approve', { risk: 'high' })
+  @ApiOperation({ operationId: 'workflowTaskClaim', summary: '独占认领待办' })
+  @ApiBody({ type: ClaimBody })
+  @ApiResult(QueueResult)
+  @ApiErrors(400, 403, 404, 409)
+  claim(@Body() body: ClaimBody) {
+    return this.runtime.takeTask(body, false);
+  }
+  @Post('handover')
+  @HttpCode(200)
+  @Perms('workflow:task:transfer', { risk: 'high' })
+  @ApiOperation({
+    operationId: 'workflowTaskHandover',
+    summary: '管理员交接在途任务并记录原因',
+  })
+  @ApiBody({ type: HandoverBody })
+  @ApiResult(QueueResult)
+  @ApiErrors(400, 403, 404, 409)
+  handover(@Body() body: HandoverBody) {
+    return this.runtime.takeTask(body, true);
   }
   @Post('approve')
   @HttpCode(200)

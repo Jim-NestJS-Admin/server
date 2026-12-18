@@ -35,6 +35,38 @@ export class StartWorkflowBody {
   @Matches(ID_PATTERN)
   submissionId!: string;
 }
+export class QueueQuery {
+  @ApiPropertyOptional() @IsOptional() @Matches(ID_PATTERN) after?: string;
+  @ApiPropertyOptional({ enum: ['claim', 'exceptions', 'handover'] })
+  @IsOptional()
+  @IsIn(['claim', 'exceptions', 'handover'])
+  kind?: 'claim' | 'exceptions' | 'handover';
+}
+export class QueueTask {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty() version!: number;
+  @ApiProperty() createdAt!: string;
+  @ApiPropertyOptional() assignee?: string;
+  @ApiProperty({ enum: ['open', 'vacant', 'inactive', 'assigned', 'moved'] })
+  state!: 'open' | 'vacant' | 'inactive' | 'assigned' | 'moved';
+}
+export class QueuePage {
+  @ApiProperty({ type: [QueueTask] }) rows!: QueueTask[];
+  @ApiPropertyOptional() after?: string;
+  @ApiProperty() administrator!: boolean;
+}
+export class ClaimBody {
+  @ApiProperty() @Matches(ID_PATTERN) id!: string;
+  @ApiProperty() @IsInt() @Min(1) version!: number;
+}
+export class HandoverBody extends ClaimBody {
+  @ApiProperty() @Matches(ID_PATTERN) targetId!: string;
+  @ApiProperty() @IsString() @MaxLength(400) comment!: string;
+}
+export class QueueResult {
+  @ApiProperty() taskId!: string;
+}
 export class ApplicationInput {
   @ApiProperty() @Matches(ID_PATTERN) definitionId!: string;
   @ApiProperty({ type: 'object', additionalProperties: true })
@@ -305,6 +337,7 @@ export class WorkflowDocumentResult {
   @ApiPropertyOptional() allowCollaboration?: boolean;
   @ApiPropertyOptional({ enum: ['sign', 'consult'] }) collaboration?:
     'sign' | 'consult';
+  @ApiPropertyOptional() smartReview?: boolean;
   @ApiPropertyOptional() resumeRejected?: boolean;
   @ApiPropertyOptional({ enum: ['pending', 'recorded'] }) attendanceStatus?:
     'pending' | 'recorded';

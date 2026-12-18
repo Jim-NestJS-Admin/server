@@ -286,3 +286,29 @@ it('考勤区间必须绑定两个不同的可读必填日期，旧单日流程�
   fields[1]!.required = false;
   expect(() => checked('start', 'end')).toThrow();
 });
+
+it('T144 按字段重审不会与并行、转交、办理表单或原来的重提模式混用', () => {
+  const { taskFormId, ...node } = step;
+  const smart = (change: object, extra: object = {}) =>
+    parseWorkflow(
+      {
+        schemaVersion: 1,
+        smartReview: true,
+        nodes: [{ ...node, ...change }],
+        ...extra,
+      },
+      [mainField],
+      'editable',
+    );
+  expect(smart({}).designer.smartReview).toBe(true);
+  for (const change of [
+    { taskFormId },
+    { allowTransfer: true },
+    { skipRepeated: true },
+    { actor: { type: 'roles', ids: ['2'] } },
+    { actor: { type: 'users', ids: ['1', '2'] } },
+    { type: 'parallel' },
+  ])
+    expect(() => smart(change)).toThrow();
+  expect(() => smart({}, { resumeRejected: true })).toThrow();
+});

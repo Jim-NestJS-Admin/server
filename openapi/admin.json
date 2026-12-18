@@ -1256,6 +1256,21 @@
         ],
         "type": "object"
       },
+      "ClaimBody": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
       "ClientInput": {
         "properties": {
           "appId": {
@@ -4157,6 +4172,44 @@
         ],
         "type": "object"
       },
+      "DeliveryPage": {
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryState"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "type": "object"
+      },
+      "DeliveryState": {
+        "properties": {
+          "attempts": {
+            "type": "number"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "retryAt": {
+            "nullable": true,
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "status",
+          "attempts",
+          "retryAt"
+        ],
+        "type": "object"
+      },
       "DetailColumnDto": {
         "properties": {
           "field": {
@@ -6037,6 +6090,29 @@
         },
         "required": [
           "list"
+        ],
+        "type": "object"
+      },
+      "HandoverBody": {
+        "properties": {
+          "comment": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "targetId",
+          "comment"
         ],
         "type": "object"
       },
@@ -11800,6 +11876,54 @@
         ],
         "type": "object"
       },
+      "QueuePage": {
+        "properties": {
+          "administrator": {
+            "type": "boolean"
+          },
+          "after": {
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/QueueTask"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows",
+          "administrator"
+        ],
+        "type": "object"
+      },
+      "QueueQuery": {
+        "properties": {
+          "after": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "claim",
+              "exceptions",
+              "handover"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "QueueResult": {
+        "properties": {
+          "taskId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId"
+        ],
+        "type": "object"
+      },
       "QueueStats": {
         "properties": {
           "failed": {
@@ -11824,6 +11948,43 @@
           "failed",
           "succeeded",
           "skipped"
+        ],
+        "type": "object"
+      },
+      "QueueTask": {
+        "properties": {
+          "assignee": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "vacant",
+              "inactive",
+              "assigned",
+              "moved"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "createdAt",
+          "state"
         ],
         "type": "object"
       },
@@ -20596,6 +20757,9 @@
             ],
             "type": "number"
           },
+          "smartReview": {
+            "type": "boolean"
+          },
           "subprocessId": {
             "description": "末尾嵌入的已发布流程版本编号",
             "type": "string"
@@ -20798,6 +20962,9 @@
           "reworkTarget": {
             "description": "跨并行退回时将重新办理的节点或并行组名称",
             "type": "string"
+          },
+          "smartReview": {
+            "type": "boolean"
           },
           "taskForm": {
             "$ref": "#/components/schemas/WorkflowFormView"
@@ -21377,6 +21544,9 @@
             },
             "type": "array"
           },
+          "claimPool": {
+            "type": "boolean"
+          },
           "empty": {
             "enum": [
               "pass",
@@ -21420,6 +21590,13 @@
             "type": "string"
           },
           "name": {
+            "type": "string"
+          },
+          "notification": {
+            "enum": [
+              "inbox",
+              "configured"
+            ],
             "type": "string"
           },
           "rejectTo": {
@@ -31090,6 +31267,62 @@
         ],
         "x-permission": {
           "code": "member:client:page",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/notify/message/deliveries": {
+      "post": {
+        "operationId": "notifyMessageDeliveries",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotifyReadBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/DeliveryPage"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "本人消息的投递渠道和重试状态",
+        "tags": [
+          "notify/message 我的消息"
+        ],
+        "x-permission": {
+          "code": "notify:message:info",
           "risk": "normal"
         }
       }
@@ -47785,6 +48018,102 @@
         }
       }
     },
+    "/admin/workflow/task/claim": {
+      "post": {
+        "operationId": "workflowTaskClaim",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/QueueResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4003：没有权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4004：数据不存在或无权访问"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4009：数据已被他人修改，请刷新后重试"
+          }
+        },
+        "summary": "独占认领待办",
+        "tags": [
+          "workflow/task 我的审批任务"
+        ],
+        "x-permission": {
+          "code": "workflow:task:approve",
+          "risk": "high"
+        }
+      }
+    },
     "/admin/workflow/task/delegation": {
       "post": {
         "operationId": "workflowTaskDelegation",
@@ -47838,6 +48167,102 @@
         "x-permission": {
           "code": "workflow:task:page",
           "risk": "normal"
+        }
+      }
+    },
+    "/admin/workflow/task/handover": {
+      "post": {
+        "operationId": "workflowTaskHandover",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandoverBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/QueueResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4003：没有权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4004：数据不存在或无权访问"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4009：数据已被他人修改，请刷新后重试"
+          }
+        },
+        "summary": "管理员交接在途任务并记录原因",
+        "tags": [
+          "workflow/task 我的审批任务"
+        ],
+        "x-permission": {
+          "code": "workflow:task:transfer",
+          "risk": "high"
         }
       }
     },
@@ -47974,6 +48399,102 @@
           }
         },
         "summary": "我的审批任务分页列表",
+        "tags": [
+          "workflow/task 我的审批任务"
+        ],
+        "x-permission": {
+          "code": "workflow:task:page",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/workflow/task/queue": {
+      "post": {
+        "operationId": "workflowTaskQueue",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/QueuePage"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4003：没有权限"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4004：数据不存在或无权访问"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4009：数据已被他人修改，请刷新后重试"
+          }
+        },
+        "summary": "当前候选人的认领池或管理员交接清单",
         "tags": [
           "workflow/task 我的审批任务"
         ],

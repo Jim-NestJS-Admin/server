@@ -5,7 +5,7 @@ import type { CrudAction } from '../../../core/crud/crud.types.js';
 import { crudErrors } from '../../../core/crud/crud.errors.js';
 import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.js';
 import { IdempotencyLedger } from '../../../core/security/idempotency.ledger.js';
-import { NotifyMessage } from '../entity/notify.entity.js';
+import { NotifyDelivery, NotifyMessage } from '../entity/notify.entity.js';
 
 @Injectable()
 export class NotifyMessageService extends BaseService<NotifyMessage> {
@@ -22,6 +22,37 @@ export class NotifyMessageService extends BaseService<NotifyMessage> {
       .andWhere('e.recipientId = :recipient', {
         recipient: this.crud.context.current().userId,
       });
+  }
+  async deliveries(id: string) {
+    const message = await this.select(this.db.manager, 'info')
+      .andWhere('e.id=:id', { id })
+      .getOne();
+    if (!message) throw crudErrors.notFound();
+    const deliveries = await this.repos
+      .for(NotifyDelivery)
+      .query('d')
+      .andWhere('d.messageId=:id', { id })
+      .orderBy('d.id', 'ASC')
+      .getMany();
+    return {
+      rows: [
+        {
+          channel: 'inbox',
+          status: message.readAt ? 'read' : 'sent',
+          attempts: 1,
+          retryAt: null,
+        },
+        ...deliveries.map((d) => ({
+          channel: d.channel,
+          status: d.status,
+          attempts: d.attempts,
+          retryAt:
+            d.status === 'pending' && d.attempts
+              ? d.nextAttemptAt.toISOString()
+              : null,
+        })),
+      ],
+    };
   }
   async markRead(id: string) {
     return this.ledger.transaction(async (manager) => {

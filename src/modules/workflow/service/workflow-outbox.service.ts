@@ -1,3 +1,4 @@
+import { runtimeNodes } from './workflow-plan.js';
 import { Injectable } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.js';
@@ -29,6 +30,29 @@ export class WorkflowOutboxService {
       : null;
   }
 
+  async externalAllowed(event: WorkflowOutbox, manager: EntityManager) {
+    if (!event.taskId) return true;
+    const task = await this.repos
+      .for(WorkflowTask)
+      .query('t', manager)
+      .select(['t.nodeId'])
+      .andWhere('t.id=:taskId AND t.instanceId=:instanceId', {
+        taskId: event.taskId,
+        instanceId: event.instanceId,
+      })
+      .getOne();
+    if (!task) return false;
+    const instance = await this.repos
+      .for(WorkflowInstance)
+      .query('i', manager)
+      .select(['i.designer'])
+      .andWhere('i.id=:id', { id: event.instanceId })
+      .getOne();
+    const node =
+      instance &&
+      runtimeNodes(instance.designer).find((n) => n.id === task.nodeId);
+    return !!node && node.notification !== 'inbox';
+  }
   pending(manager: EntityManager) {
     return this.repos
       .for(WorkflowOutbox)

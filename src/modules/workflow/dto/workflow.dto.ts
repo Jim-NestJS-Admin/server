@@ -118,6 +118,9 @@ export class WorkflowNode {
   @ApiPropertyOptional() allowDelegation?: boolean;
   @ApiPropertyOptional() requireRejectComment?: boolean;
   @ApiPropertyOptional({ type: [String] }) hooks?: string[];
+  @ApiPropertyOptional() claimPool?: boolean;
+  @ApiPropertyOptional({ enum: ['inbox', 'configured'] }) notification?:
+    'inbox' | 'configured';
   @ApiPropertyOptional() skipRepeated?: boolean;
   @ApiPropertyOptional({ enum: ['applicant'] }) rejectTo?: 'applicant';
   @ApiPropertyOptional({ type: () => WorkflowTimeout })
@@ -153,6 +156,7 @@ export class WorkflowNode {
 export class WorkflowDesignerDto {
   @ApiPropertyOptional({ description: '末尾嵌入的已发布流程版本编号' })
   subprocessId?: string;
+  @ApiPropertyOptional() smartReview?: boolean;
   @ApiPropertyOptional() resumeRejected?: boolean;
   @ApiPropertyOptional({ description: '请假考勤对应的主单日期字段' })
   attendanceDateField?: string;

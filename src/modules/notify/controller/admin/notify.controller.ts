@@ -6,6 +6,7 @@ import { ApiResult } from '../../../../core/swagger/api-result.js';
 import { NotifyMessage } from '../../entity/notify.entity.js';
 import { NotifyMessageService } from '../../service/notify.service.js';
 import {
+  DeliveryPage,
   NotifyReadAllResult,
   NotifyReadBody,
   NotifyReadResult,
@@ -27,6 +28,18 @@ import {
 export class NotifyMessageController extends BaseController<NotifyMessage> {
   constructor(private readonly messages: NotifyMessageService) {
     super();
+  }
+  @Post('deliveries')
+  @HttpCode(200)
+  @Perms('notify:message:info', { effect: 'read' })
+  @ApiOperation({
+    operationId: 'notifyMessageDeliveries',
+    summary: '本人消息的投递渠道和重试状态',
+  })
+  @ApiBody({ type: NotifyReadBody })
+  @ApiResult(DeliveryPage)
+  deliveries(@Body() body: NotifyReadBody) {
+    return this.messages.deliveries(body.id);
   }
   @Post('read')
   @HttpCode(200)

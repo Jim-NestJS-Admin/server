@@ -113,6 +113,7 @@ export function parseWorkflow(
     'attendanceDateField',
     'attendanceEndDateField',
     'resumeRejected',
+    'smartReview',
     'subprocessId',
     'nodes',
   ]);
@@ -330,6 +331,8 @@ export function parseWorkflow(
         'allowTransfer',
         'requireRejectComment',
         'skipRepeated',
+        'claimPool',
+        'notification',
         'rejectTo',
         'timeout',
         'fieldPermissions',
@@ -344,6 +347,34 @@ export function parseWorkflow(
         workflowInvalid(`${p}.id`, '节点标识不能重复，整个流程最多200个节点');
       nodeIds.add(id);
       text(n.name, `${p}.name`);
+      if (
+        n.notification !== undefined &&
+        (!['approve', 'copy'].includes(String(n.type)) ||
+          (n.notification !== 'inbox' && n.notification !== 'configured'))
+      )
+        workflowInvalid(
+          p + '.notification',
+          '审批和抄送节点可选择站内信或跟随已配置渠道',
+        );
+      if (
+        n.claimPool !== undefined &&
+        (typeof n.claimPool !== 'boolean' ||
+          n.type !== 'approve' ||
+          (n.claimPool &&
+            (!['roles', 'users'].includes((n.actor as WorkflowActor)?.type) ||
+              n.mode !== 'any' ||
+              n.empty !== 'stop' ||
+              n.timeout ||
+              n.minApprovals ||
+              n.skipRepeated ||
+              n.allowTransfer ||
+              n.allowCollaboration ||
+              n.allowDelegation)))
+      )
+        workflowInvalid(
+          p + '.claimPool',
+          '认领池限指定成员或角色或签，空人停止，关闭超时、会签、跳过、转交、协作和委托',
+        );
       if (
         n.type !== 'approve' &&
         (n.taskFormId !== undefined || n.reviewForms !== undefined)
@@ -709,13 +740,41 @@ export function parseWorkflow(
     if (
       typeof root.subprocessId !== 'string' ||
       !DB_ID.test(root.subprocessId) ||
-      root.resumeRejected
+      root.resumeRejected ||
+      root.smartReview
     )
       workflowInvalid(
         'data.designer.subprocessId',
         '请选择有效的子流程版本，子流程退回后须从头审批',
       );
     designer.subprocessId = root.subprocessId;
+  }
+  if (root.smartReview !== undefined) {
+    if (
+      typeof root.smartReview !== 'boolean' ||
+      (root.smartReview &&
+        (root.resumeRejected ||
+          designer.nodes.some(
+            (n) =>
+              n.type !== 'approve' ||
+              n.actor?.type !== 'users' ||
+              n.actor.ids?.length !== 1 ||
+              n.taskFormId ||
+              n.skipRepeated ||
+              n.empty !== 'stop' ||
+              n.claimPool ||
+              n.hooks ||
+              n.allowCollaboration ||
+              n.allowDelegation ||
+              n.allowTransfer ||
+              n.timeout,
+          )))
+    )
+      workflowInvalid(
+        'data.designer.smartReview',
+        '按字段重审仅适用于单人直线审批，不能与返回驳回节点、自动跳过、转交、委托、协作、钩子、超时或办理表单混用',
+      );
+    designer.smartReview = root.smartReview;
   }
   if (root.resumeRejected !== undefined) {
     if (
@@ -727,6 +786,7 @@ export function parseWorkflow(
             n.actor?.type !== 'users' ||
             n.actor.ids?.length !== 1 ||
             n.taskFormId ||
+            n.claimPool ||
             n.skipRepeated ||
             n.empty !== 'stop',
         ))
