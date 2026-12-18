@@ -26,6 +26,9 @@ export default defineConfig({
       RATE_LIMIT_IP_PER_MINUTE: '100000',
       AUTH_JWT_SECRET: 'e2e-jwt-secret-0123456789abcdefghijklmnop',
       AUTH_ADMIN_ORIGINS: 'http://localhost:8848',
+      // 不继承开发机认证器密钥和退出通知地址，相关用例自行注入本次夹具。
+      AUTH_TOTP_KEY: '',
+      OAUTH_LOGOUT_TARGETS: '',
     },
     root: './',
     include: ['**/*.e2e-spec.ts'],
