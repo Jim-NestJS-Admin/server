@@ -209,3 +209,9 @@ node dist/scripts/jim.js plan .agents/skills/jim-approval/references/supply.json
 - `pnpm jim pipeline plan.json` 与开发 MCP 的 `plan_pipeline` 校验跨模块只读步骤。可信宿主用 `McpPipeline` 绑定用户、组织、租户、客户端和独立密钥。Redis 保存进度摘要 24 小时。恢复会重新走业务 MCP 的 get 和字段权限。[编排示例](https://jim-nestjs-admin.github.io/doc/mcp-development.html#pipeline)
 - 本人调用 `POST /admin/oauth/grant/sign-out-apps` 须带幂等键。身份应用每次校验 `/oauth/userinfo`，收到 401 即销毁本地会话。该动作保留后台会话与业务 OAuth 授权。
 - 隔离库回归用 `pnpm test:e2e stage6-smoke`。普通租户测试覆盖授权、字段隐藏和撤权，调岗测试检查原组织接管与新组织隔离。企微测试只替换渠道网络边界。
+
+### 业务模块的发现与启停
+
+在 server 构建后运行 `pnpm jim discover`，或让开发 MCP 调用 `discover_modules`。只读取模块声明，未登记代码不会自动执行。`*.menu.json` 旁可放同名 `*.plugin.json`，声明必选依赖、可选依赖、按钮降级规则和只读共享字典。查看 [采购与库存的完整示例](https://jim-nestjs-admin.github.io/doc/codegen.html#plugin-list)。
+
+运行 `pnpm jim install spec.json` 预览，核对下游受影响的权限和差异，再用相同参数追加 `--apply DIGEST`。重建、重启生效。迁移、菜单同步和授权独立执行。停用不删表或撤销人工授权。

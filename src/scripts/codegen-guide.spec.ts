@@ -129,6 +129,13 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
       }),
     );
     expect(docs.structuredContent.results[0].id).toBe('approval');
+    const discovery = JSON.parse(
+      await request('tools/call', { name: 'discover_modules', arguments: {} }),
+    );
+    expect(discovery.structuredContent).toMatchObject({
+      readOnly: true,
+      modules: expect.any(Array),
+    });
     const deps = JSON.parse(
       await request('tools/call', {
         name: 'module_dependencies',

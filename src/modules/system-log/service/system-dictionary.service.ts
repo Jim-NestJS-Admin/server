@@ -1,3 +1,4 @@
+import { plugins } from '../../../core/plugins.js';
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { CrudRuntime } from '../../../core/crud/crud.runtime.js';
@@ -45,7 +46,16 @@ export class SystemDictionaryService
           .orderBy('t.code', 'ASC')
           .getMany()
       ).map((t) => ({ code: t.code, label: t.name, builtin: t.builtin }));
-    return [...(await this.platform(() => load(true))), ...(await load(false))];
+    const shared = await this.platform(() => load(true));
+    return [
+      ...shared.filter((d) => !plugins.dictionaries.has(d.code)),
+      ...[...plugins.dictionaries.values()].map(({ code, name }) => ({
+        code,
+        label: name,
+        builtin: true,
+      })),
+      ...(await load(false)),
+    ];
   }
   async assertSystemManager(): Promise<void> {
     // 阶段 2（契约 tenant.md 第 9 节）：系统字典所有租户共用，只有平台超级管理员能改；租户超管只读
@@ -129,6 +139,8 @@ export class SystemDictionaryService
   }
   async options(code: string, manager?: EntityManager): Promise<DictItem[]> {
     const requester = this.tenant();
+    const plugin = plugins.dictionaries.get(code);
+    if (plugin) return plugin.items.map((item) => ({ ...item }));
     const shared = code.startsWith('sys.');
     const load = async () => {
       const type = await this.repos

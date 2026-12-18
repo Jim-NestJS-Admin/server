@@ -65,6 +65,8 @@ export class SystemDictTypeService extends BaseService<SystemDictType> {
     return super.delete(ids);
   }
   protected override async beforeAdd(data: Partial<SystemDictType>) {
+    if (data.code?.startsWith('sys.plugin.'))
+      throw crudErrors.badRequest('sys.plugin. 编码由模块声明管理');
     if (Boolean(data.builtin) !== Boolean(data.code?.startsWith('sys.')))
       throw crudErrors.badRequest(
         '系统字典必须使用sys.前缀，业务字典不能使用该前缀',
