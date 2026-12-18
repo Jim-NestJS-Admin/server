@@ -27,3 +27,15 @@ export class CompositionRun extends BaseEntity {
   @Column({ type: 'varchar', length: 96, nullable: true }) failedAction!:
     string | null;
 }
+
+@Entity('sys_composition_event')
+@Index('idx_composition_event', ['tenantId', 'runId', 'id'])
+export class CompositionEvent extends BaseEntity {
+  @Column({ type: 'bigint', unsigned: true }) runId!: string;
+  @Column({ type: 'varchar', length: 24 }) kind!:
+    'resume' | 'cancel' | 'committed' | 'failed' | 'retry' | 'compensated';
+  @Column({ type: 'varchar', length: 96, nullable: true }) action!:
+    string | null;
+  @Column({ type: 'varchar', length: 24, nullable: true }) failureCode!:
+    string | null;
+}

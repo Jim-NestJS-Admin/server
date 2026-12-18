@@ -3487,6 +3487,24 @@
         ],
         "type": "object"
       },
+      "CompositionHistory": {
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/CompositionLog"
+            },
+            "type": "array"
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "list",
+          "more"
+        ],
+        "type": "object"
+      },
       "CompositionItem": {
         "properties": {
           "canResume": {
@@ -3533,6 +3551,36 @@
           "failureCode",
           "updatedAt",
           "canResume"
+        ],
+        "type": "object"
+      },
+      "CompositionLog": {
+        "properties": {
+          "action": {
+            "nullable": true,
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "failureCode": {
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "action",
+          "failureCode",
+          "createdAt"
         ],
         "type": "object"
       },
@@ -6267,6 +6315,20 @@
         ],
         "type": "object"
       },
+      "HistoryQuery": {
+        "properties": {
+          "before": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
       "IdBody": {
         "properties": {
           "id": {
@@ -8366,6 +8428,84 @@
         ],
         "type": "object"
       },
+      "ModuleApply": {
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "enabled",
+              "disabled",
+              "archived"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "state",
+          "digest"
+        ],
+        "type": "object"
+      },
+      "ModuleImpact": {
+        "properties": {
+          "affected": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "applied": {
+            "type": "boolean"
+          },
+          "blockedAdded": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "blockedRemoved": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "changed": {
+            "type": "boolean"
+          },
+          "dictionaries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "digest",
+          "affected",
+          "permissions",
+          "dictionaries",
+          "blockedAdded",
+          "blockedRemoved",
+          "changed",
+          "applied"
+        ],
+        "type": "object"
+      },
       "ModuleSpec": {
         "properties": {
           "businessName": {
@@ -8425,6 +8565,26 @@
           "tableName",
           "template",
           "fields"
+        ],
+        "type": "object"
+      },
+      "ModuleTarget": {
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "enabled",
+              "disabled",
+              "archived"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "state"
         ],
         "type": "object"
       },
@@ -11330,6 +11490,9 @@
             },
             "type": "array"
           },
+          "declaration": {
+            "type": "string"
+          },
           "dictionaries": {
             "items": {
               "type": "string"
@@ -11365,6 +11528,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "source": {
+            "type": "string"
           },
           "state": {
             "enum": [
@@ -26796,6 +26962,128 @@
         "x-permission": {
           "code": "dev:codegen:list",
           "risk": "normal"
+        }
+      }
+    },
+    "/admin/dev/codegen/module-impact": {
+      "post": {
+        "operationId": "devCodegenImpact",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModuleTarget"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ModuleImpact"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "预览声明与整批登记影响",
+        "tags": [
+          "dev 代码生成"
+        ],
+        "x-permission": {
+          "code": "dev:codegen:list",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/dev/codegen/module-state": {
+      "post": {
+        "operationId": "devCodegenState",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModuleApply"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ModuleImpact"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "按预览摘要只保存模块目标状态",
+        "tags": [
+          "dev 代码生成"
+        ],
+        "x-permission": {
+          "code": "dev:codegen:write",
+          "risk": "high"
         }
       }
     },
@@ -45362,6 +45650,62 @@
         "tags": [
           "system/user 用户"
         ]
+      }
+    },
+    "/admin/task/composition/history": {
+      "post": {
+        "operationId": "taskCompositionHistory",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HistoryQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CompositionHistory"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "本人编排的步骤与恢复历史",
+        "tags": [
+          "Composition"
+        ],
+        "x-permission": {
+          "code": "task:composition:page",
+          "risk": "normal"
+        }
       }
     },
     "/admin/task/composition/page": {

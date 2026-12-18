@@ -2,6 +2,14 @@ import { formatFiles } from './format-files.js';
 import { stableStringify } from '../../core/swagger/swagger.js';
 import { textDiff } from './text-diff.js';
 import { CrudRuntime } from '../../core/crud/crud.runtime.js';
+import {
+  syncModules,
+  type moduleTarget,
+} from '../../scripts/module-install.js';
+import { existsSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
+import { z } from 'zod';
+import { entry } from '../../core/plugin-contract.js';
 import { readFile } from 'node:fs/promises';
 import {
   FIELD_CATALOG,
@@ -69,7 +77,8 @@ export class CodegenService {
   ) {}
 
   /** 预览、写入、下载共用同一份文件集合：后端文件 + 前端文件（模板来自前端项目 codegen-templates/） */
-  private async render(config: CodegenConfig, stamp: number) {
+  private async render(spec: ModuleSpec, stamp: number) {
+    const config = specToConfig(spec);
     let templates;
     try {
       templates = await loadAdminTemplates(this.roots().admin);
@@ -79,8 +88,40 @@ export class CodegenService {
     }
     try {
       const migrations = await planMigrations(this.dataSource, config, stamp);
+      const declaration =
+        'src/modules/' + config.module + '/' + config.business + '.jim.json';
+      const root = this.roots().server;
+      const path = resolveSafe(root, 'server', declaration);
+      let state = 'enabled';
+      if (await currentFingerprint(path)) {
+        const previous = JSON.parse(await readFile(path, 'utf8'));
+        if (!['enabled', 'disabled', 'archived'].includes(previous.state))
+          throw Error('请先核对现有模块声明');
+        state = previous.state;
+      } else {
+        const registry = join(root, 'src/installed.json');
+        if (existsSync(registry)) {
+          const prior = z
+            .array(entry)
+            .parse(JSON.parse(await readFile(registry, 'utf8')))
+            .find(
+              (item) => item.source === config.module + '/' + config.business,
+            );
+          if (prior)
+            state = prior.archived
+              ? 'archived'
+              : prior.enabled
+                ? 'enabled'
+                : 'disabled';
+        }
+      }
       const files = [
         ...renderServer(config, stamp),
+        {
+          project: 'server' as const,
+          path: declaration,
+          content: JSON.stringify({ state, spec }),
+        },
         ...renderAdmin(config, templates),
       ];
       migrations.forEach((plan, index) => {
@@ -97,6 +138,35 @@ export class CodegenService {
     }
   }
 
+  transition(target: z.infer<typeof moduleTarget>, digest?: string) {
+    const roots = this.roots();
+    try {
+      const server = realpathSync(roots.server);
+      if (
+        server !== realpathSync(process.cwd()) ||
+        realpathSync(roots.admin) !== join(server, '..', 'admin')
+      )
+        throw Error();
+      const plan = syncModules(server, digest, target);
+      const row = plan.events.find((e) => e.source === target.source)!;
+      return {
+        digest: plan.digest,
+        affected: plan.affected,
+        blockedAdded: plan.blockedAdded,
+        blockedRemoved: plan.blockedRemoved,
+        permissions: row.permissions,
+        dictionaries: row.dictionaries,
+        changed: !!plan.changedDeclaration,
+        applied: plan.applied,
+      };
+    } catch (e) {
+      if (e instanceof Error && e.message.includes('请先停用'))
+        throw crudErrors.badRequest('请先停用并同步登记，再归档');
+      throw crudErrors.badRequest(
+        '请重新预览，并在当前开发项目执行 pnpm jim sync 核对声明、依赖和登记状态',
+      );
+    }
+  }
   private roots() {
     return {
       server: this.config.codegen.serverRoot,
@@ -121,7 +191,7 @@ export class CodegenService {
     this.assertSpec(spec);
     const config = specToConfig(spec);
     const stamp = this.stamp(spec, row);
-    const { files, migrations } = await this.render(config, stamp);
+    const { files, migrations } = await this.render(spec, stamp);
     const roots = this.roots();
     const last = row?.fingerprints ?? {};
     const items = [];
@@ -193,7 +263,7 @@ export class CodegenService {
     if (!row) throw crudErrors.notFound();
     const config = specToConfig(this.storedSpec(row.config));
     const { files } = await this.render(
-      config,
+      this.storedSpec(row.config),
       this.stamp(this.storedSpec(row.config), row),
     );
     const entries: Record<string, Uint8Array> = {};

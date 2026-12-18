@@ -34,8 +34,10 @@ export function modulePlan(input: unknown, approval = false) {
       version: 1,
       mode: 'preview',
       registry: {
-        tool: 'preview_install',
-        command: 'jim install spec.json',
+        tool: 'preview_module_sync',
+        command: 'jim sync',
+        declaration: 'src/modules/' + c.module + '/' + c.business + '.jim.json',
+        legacyTool: 'preview_install',
         files: [
           'server/src/installed.json',
           'server/src/installed.ts',
@@ -102,6 +104,7 @@ export function modulePlan(input: unknown, approval = false) {
     },
     table: c.table,
     files: [
+      'server/src/modules/' + c.module + '/' + c.business + '.jim.json',
       ...files.map(
         (f) =>
           'server/' +

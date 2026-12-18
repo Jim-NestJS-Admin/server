@@ -12,7 +12,7 @@ import { Perms } from '../permission/perms.decorator.js';
 import { RequestContext } from '../tenant/request-context.js';
 import { TenantRepositoryFactory } from '../tenant/tenant-repository.js';
 import { crudErrors } from '../crud/crud.errors.js';
-import { CompositionRun } from './journal.js';
+import { CompositionEvent, CompositionRun } from './journal.js';
 import { CompositionRunner, liveLease, type LocalAction } from './runner.js';
 
 const phases = [
@@ -23,6 +23,24 @@ const phases = [
   'completed',
   'failed',
 ];
+class HistoryQuery {
+  @ApiProperty() @Matches(/^[1-9]\d{0,19}$/) id!: string;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Matches(/^[1-9]\d{0,19}$/)
+  before?: string;
+}
+class CompositionLog {
+  @ApiProperty() id!: string;
+  @ApiProperty() kind!: string;
+  @ApiProperty({ type: String, nullable: true }) action!: string | null;
+  @ApiProperty({ type: String, nullable: true }) failureCode!: string | null;
+  @ApiProperty() createdAt!: Date;
+}
+class CompositionHistory {
+  @ApiProperty({ type: [CompositionLog] }) list!: CompositionLog[];
+  @ApiProperty() more!: boolean;
+}
 class CompositionFilter {
   @ApiProperty() @IsInt() @Min(1) @Max(1000000) page!: number;
   @ApiPropertyOptional({ enum: phases })
@@ -131,6 +149,39 @@ export class CompositionController {
         canResume: !!this.handler(r),
       })),
       total,
+    };
+  }
+  @Post('history')
+  @HttpCode(200)
+  @Perms('task:composition:page')
+  @ApiOperation({
+    operationId: 'taskCompositionHistory',
+    summary: '本人编排的步骤与恢复历史',
+  })
+  @ApiBody({ type: HistoryQuery })
+  @ApiResult(CompositionHistory)
+  async history(@Body() ref: HistoryQuery): Promise<CompositionHistory> {
+    const row = await this.mine()
+      .andWhere('r.id = :id', { id: ref.id })
+      .getOne();
+    if (!row) throw crudErrors.notFound();
+    const query = this.repos
+      .for(CompositionEvent)
+      .query('e')
+      .andWhere('e.runId = :run', { run: row.id });
+    if (ref.before) query.andWhere('e.id < :before', { before: ref.before });
+    const events = await query.orderBy('e.id', 'DESC').take(21).getMany();
+    return {
+      list: events
+        .slice(0, 20)
+        .map(({ id, kind, action, failureCode, createdAt }) => ({
+          id,
+          kind,
+          action,
+          failureCode,
+          createdAt,
+        })),
+      more: events.length > 20,
     };
   }
   @Post('resume')

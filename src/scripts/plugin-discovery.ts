@@ -144,7 +144,20 @@ export function discoverPlugins(
                 : missing.length
                   ? 'degraded'
                   : 'enabled';
+      let declaration: string | undefined;
+      if (files.includes(key + '.jim.json')) {
+        try {
+          const parsed = JSON.parse(
+            localFile(server, 'src/modules/' + source + '.jim.json'),
+          );
+          if (['enabled', 'disabled', 'archived'].includes(parsed.state))
+            declaration = parsed.state;
+        } catch {
+          /* 无效声明不暴露文件内容 */
+        }
+      }
       rows.push({
+        ...(declaration ? { source, declaration } : {}),
         id,
         title,
         state,

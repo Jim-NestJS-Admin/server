@@ -1,6 +1,6 @@
 import { profile } from './profile.js';
 import { inventory } from './inventory.js';
-import { planComposition } from '../core/composition/plan.js';
+import { planComposition, modulePolicy } from '../core/composition/plan.js';
 import 'reflect-metadata';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
@@ -27,13 +27,13 @@ import { catalog, resolveModules } from './module-catalog.js';
 import { searchGuide, readGuide } from './local-guide.js';
 import { planPipeline } from './mcp-pipeline.js';
 import { workflowSteps, reviewPolicy } from './review-workflow.js';
-import { installation, syncModules } from './module-install.js';
+import { installation, moduleTarget, syncModules } from './module-install.js';
 import { checkWorkflow } from './workflow-check.js';
 import { planUpgrade } from './module-upgrade.js';
 import { modulePlan } from './module-plan.js';
 
 const help =
-  'npm run jim -- sync [--check | --apply digest] | compose plan.json | profile [cms,member,file,order,supplier|none] [--apply digest] | pipeline plan.json | workflow-check flow.json | workflow [policy.json] | upgrade before.json after.json [--preview preview.json] [--check] | install <spec.json> [--requires area/key,...] [--optional area/key,...] [--adopt] [--disable | --uninstall] [--apply digest] | discover | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,file,order,supplier] [--apply]';
+  'npm run jim -- sync [--module area/key --state enabled|disabled|archived] [--check | --apply digest] | compose plan.json [--policy policy.json] | profile [cms,member,file,order,supplier|none] [--apply digest] | pipeline plan.json | workflow-check flow.json | workflow [policy.json] | upgrade before.json after.json [--preview preview.json] [--check] | install <spec.json> [--requires area/key,...] [--optional area/key,...] [--adopt] [--disable | --uninstall] [--apply digest] | discover | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,file,order,supplier] [--apply]';
 export function selectModules(list: string | undefined) {
   const modules = new Set(
     list === undefined ? [] : list.split(',').map((s) => s.trim()),
@@ -133,12 +133,23 @@ export function runJim(argv: string[], server = process.cwd()) {
   if (cmd === 'sync') {
     const { values } = parseArgs({
       args: rest,
-      options: { apply: { type: 'string' }, check: { type: 'boolean' } },
+      options: {
+        module: { type: 'string' },
+        state: { type: 'string' },
+        apply: { type: 'string' },
+        check: { type: 'boolean' },
+      },
     });
     if (values.check && values.apply !== undefined)
       throw Error('检查模式不能写入');
-    const plan = syncModules(server, values.apply);
-    return values.check ? { ...plan, valid: plan.files.length === 0 } : plan;
+    const target =
+      values.module === undefined && values.state === undefined
+        ? undefined
+        : moduleTarget.parse({ source: values.module, state: values.state });
+    const plan = syncModules(server, values.apply, target);
+    return values.check
+      ? { ...plan, valid: plan.files.length === 0 && !plan.changedDeclaration }
+      : plan;
   }
   if (cmd === 'profile') {
     const { values, positionals } = parseArgs({
@@ -154,8 +165,20 @@ export function runJim(argv: string[], server = process.cwd()) {
     );
   }
   if (cmd === 'compose') {
-    if (rest.length !== 1) throw Error(help);
-    return planComposition(JSON.parse(readFileSync(rest[0], 'utf8')));
+    const { positionals, values } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: { policy: { type: 'string' } },
+    });
+    if (positionals.length !== 1) throw Error(help);
+    const policy =
+      values.policy === undefined
+        ? undefined
+        : modulePolicy.parse(JSON.parse(readFileSync(values.policy, 'utf8')));
+    return planComposition(
+      JSON.parse(readFileSync(positionals[0], 'utf8')),
+      policy,
+    );
   }
   if (cmd === 'pipeline') {
     if (rest.length !== 1) throw Error(help);
@@ -394,7 +417,7 @@ export function runJim(argv: string[], server = process.cwd()) {
       '1. server 和 admin 分别初始化 Git 并运行 pnpm install --frozen-lockfile。Use separate Git repositories. 导出 OpenAPI 后先核对并在 server 提交，再运行前端 gen:api。Commit the reviewed server contract before generating the client.',
       '2. Copy .env.example locally. 配置独立 MySQL、测试库、Redis 和随机密钥，禁止提交 .env。确认目标后运行 pnpm bootstrap:local。',
       '3. server: pnpm build && pnpm jim doctor. Start server and admin separately. 按需配置业务租户、菜单、套餐和角色。',
-      '4. node dist/scripts/jim.js plan supplier --approval → inspect_module → preview_spec → review → write_spec → preview_install → jim install spec.json → audit. Review individual files before writing.',
+      '4. node dist/scripts/jim.js plan supplier --approval → inspect_module → preview_spec → review → write_spec → preview_module_sync → jim sync → audit. Review individual files before writing.',
       '5. 复核工作流、历史快照和字段权限，测试桌面、中英文及窄屏。Never grant menus automatically.',
       '6. pnpm jim profile 显示全部可选模块。新项目保留文件上传。Use jim profile with the complete keep list to preview changes. Use jim compose to validate a local transaction plan.',
       '7. pnpm jim sync 检查 *.jim.json 的登记计划。Review all affected modules and permissions before applying. Never push or deploy automatically.',
