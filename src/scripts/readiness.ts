@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { existsSync, readFileSync, readdirSync, lstatSync } from 'node:fs';
 import { join, posix } from 'node:path';
@@ -7,16 +8,25 @@ import { validateEnv, NodeEnv } from '../core/config/env.validation.js';
 import { contract, projectDoctor } from './project-doctor.js';
 
 // 仅开发命令加载编译器，生产进程无需安装 TypeScript。
-export function boundaries(server: string) {
+export function boundaries(server: string, changes: string[] = []) {
   const ts = createRequire(import.meta.url)(
     'typescript',
   ) as typeof import('typescript');
   const counts = { server: 0, admin: 0 };
   const violations: string[] = [];
+  const imports = new Map<string, string[]>(),
+    copies = new Map<string, string[]>();
+  const area = (file: string) =>
+    file.match(/^(?:server\/src\/modules|admin\/src\/views)\/[^/]+/)?.[0];
   const largest: { file: string; lines: number }[] = [];
   for (const repo of ['server', 'admin'] as const) {
     const root = join(server, '..', repo, 'src');
-    if (!existsSync(root) || lstatSync(root).isSymbolicLink()) continue;
+    if (
+      !existsSync(root) ||
+      lstatSync(join(root, '..')).isSymbolicLink() ||
+      lstatSync(root).isSymbolicLink()
+    )
+      continue;
     function visit(dir: string) {
       for (const entry of readdirSync(join(root, dir), {
         withFileTypes: true,
@@ -26,7 +36,10 @@ export function boundaries(server: string) {
           visit(path);
           continue;
         }
-        if (!entry.isFile() || !/(?<!\.d)(?<!\.spec)\.(ts|vue)$/.test(path))
+        if (
+          !entry.isFile() ||
+          !/(?<!\.d)(?<!\.spec)\.(ts|vue|mjs|js|tsx)$/.test(path)
+        )
           continue;
         counts[repo]++;
         const text = readFileSync(join(root, path), 'utf8');
@@ -35,21 +48,109 @@ export function boundaries(server: string) {
             file: repo + '/src/' + path,
             lines: text.split('\n').length,
           });
-        if (repo === 'server' && path.startsWith('core/')) {
-          for (const ref of ts.preProcessFile(text, true, true).importedFiles) {
+        const file = repo + '/src/' + path;
+        const links: string[] = [];
+        imports.set(file, links);
+        if (text.length >= 512) {
+          const key = createHash('sha256')
+            .update(text.replaceAll('\r\n', '\n').trim())
+            .digest('hex');
+          copies.set(key, [...(copies.get(key) ?? []), file]);
+        }
+        if (!path.startsWith('api/')) {
+          // 仅提取本地 Vue 源码中的脚本做静态分析，结束标签可带空白或多余属性。
+          const script = path.endsWith('.vue')
+            ? [
+                ...text.matchAll(
+                  /<script\b[^>]*>([\s\S]*?)<\/script(?:[\s/][^>]*)?>/gi,
+                ),
+              ]
+                .map((m) => m[1])
+                .join('\n')
+            : text;
+          for (const ref of ts.preProcessFile(script, true, true)
+            .importedFiles) {
             const name = ref.fileName;
             const resolved = name.startsWith('.')
               ? posix.join(posix.dirname(path), name)
               : name.replace(/^(?:@|src)\//, '');
-            if (resolved.startsWith('modules/')) violations.push(path);
+            if (
+              repo === 'server' &&
+              path.startsWith('core/') &&
+              resolved.startsWith('modules/')
+            )
+              violations.push(path);
+            if (/^(?:\.|@\/|src\/)/.test(name))
+              links.push(repo + '/src/' + resolved.split('?')[0]);
           }
         }
       }
     }
     visit('');
   }
+  const reverse = new Map<string, Set<string>>(),
+    edges = new Map<string, Set<string>>();
+  const connect = (map: Map<string, Set<string>>, from: string, to: string) => {
+    const links = map.get(from) ?? new Set<string>();
+    links.add(to);
+    map.set(from, links);
+  };
+  for (const [file, links] of imports) {
+    for (const ref of links) {
+      const target = [
+        ref,
+        ref.replace(/\.js$/, '.ts'),
+        ...[
+          '.ts',
+          '.tsx',
+          '.vue',
+          '.js',
+          '.mjs',
+          '/index.ts',
+          '/index.vue',
+        ].map((ext) => ref + ext),
+      ].find((k) => imports.has(k));
+      if (!target) continue;
+      connect(reverse, target, file);
+      const a = area(file),
+        b = area(target);
+      if (a && b && a !== b) connect(edges, a, b);
+    }
+  }
+  const incoming = (keys: string[], map: Map<string, Set<string>>) => {
+    const found = new Set(keys);
+    for (const key of found)
+      for (const next of map.get(key) ?? []) found.add(next);
+    return found;
+  };
+  const cyclic = [...edges]
+    .filter(([key, links]) => incoming([...links], edges).has(key))
+    .map(([k]) => k)
+    .sort();
+  const missing = changes.filter((k) => !imports.has(k));
+  const affected = [
+    ...incoming(
+      changes.filter((k) => imports.has(k)),
+      reverse,
+    ),
+  ].sort();
+  const duplicates = [...copies.values()].filter((v) => v.length > 1);
   return {
     counts,
+    cyclic,
+    duplicateGroups: duplicates.length,
+    duplicates: duplicates.slice(0, 10),
+    coupling: [...edges]
+      .map(([module, links]) => ({ module, outgoing: links.size }))
+      .sort((a, b) => b.outgoing - a.outgoing)
+      .slice(0, 10),
+    impact: {
+      missing,
+      files: affected.slice(0, 50),
+      total: affected.length,
+      modules: [...new Set(affected.map(area).filter(Boolean))],
+      runtimeVerified: false,
+    },
     violations: [...new Set(violations)].sort(),
     largest: largest
       .sort((a, b) => b.lines - a.lines || a.file.localeCompare(b.file))

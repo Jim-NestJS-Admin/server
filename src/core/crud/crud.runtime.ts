@@ -68,7 +68,12 @@ export class CrudRuntime {
     {
       body: import('@nestjs/common').Type;
       fields: () => import('./crud-field.decorator.js').CrudFieldMeta[];
-      add: (data: object, manager: EntityManager) => Promise<void>;
+      child?: import('./crud.types.js').CrudChildMeta;
+      add: (
+        data: object,
+        manager: EntityManager,
+        details?: Record<string, unknown>[],
+      ) => Promise<void>;
     }
   >();
   private readonly readers = new Map<

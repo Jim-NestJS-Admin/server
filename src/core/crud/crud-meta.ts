@@ -248,12 +248,37 @@ export function resolveCrudMeta<T extends BaseEntity>(
     fail('开放 tree 接口要配置 tree（父级字段、名称字段）');
 
   const imports = options.importFields;
+  const details = options.importDetails;
+  if (details) {
+    const child = children[0];
+    if (
+      !imports ||
+      children.length !== 1 ||
+      !details.length ||
+      new Set(details).size !== details.length ||
+      imports.length + details.length + 1 > 40 ||
+      details.some(
+        (k) =>
+          !child.addable.includes(k) ||
+          child.fields.find((f) => f.property === k)?.form === false,
+      ) ||
+      child.fields.some(
+        (f) =>
+          child.addable.includes(f.property) &&
+          f.form &&
+          f.form.required &&
+          !details.includes(f.property),
+      )
+    )
+      fail('明细导入必须指定单个子表的新增字段并包含必填项');
+  }
   if (
     imports &&
     (!options.api.includes('add') ||
       !options.api.includes('page') ||
       tree ||
-      children.length ||
+      (children.length &&
+        (!details || imports.includes('_group' as keyof T & string))) ||
       !imports.length ||
       imports.length > 40 ||
       new Set(imports).size !== imports.length ||
@@ -270,8 +295,9 @@ export function resolveCrudMeta<T extends BaseEntity>(
           !imports.includes(f.property as keyof T & string),
       ))
   )
-    fail('导入仅允许单表新增字段，必须包含必填项');
+    fail('导入仅允许新增字段，必须包含必填项');
   return {
+    ...(details ? { importDetails: [...details] } : {}),
     ...(imports ? { importFields: [...imports] } : {}),
     prefix: options.prefix,
     label: options.label,

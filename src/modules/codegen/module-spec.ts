@@ -153,8 +153,8 @@ export class SpecTree {
 }
 export class SpecReviewLines {
   @ApiProperty({ type: [String] }) fields!: string[];
-  @ApiProperty() quantity!: string;
-  @ApiProperty() unitPrice!: string;
+  @ApiPropertyOptional() quantity?: string;
+  @ApiPropertyOptional() unitPrice?: string;
 }
 export class SpecOptions {
   @ApiPropertyOptional({ type: SpecReviewLines }) reviewLines?: SpecReviewLines;
@@ -162,6 +162,7 @@ export class SpecOptions {
   @ApiPropertyOptional() scopeEnabled?: boolean;
   @ApiPropertyOptional() exportEnabled?: boolean;
   @ApiPropertyOptional({ type: [String] }) importFields?: string[];
+  @ApiPropertyOptional({ type: [String] }) importDetails?: string[];
   @ApiPropertyOptional({ type: [String] }) reviewFields?: string[];
 }
 export class ModuleSpec {
@@ -526,6 +527,7 @@ export function validateSpec(raw: unknown): SpecError[] {
         'scopeEnabled',
         'exportEnabled',
         'importFields',
+        'importDetails',
         'reviewFields',
         'reviewLines',
       ],
@@ -541,33 +543,59 @@ export function validateSpec(raw: unknown): SpecError[] {
       )
     )
       bad('options.deleteMode', '删除方式无效');
-    const imports = raw.options.importFields;
-    if (imports !== undefined) {
-      const list = Array.isArray(raw.fields) ? raw.fields.filter(object) : [];
+    const imports = raw.options.importFields,
+      details = raw.options.importDetails;
+    if (imports !== undefined || details !== undefined) {
+      const eligible = (keys: unknown, fields: unknown) => {
+        if (
+          !Array.isArray(keys) ||
+          !keys.length ||
+          new Set(keys).size !== keys.length ||
+          !Array.isArray(fields)
+        )
+          return false;
+        const list = fields.filter(object);
+        return (
+          keys.every(
+            (k) =>
+              typeof k === 'string' &&
+              list.some(
+                (f) =>
+                  f.property === k &&
+                  ['string', 'text', 'boolean', 'int'].includes(
+                    String(f.type),
+                  ) &&
+                  !f.fieldPerm,
+              ),
+          ) &&
+          list.every(
+            (f) =>
+              f.nullable ||
+              Object.hasOwn(f, 'defaultValue') ||
+              keys.includes(f.property),
+          )
+        );
+      };
+      const child =
+        Array.isArray(raw.children) && raw.children.length === 1
+          ? raw.children[0]
+          : null;
       if (
-        raw.template !== 'single' ||
+        !eligible(imports, raw.fields) ||
         !Array.isArray(imports) ||
-        !imports.length ||
-        imports.length > 40 ||
-        new Set(imports).size !== imports.length ||
-        imports.some(
-          (k) =>
-            typeof k !== 'string' ||
-            !list.some(
-              (f) =>
-                f.property === k &&
-                ['string', 'text', 'boolean', 'int'].includes(String(f.type)) &&
-                !f.fieldPerm,
-            ),
-        ) ||
-        list.some(
-          (f) =>
-            !f.nullable &&
-            !Object.hasOwn(f, 'defaultValue') &&
-            !imports.includes(f.property),
+        imports.length + (Array.isArray(details) ? details.length + 1 : 0) >
+          40 ||
+        !(
+          (raw.template === 'single' && details === undefined) ||
+          (raw.template === 'masterDetail' &&
+            object(child) &&
+            eligible(details, child.fields))
         )
       )
-        bad('options.importFields', '导入仅支持单表普通字段，须包含全部必填项');
+        bad(
+          'options.importFields',
+          '只支持单表或单个明细表，须包含所有必填普通字段，最多 40 列（含分组列）',
+        );
     }
     const review = raw.options.reviewFields;
     const lines = raw.options.reviewLines;
@@ -583,6 +611,8 @@ export function validateSpec(raw: unknown): SpecError[] {
             ? child.fields.filter(object)
             : [];
         const names = lines.fields;
+        const priced =
+          lines.quantity !== undefined || lines.unitPrice !== undefined;
         const valid = items.filter(
           (f) =>
             !f.fieldPerm &&
@@ -595,24 +625,25 @@ export function validateSpec(raw: unknown): SpecError[] {
           raw.template !== 'masterDetail' ||
           !review ||
           !Array.isArray(names) ||
-          names.length < 3 ||
+          names.length < (priced ? 3 : 1) ||
           names.length > 20 ||
           new Set(names).size !== names.length ||
           names.some(
             (k) =>
               typeof k !== 'string' || !valid.some((f) => f.property === k),
           ) ||
-          !names.includes(lines.quantity) ||
-          !names.includes(lines.unitPrice) ||
-          !valid.some(
-            (f) => f.property === lines.quantity && f.type === 'int',
-          ) ||
-          !valid.some(
-            (f) =>
-              f.property === lines.unitPrice &&
-              f.type === 'money' &&
-              (f.scale ?? 2) === 2,
-          ) ||
+          (priced &&
+            (!names.includes(lines.quantity) ||
+              !names.includes(lines.unitPrice) ||
+              !valid.some(
+                (f) => f.property === lines.quantity && f.type === 'int',
+              ) ||
+              !valid.some(
+                (f) =>
+                  f.property === lines.unitPrice &&
+                  f.type === 'money' &&
+                  (f.scale ?? 2) === 2,
+              ))) ||
           items.some((f) => f.property === 'lineAmount') ||
           (Array.isArray(raw.fields) &&
             raw.fields.some(
@@ -623,7 +654,7 @@ export function validateSpec(raw: unknown): SpecError[] {
         )
           bad(
             path,
-            '主子表审批需要一个子表，3–20 个不重复的非空公开字段，含整数数量和两位小数单价。reviewTotal 和 lineAmount 由系统计算',
+            '主子表审批需要一个子表，1–20 个不重复的非空公开字段，核价时至少三列且成对指定整数数量和两位小数单价。reviewTotal 和 lineAmount 由系统计算',
           );
       }
     }
@@ -810,6 +841,9 @@ export function specToConfig(s: ModuleSpec): CodegenConfig {
       dataScope: s.options?.scopeEnabled ?? false,
       export: s.options?.exportEnabled ?? true,
       ...(s.options?.importFields && { importFields: s.options.importFields }),
+      ...(s.options?.importDetails && {
+        importDetails: s.options.importDetails,
+      }),
       ...(s.options?.reviewLines && { reviewLines: s.options.reviewLines }),
       ...(s.options?.reviewFields && { reviewFields: s.options.reviewFields }),
       formMode: 'drawer',
@@ -891,6 +925,9 @@ export function migrateLegacyConfig(c: CodegenConfig): ModuleSpec {
       scopeEnabled: c.options?.dataScope ?? false,
       exportEnabled: c.options?.export ?? true,
       ...(c.options?.importFields && { importFields: c.options.importFields }),
+      ...(c.options?.importDetails && {
+        importDetails: c.options.importDetails,
+      }),
       ...(c.options?.reviewLines && { reviewLines: c.options.reviewLines }),
       ...(c.options?.reviewFields && { reviewFields: c.options.reviewFields }),
     },

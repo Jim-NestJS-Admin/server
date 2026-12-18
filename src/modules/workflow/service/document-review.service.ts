@@ -85,7 +85,7 @@ export abstract class DocumentReviewService<T extends ReviewRow>
           row.version !== version + (row.approvalStatus === 'running' ? 1 : 0)
         )
           throw crudErrors.versionConflict();
-        if (priced && row.reviewTotal !== priced.total)
+        if (priced?.total !== undefined && row.reviewTotal !== priced.total)
           throw crudErrors.versionConflict();
         return {
           ...Object.fromEntries(
@@ -118,7 +118,9 @@ export abstract class DocumentReviewService<T extends ReviewRow>
           fields: Object.fromEntries(
             this.fields.map(({ field }) => [field, row[field]]),
           ),
-          ...(priced ? { total: String(row.reviewTotal) } : {}),
+          ...(priced?.total !== undefined
+            ? { total: String(row.reviewTotal) }
+            : {}),
         };
       },
       history: async (id, values, m) =>
@@ -137,7 +139,10 @@ export abstract class DocumentReviewService<T extends ReviewRow>
       history._reviewLines = JSON.stringify(
         rows.map((line: Record<string, string>) =>
           Object.fromEntries(
-            [...this.lines!.fields, 'lineAmount']
+            [
+              ...this.lines!.fields,
+              ...(this.lines!.quantity ? ['lineAmount'] : []),
+            ]
               .filter((k) => Object.hasOwn(line, k))
               .map((k) => [k, line[k]]),
           ),
@@ -181,7 +186,7 @@ export abstract class DocumentReviewService<T extends ReviewRow>
   private async syncTotal(row: T, { manager }: CrudTx) {
     if (!this.lines) return;
     const { total } = await this.price(row, manager);
-    if (row.reviewTotal === total) return;
+    if (total === undefined || row.reviewTotal === total) return;
     // 主单本次写入已持锁，子表保存和核价共同提交，返回数据库实际版本。
     const repo = this.repos.for<ReviewRow>(this.entity);
     if ((await repo.update([row.id], { reviewTotal: total }, manager)) !== 1)
@@ -284,7 +289,7 @@ export abstract class DocumentReviewService<T extends ReviewRow>
     if (row.approvalStatus !== 'running' || row.version !== Number(version) + 1)
       throw crudErrors.versionConflict();
     const patch: Partial<ReviewRow> = { approvalStatus: status };
-    if (this.lines && status === 'approved') {
+    if (this.lines?.quantity && status === 'approved') {
       if (!reviewedTotal || row.reviewTotal !== reviewedTotal)
         throw crudErrors.versionConflict();
       patch.reviewTotal = reviewedTotal;

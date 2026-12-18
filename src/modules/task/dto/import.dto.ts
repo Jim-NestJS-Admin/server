@@ -7,7 +7,7 @@ export class ImportResource {
 export class ImportFile extends ImportResource {
   @ApiProperty()
   @IsString()
-  @MaxLength(880000)
+  @MaxLength(2796204)
   @IsBase64()
   workbookBase64: string;
 }

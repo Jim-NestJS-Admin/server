@@ -267,10 +267,29 @@ SSO 撤销与每个目标的投递记录一起提交。进程每 15 秒扫描，
 
 `pnpm jim readiness --check` 和开发 MCP `inspect_readiness` 共用只读装配报告。处理 `assembly.state` 后再执行构建、迁移及菜单同步，重启检查权限。工作流文档和附件查询在 WorkflowDocumentReader，写事务仍由 WorkflowRuntimeService 控制。生成器从 TableIntrospection 读取结构，写入继续经过安全路径与指纹检查。
 
-## 单表批量新增与发布检查
+## Excel 批量新增与发布检查
 
 先迁移 `1814906215553-ImportJob`，确保 MySQL、Redis 和任务队列可用。参考 `purchasing/supplier`，为使用标准新增的单表控制器显式填写 `importFields: ['name', 'enabled']`。生成器使用 `options.importFields`，留空关闭。模板只提供可写列。异步执行逐行重新授权，复用新增校验、事务和钩子。仅为没有不可回滚外部副作用的资源开启。
 
 - 在 server 构建后执行 `pnpm jim import-plan ./supplier.json` 或调用开发 MCP 的 `inspect_import`。离线规格示例 `supplier` 默认关闭导入，已接入的示例控制器单独声明了这两列。
-- 在后台下载模板并预览。单表 XLSX 最多 640 KiB、5,000 行，超限需拆分。确认后每次派发最多写 50 行。成功行不回滚，失败行下载报告后单独修正。同一用户、组织、资源和相同规范化内容复用原任务。中断后 24 小时内可从断点继续，时间从创建计算。
+- 在后台下载模板并预览。单工作表 XLSX 最多 2 MiB、10,000 行，超限需拆分。确认后每次派发最多处理 50 张单据或单表记录。成功行不回滚，失败行下载报告后单独修正。同一用户、组织、资源和相同规范化内容复用原任务。中断后 24 小时内可从断点继续，时间从创建计算。
 - `node dist/scripts/jim.js benchmark 3000 > current.json` 保存回环样本。用 `pnpm jim release-check .env.production --compare baseline.json current.json` 同时核对配置、产物、契约和性能。P95 超出基线的 125% 且增加超过 5 ms，或样本不合格，命令失败。全程不部署。
+
+主子表只开一个明细资源，使用 `options.importFields` 和 `options.importDetails` 明确两组可写列。模板每行一条明细，同单重复主表值和文本分组编号 `_group`。单据、明细和游标同事务。巡检类审批仅配置 `reviewLines.fields`，金额单据同时指定数量、单价。详见[巡检示例](https://jim-nestjs-admin.github.io/doc/crud.html#inspection)。
+
+## 改动验收与底座升级
+
+构建后在 server 下运行。开发 MCP 的 `inspect_impact` 只分析源码，`run_checks` 与 `jim verify` 共用固定命令，运行前确认两个项目可信。验收仍需隔离库及浏览器。
+
+```sh
+pnpm jim impact server/src/core/crud/base.service.ts
+pnpm jim verify
+pnpm jim upgrade-check origin/main origin/main
+pnpm jim compare-business current.json baseline.json
+```
+
+最后两条分别检查本地已获取的前后端目标提交和同口径的隔离测试指标。升级预检不会合并、安装依赖或执行迁移。[操作步骤](https://jim-nestjs-admin.github.io/doc/testing.html#business-probe)
+
+### 生成页面的操作列
+
+`pnpm jim plan spec.json` 和开发 MCP 的 `inspect_module` 提供 `rowActions` 说明。普通页面沿用 `CrudPage`，送审页面沿用 `ReviewCrudPage`。自定义按钮必须核对权限和状态，服务端独立鉴权。见[开发指南](https://jim-nestjs-admin.github.io/doc/crud.html#row-actions)。

@@ -2,8 +2,8 @@ import { crudErrors } from '../../../core/crud/crud.errors.js';
 export interface ReviewLines {
   readonly resource: string;
   readonly fields: readonly string[];
-  readonly quantity: string;
-  readonly unitPrice: string;
+  readonly quantity?: string;
+  readonly unitPrice?: string;
 }
 const amount = (n: bigint) =>
   (n / 100n).toString() + '.' + String(n % 100n).padStart(2, '0');
@@ -32,6 +32,10 @@ export function priceReviewLines(config: ReviewLines, children: unknown) {
         );
       row[k] = String(v);
     }
+    if (config.quantity === undefined && config.unitPrice === undefined)
+      return row;
+    if (!config.quantity || !config.unitPrice)
+      throw crudErrors.badRequest('数量和单价必须成对配置');
     const qty = row[config.quantity] ?? '',
       price = row[config.unitPrice] ?? '';
     if (!/^[1-9]\d{0,9}$/.test(qty) || !/^\d{1,14}(?:\.\d{1,2})?$/.test(price))
@@ -48,5 +52,5 @@ export function priceReviewLines(config: ReviewLines, children: unknown) {
   const snapshot = JSON.stringify(lines);
   if (Buffer.byteLength(snapshot) > 256 * 1024)
     throw crudErrors.badRequest('审批明细过长，请精简后重试');
-  return { snapshot, total: amount(total) };
+  return { snapshot, total: config.quantity ? amount(total) : undefined };
 }

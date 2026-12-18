@@ -13995,6 +13995,12 @@
           "exportEnabled": {
             "type": "boolean"
           },
+          "importDetails": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "importFields": {
             "items": {
               "type": "string"
@@ -14119,9 +14125,7 @@
           }
         },
         "required": [
-          "fields",
-          "quantity",
-          "unitPrice"
+          "fields"
         ],
         "type": "object"
       },

@@ -38,6 +38,16 @@ export function configureApp(app: INestApplication): INestApplication {
   // 请求体上限（T25）：JSON / 表单 1MB；文件上传由文件模块自己的限制控制
   const express = app as NestExpressApplication;
   if (typeof express.useBodyParser === 'function') {
+    // 仅工作簿入口容纳 2 MiB XLSX 的 Base64 编码，其余接口仍限制为 1 MiB。
+    express.useBodyParser('json', {
+      limit: '3mb',
+      type: (req) =>
+        req.method === 'POST' &&
+        ['/admin/task/import/preview', '/admin/task/import/submit'].includes(
+          req.url ?? '',
+        ) &&
+        /^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? ''),
+    });
     express.useBodyParser('json', { limit: '1mb' });
     express.useBodyParser('text', {
       type: ['application/xml', 'text/xml'],
