@@ -22,6 +22,7 @@ import { supplier } from './codegen-guide.js';
 import { auditEvidence, auditModule } from './module-audit.js';
 import { catalog, resolveModules } from './module-catalog.js';
 import { searchGuide, readGuide } from './local-guide.js';
+import { planPipeline } from './mcp-pipeline.js';
 import { workflowSteps, reviewPolicy } from './review-workflow.js';
 import { installation } from './module-install.js';
 import { checkWorkflow } from './workflow-check.js';
@@ -29,7 +30,7 @@ import { planUpgrade } from './module-upgrade.js';
 import { modulePlan } from './module-plan.js';
 
 const help =
-  'npm run jim -- workflow-check flow.json | workflow [policy.json] | upgrade before.json after.json [--preview preview.json] [--check] | install <spec.json> [--requires area/key,...] [--disable | --uninstall] [--apply digest] | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,order,supplier] [--apply]';
+  'npm run jim -- pipeline plan.json | workflow-check flow.json | workflow [policy.json] | upgrade before.json after.json [--preview preview.json] [--check] | install <spec.json> [--requires area/key,...] [--optional area/key,...] [--adopt] [--disable | --uninstall] [--apply digest] | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,order,supplier] [--apply]';
 export function selectModules(list: string | undefined) {
   const modules = new Set(
     list === undefined ? [] : list.split(',').map((s) => s.trim()),
@@ -126,6 +127,10 @@ function runJimAudit(args: string[], server: string) {
 export function runJim(argv: string[], server = process.cwd()) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === '--help') return { help };
+  if (cmd === 'pipeline') {
+    if (rest.length !== 1) throw Error(help);
+    return planPipeline(JSON.parse(readFileSync(rest[0]!, 'utf8')));
+  }
   if (cmd === 'workflow') {
     if (rest.length > 1) throw Error(help);
     const policy = rest.length
@@ -230,6 +235,8 @@ export function runJim(argv: string[], server = process.cwd()) {
       allowPositionals: true,
       options: {
         requires: { type: 'string' },
+        optional: { type: 'string' },
+        adopt: { type: 'boolean' },
         disable: { type: 'boolean' },
         uninstall: { type: 'boolean' },
         apply: { type: 'string' },
@@ -240,7 +247,11 @@ export function runJim(argv: string[], server = process.cwd()) {
     return installation(
       server,
       JSON.parse(readFileSync(positionals[0], 'utf8')),
-      { ...values, requires: values.requires?.split(',') },
+      {
+        ...values,
+        requires: values.requires?.split(','),
+        optional: values.optional === '' ? [] : values.optional?.split(','),
+      },
     );
   }
   if (cmd === 'audit') return runJimAudit(rest, server);

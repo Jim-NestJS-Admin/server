@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { projectDoctor } from './project-doctor.js';
 import { auditEvidence, auditModule } from './module-audit.js';
 import { registerLocalGuide } from './local-guide.js';
+import { planPipeline, pipeline } from './mcp-pipeline.js';
 import { installation } from './module-install.js';
 import { checkWorkflow, checkInput } from './workflow-check.js';
 import { planUpgrade, upgradeInput } from './module-upgrade.js';
@@ -56,6 +57,22 @@ const guide = [
 ].join('\n');
 export function registerGuide(server: McpServer) {
   registerLocalGuide(server);
+  server.registerTool(
+    'plan_pipeline',
+    {
+      description:
+        '只读检查跨模块取数顺序、字段引用和暂停点。不连接业务服务，不读取检查点。',
+      inputSchema: z.object({ plan: pipeline }).strict(),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ plan }) => {
+      const data = planPipeline(plan);
+      return {
+        structuredContent: data,
+        content: [{ type: 'text', text: JSON.stringify(data) }],
+      };
+    },
+  );
   const supply = readFileSync(
     new URL(
       '../../.agents/skills/jim-approval/references/supply.json',
@@ -161,23 +178,37 @@ export function registerGuide(server: McpServer) {
         .object({
           spec: z.record(z.string(), z.unknown()),
           requires: z.array(z.string()).optional(),
+          optional: z.array(z.string()).optional(),
+          adopt: z.boolean().optional(),
           disable: z.boolean().optional(),
           uninstall: z.boolean().optional(),
         })
         .strict(),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ spec, requires, disable, uninstall }) => {
+    async ({ spec, requires, optional, adopt, disable, uninstall }) => {
       try {
-        const { module, digest, changes, event, registered } = installation(
-          process.cwd(),
-          spec as unknown as ModuleSpec,
-          { requires, disable, uninstall },
-        );
+        const {
+          module,
+          digest,
+          changes,
+          event,
+          registered,
+          optionalDependencies,
+          adopted,
+        } = installation(process.cwd(), spec as unknown as ModuleSpec, {
+          requires,
+          optional,
+          adopt,
+          disable,
+          uninstall,
+        });
         const data = {
           component: module.id,
           event,
           registered,
+          optionalDependencies,
+          adopted,
           enabled: module.enabled,
           digest,
           files: changes.map((c) => c.path),

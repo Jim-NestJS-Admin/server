@@ -30,6 +30,7 @@ import {
   OAuthScopesResult,
   OAuthServiceAccountBody,
   OAuthMyGrantsResult,
+  OAuthSignOutResult,
   OAuthStatusResult,
   OAuthIntegrationSaveBody,
   OAuthIntegrationResult,
@@ -154,6 +155,18 @@ export class OAuthGrantController extends BaseController<OAuthGrant> {
   @ApiResult(OAuthMyGrantsResult)
   mine() {
     return this.grants.mine();
+  }
+  @Post('sign-out-apps')
+  @HttpCode(200)
+  @LoginOnly()
+  @UserRateLimit('oauth-sign-out-apps', 5, 60)
+  @ApiOperation({
+    operationId: 'oauthSignOutApps',
+    summary: '退出本人全部设备的单点登录应用，保留后台和业务授权',
+  })
+  @ApiResult(OAuthSignOutResult)
+  signOutApps() {
+    return this.grants.signOutApps();
   }
   @Post('revoke-mine')
   @HttpCode(200)
