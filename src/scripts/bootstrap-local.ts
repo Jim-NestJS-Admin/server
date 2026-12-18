@@ -1,3 +1,4 @@
+import { CompositionMonitor1814906215548 } from '../database/migrations/1814906215548-CompositionMonitor.js';
 import { CompositionRun1814906215547 } from '../database/migrations/1814906215547-CompositionRun.js';
 import { ModuleArchive1814906215546 } from '../database/migrations/1814906215546-ModuleArchive.js';
 import { plugins } from '../core/plugins.js';
@@ -191,6 +192,7 @@ async function bootstrapLocal(): Promise<void> {
           WorkflowSnapshot1814906215545,
           ModuleArchive1814906215546,
           CompositionRun1814906215547,
+          CompositionMonitor1814906215548,
           FileStorage1814906215530,
         ],
     namingStrategy: new SnakeNamingStrategy(),

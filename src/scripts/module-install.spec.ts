@@ -1,3 +1,4 @@
+import { runJim } from './jim.js';
 import { discoverPlugins } from './plugin-discovery.js';
 import { resolvePlugins } from '../core/plugin-contract.js';
 import {
@@ -10,7 +11,12 @@ import {
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { onTestFinished } from 'vitest';
-import { installation, renderRegistry, lifecycle } from './module-install.js';
+import {
+  installation,
+  renderRegistry,
+  lifecycle,
+  syncModules,
+} from './module-install.js';
 import { auditModule } from './module-audit.js';
 import { supplier } from './codegen-guide.js';
 import { specToConfig } from '../modules/codegen/module-spec.js';
@@ -176,6 +182,35 @@ it('安装预览不写入，过期摘要不生效，重复安装与停用保留�
   );
   expect(apply().event).toBe('installed');
   expect(registry().entries[0].archived).toBeUndefined();
+  const manifest = 'server/src/modules/studio/widget.jim.json';
+  const set = (state: string) => put(manifest, JSON.stringify({ state, spec }));
+  set('disabled');
+  const preview = syncModules(server);
+  expect(runJim(['sync', '--check'], server)).toMatchObject({
+    valid: false,
+    applied: false,
+  });
+  expect(() =>
+    runJim(['sync', '--check', '--apply', preview.digest], server),
+  ).toThrow();
+  expect(preview.blockedRemoved).toEqual(['studio:widget:add']);
+  expect(preview.events[0].dictionaries).toEqual([
+    'sys.plugin.studio.widget.status',
+  ]);
+  expect(registry().entries[0].enabled).toBe(true);
+  set('archived');
+  expect(() => syncModules(server, preview.digest)).toThrow(/停用/);
+  set('enabled');
+  expect(() => syncModules(server, preview.digest)).toThrow(/预览/);
+  for (const state of ['disabled', 'archived', 'enabled']) {
+    set(state);
+    const plan = syncModules(server);
+    expect(plan.files.length).toBeGreaterThan(0);
+    syncModules(server, plan.digest);
+    expect(syncModules(server).files).toEqual([]);
+    expect(runJim(['sync', '--check'], server)).toMatchObject({ valid: true });
+    expect(registry().dictionaries.size).toBe(state === 'enabled' ? 1 : 0);
+  }
   // 下方单独验证未登记旧项目的静态接管。
   renderRegistry([]).forEach((s, i) => put(outputs[i], s));
   expect(readFileSync(join(root, view), 'utf8')).toBe('v2');

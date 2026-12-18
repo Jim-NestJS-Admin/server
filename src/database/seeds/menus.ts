@@ -84,6 +84,7 @@ export const DEFAULT_MENUS: DirectorySeed[] = [
     pages: [
       crud('定时任务', 'task/plan'),
       crud('执行记录', 'task/run'),
+      crud('编排监控', 'task/composition'),
       {
         title: '队列监控',
         path: '/task/queue',

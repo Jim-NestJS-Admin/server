@@ -221,3 +221,10 @@ node dist/scripts/jim.js plan .agents/skills/jim-approval/references/supply.json
 - 构建后执行 `pnpm jim profile` 查看当前内置模块。用 `pnpm jim profile member,file` 预览完整保留清单，会员自动保留 CMS，示例订单和供应商会被停用。开发 MCP 对应 `preview_profile`。核对后追加 `--apply DIGEST`，重建并重启。文件接口可关，内部存储保留。
 - 生成模块先停用再归档。保留规格、源码、迁移和角色关联，恢复时复用原规格安装。升级时先审查迁移 1814906215546、1814906215547，在批准环境执行迁移并同步菜单，核对旧授权。
 - `pnpm jim compose receive.json` 和开发 MCP 的 `plan_composition` 只读预览。可信后台任务通过 [CompositionRunner](src/core/composition/runner.ts) 使用同库事务或带补偿的分步事务。动作使用传入的事务管理器，检查数据范围。超时为协作式取消，暂停后按同一身份、业务键和输入恢复。禁止直接执行外部副作用。
+
+### 批量登记模块与并行调拨
+
+1. 保持 `server`、`admin` 同级。在 server 执行 `pnpm build`。把已生成模块的完整规格放进 `src/modules/<模块>/<业务>.jim.json` 的 `spec`，同级 `state` 取 `enabled`、`disabled` 或 `archived`。不删除未声明的登记。
+2. 运行 `pnpm jim sync`，或用开发 MCP 的 `preview_module_sync` 检查整批依赖、菜单权限和字典。确认后用 `pnpm jim sync --apply DIGEST` 写登记，`pnpm jim sync --check` 检查是否还存在差异。迁移、同步菜单、授权和重启分开执行。
+3. `pnpm jim compose transfer.json` 和 `plan_composition` 都返回执行批次 `waves`。仅 `saga` 支持显式 `after`，每批最多并行四项。动作与检查点在同一事务提交，外部调用须另行设计。
+4. 升级时先执行迁移 `1814906215548` 并补菜单。业务模块导入 [CompositionModule](src/core/composition/composition.module.ts)，注册 [恢复器](src/core/composition/monitor.ts)。监控接口按本人、租户和组织过滤，恢复要求版本一致、原始输入一致及当前动作授权。详见[调拨示例](https://jim-nestjs-admin.github.io/doc/codegen.html#parallel-transfer)。

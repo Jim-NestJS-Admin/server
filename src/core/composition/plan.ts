@@ -26,6 +26,7 @@ export const composition = z
         z
           .object({
             action,
+            after: z.array(action).max(16).optional(),
             compensate: action.optional(),
             when: z.object({ field, equals: scalar }).strict().optional(),
             retries: z.number().int().min(0).max(3).default(0),
@@ -41,6 +42,10 @@ export const composition = z
     const actions = new Set(steps.map((s) => s.action));
     if (actions.size !== steps.length)
       ctx.addIssue({ code: 'custom', message: '步骤不可重复' });
+    if (steps.some((s) => s.after !== undefined) && mode !== 'saga')
+      ctx.addIssue({ code: 'custom', message: '仅分步事务允许声明依赖' });
+    if (!schedule(steps))
+      ctx.addIssue({ code: 'custom', message: '步骤依赖重复、不存在或有环' });
     for (const [i, s] of steps.entries()) {
       if (
         (mode === 'saga' && !s.compensate) ||
@@ -54,16 +59,45 @@ export const composition = z
         });
     }
   });
+// 未指定依赖时保留原来的串行语义。每批最多占用四条独立事务连接。
+type NodeSpec = { action: string; after?: string[] };
+export function schedule<T extends NodeSpec>(steps: T[]): T[][] | null {
+  const rest = steps.map((step, i) => ({
+    step,
+    deps: step.after ?? (i ? [steps[i - 1].action] : []),
+  }));
+  if (rest.some(({ deps }) => new Set(deps).size !== deps.length)) return null;
+  const done = new Set<string>(),
+    waves: T[][] = [];
+  while (done.size < rest.length) {
+    const ready = rest
+      .filter(
+        ({ step, deps }) =>
+          !done.has(step.action) && deps.every((d) => done.has(d)),
+      )
+      .slice(0, 4)
+      .map((x) => x.step);
+    if (!ready.length) return null;
+    waves.push(ready);
+    for (const s of ready) done.add(s.action);
+  }
+  return waves;
+}
 export type Composition = z.infer<typeof composition>;
 export function planComposition(input: unknown) {
   const plan = composition.parse(input);
+  const waves = schedule(plan.steps)!;
   return {
     ...plan,
+    waves: waves.map((batch) => batch.map((s) => s.action)),
     readOnly: true,
     execution: 'trusted-host',
     rollback:
       plan.mode === 'atomic'
         ? ['transaction']
-        : [...plan.steps].reverse().map((s) => s.compensate!),
+        : waves
+            .flat()
+            .reverse()
+            .map((s) => s.compensate!),
   };
 }

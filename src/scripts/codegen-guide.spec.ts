@@ -3,6 +3,7 @@ import { validateSpec } from '../modules/codegen/module-spec.js';
 import { LocalCodegenTools } from '../modules/codegen/local-tools.js';
 import { createCodegenMcp, callCodegenTool } from './codegen-mcp.js';
 import { supplier } from './codegen-guide.js';
+import { existsSync } from 'node:fs';
 import { vi } from 'vitest';
 
 it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不发起写入', async () => {
@@ -129,6 +130,19 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
       }),
     );
     expect(docs.structuredContent.results[0].id).toBe('approval');
+    const sync = JSON.parse(
+      await request('tools/call', {
+        name: 'preview_module_sync',
+        arguments: {},
+      }),
+    );
+    if (!existsSync('../admin/src/platform/installed.ts'))
+      expect(sync.isError).toBe(true);
+    else
+      expect(sync.structuredContent).toMatchObject({
+        applied: false,
+        databaseChanged: false,
+      });
     const prof = JSON.parse(
       await request('tools/call', {
         name: 'preview_profile',
