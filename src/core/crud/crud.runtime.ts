@@ -63,6 +63,14 @@ export class CrudRuntime {
     return this.displaySource;
   }
 
+  readonly importers = new Map<
+    string,
+    {
+      body: import('@nestjs/common').Type;
+      fields: () => import('./crud-field.decorator.js').CrudFieldMeta[];
+      add: (data: object, manager: EntityManager) => Promise<void>;
+    }
+  >();
   private readonly readers = new Map<
     string,
     Pick<BaseService<BaseEntity>, 'page' | 'referenceRows' | 'aggregate'>

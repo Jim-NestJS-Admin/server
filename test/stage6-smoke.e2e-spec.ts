@@ -38,6 +38,10 @@ import { AuthUserStore } from '../src/core/auth/auth-user.store.js';
 import { TokenService } from '../src/core/auth/token.service.js';
 import { SessionService } from '../src/core/auth/session.service.js';
 import { TaskCatalog } from '../src/modules/task/service/task.service.js';
+import { CrudRuntime } from '../src/core/crud/crud.runtime.js';
+import { ImportService } from '../src/modules/task/service/import.service.js';
+import { book } from '../src/modules/task/service/import-sheet.js';
+import { ImportJob1814906215553 } from '../src/database/migrations/1814906215553-ImportJob.js';
 import { TaskRun, TaskPlan } from '../src/modules/task/entity/task.entity.js';
 import { DispatchService } from '../src/modules/task/service/dispatch.service.js';
 import { RealtimeService } from '../src/modules/realtime/service/realtime.service.js';
@@ -678,6 +682,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     await db.query(`ALTER TABLE sys_tenant AUTO_INCREMENT = ${Date.now()}`);
     const runner = db.createQueryRunner();
     try {
+      await new ImportJob1814906215553().up(runner);
       await new DictionaryTags1794614400000().up(runner);
       await new CommonCodeRuleStatus1794618000000().up(runner);
       await new AiFoundation1794722400000().up(runner);
@@ -4752,6 +4757,108 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     }).expect(200);
   });
 
+  it('T192–T193 导入仅允许本人、当前租户和新增字段，重复提交及并行执行只落一份', async () => {
+    const resource = 'purchasing/supplier',
+      token = tokens[0]!;
+    const send = (name: string, params: object = {}, actor = token) =>
+      post('task/import/' + name, actor, { resource, ...params });
+    await send('template', {}, limitedToken).expect(403);
+    await send('template', { resource: 'system/user' }).expect(404);
+    await send('template').expect(200);
+    await send('preview', {
+      workbookBase64: await book([
+        ['name', 'contactPhone'],
+        ['test', 'hidden'],
+      ]),
+    }).expect(400);
+    const bad = (
+      await send('preview', {
+        workbookBase64: await book([
+          ['name', 'enabled'],
+          ['', '是'],
+          ['A', 'false'],
+          ['A', false],
+        ]),
+      }).expect(200)
+    ).body.data;
+    expect(bad.invalid).toBe(2);
+    expect(bad.report).toBeTruthy();
+    const workbookBase64 = await book([
+      ['name', 'enabled'],
+      ['T196-SHEET', true],
+      ['T196-OTHER', '否'],
+    ]);
+    const preview = (await send('preview', { workbookBase64 }).expect(200)).body
+      .data;
+    expect(preview.invalid).toBe(0);
+    await send('submit', { workbookBase64, digest: 'a'.repeat(64) }).expect(
+      400,
+    );
+    const input = { workbookBase64, digest: preview.digest };
+    const [a, b] = await Promise.all([
+      send('submit', input).expect(200),
+      send('submit', input).expect(200),
+    ]);
+    const id = a.body.data.id;
+    expect(id).toBe(b.body.data.id);
+    await send('status', { id }, tokens[1]!).expect(404);
+    const service = app.get(ImportService);
+    await Promise.all([
+      service.execute(tenants[0], id),
+      service.execute(tenants[0], id),
+    ]);
+    const result = (await send('status', { id }).expect(200)).body.data;
+    expect(result).toMatchObject({ processed: 2, failed: 0, state: 'done' });
+    expect((await send('submit', input).expect(200)).body.data.id).toBe(id);
+    const page = await post(resource + '/page', token, {
+      page: 1,
+      size: 10,
+      keyword: 'T196-SHEET',
+    }).expect(200);
+    expect(
+      page.body.data.list.filter(
+        (r: { name: string }) => r.name === 'T196-SHEET',
+      ),
+    ).toHaveLength(1);
+    await send('retry', { id }).expect(404);
+    const second = await book([
+      ['name', 'enabled'],
+      ['T196-RETRY-1', true],
+      ['T196-RETRY-2', false],
+    ]);
+    const check = await send('preview', { workbookBase64: second }).expect(200);
+    const key = (
+      await send('submit', {
+        workbookBase64: second,
+        digest: check.body.data.digest,
+      }).expect(200)
+    ).body.data.id;
+    const importer = app.get(CrudRuntime).importers.get(resource)!;
+    const insert = importer.add;
+    const failure = vi
+      .spyOn(importer, 'add')
+      .mockImplementationOnce(insert)
+      .mockRejectedValueOnce(new Error('temporary'));
+    try {
+      await expect(service.execute(tenants[0], key, true)).rejects.toThrow();
+    } finally {
+      failure.mockRestore();
+    }
+    expect(
+      (await send('status', { id: key }).expect(200)).body.data,
+    ).toMatchObject({ processed: 1, state: 'failed' });
+    await send('retry', { id: key }).expect(200);
+    await service.execute(tenants[0], key);
+    expect(
+      (await send('status', { id: key }).expect(200)).body.data.state,
+    ).toBe('done');
+    const after = await post(resource + '/page', token, {
+      page: 1,
+      size: 10,
+      keyword: 'T196-RETRY-',
+    }).expect(200);
+    expect(after.body.data.list).toHaveLength(2);
+  });
   it('T107 供应商只读名称快照、跨租户隔离、并发送审与回写', async () => {
     const token = tokens[0]!;
     await context.run({ tenantId: tenants[0] }, () =>

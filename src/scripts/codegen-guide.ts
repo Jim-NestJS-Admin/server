@@ -14,6 +14,7 @@ import { planPipeline, pipeline } from './mcp-pipeline.js';
 import { installation, moduleTarget, syncModules } from './module-install.js';
 import { checkWorkflow, checkInput } from './workflow-check.js';
 import { planUpgrade, upgradeInput } from './module-upgrade.js';
+import { compareBenchmark } from './readiness.js';
 import { modulePlan } from './module-plan.js';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -56,6 +57,7 @@ export const supplier: ModuleSpec = {
 };
 import { delivery } from './module-delivery.js';
 const guide = [
+  '需要导入时用 inspect_import 检查单表规格、列和新增权限。不要把工作簿交给 MCP。发布前用 compare_benchmark 只读对照本机健康检查样本。',
   '先调用 diagnose_delivery 查看项目缺项。module.manifest 失败请核对声明和依赖，undeclared 旧模块走 preview_install。安装向导只登记文件，开发者确认目标库后单独运行 menus:local 并回验。',
   'Jim ModuleSpec v1。先用 list_modules、list_tables 和 describe_table 核对重名及现有模块。通过 list_field_types、list_dictionaries 选择本项目支持的字段与字典。',
   '根据关系选择 single、tree 或 masterDetail。框架维护 id、tenant_id、org_id、version 等系统列。属性用小驼峰，数据库列用小写下划线。敏感字段显式设置 fieldPerm，核对数据范围与导出权限。',
@@ -359,6 +361,42 @@ export function registerGuide(server: McpServer) {
         structuredContent: { ...result },
         content: [{ type: 'text', text: JSON.stringify(result) }],
         isError: !result.valid,
+      };
+    },
+  );
+  server.registerTool(
+    'compare_benchmark',
+    {
+      description: '只读比较两个相同口径的 jim benchmark JSON，不访问网络。',
+      inputSchema: z
+        .object({ current: z.unknown(), baseline: z.unknown() })
+        .strict(),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ current, baseline }) => {
+      const report = compareBenchmark(current, baseline);
+      return {
+        structuredContent: report,
+        content: [{ type: 'text', text: JSON.stringify(report) }],
+        isError: !report.valid,
+      };
+    },
+  );
+  server.registerTool(
+    'inspect_import',
+    {
+      description:
+        '离线核对单表 Excel 导入列和权限。仅接收模块规格，不上传工作簿，不执行写入。',
+      inputSchema: z.object({ spec: z.unknown() }).strict(),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ spec }) => {
+      const plan = modulePlan(spec);
+      const report = plan.valid ? plan.spreadsheet : plan;
+      return {
+        structuredContent: { ...report },
+        content: [{ type: 'text', text: JSON.stringify(report) }],
+        isError: !plan.valid,
       };
     },
   );

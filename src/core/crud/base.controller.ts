@@ -52,6 +52,7 @@ function checkUniqueIndexes(
 }
 
 interface CrudClassMeta {
+  addBody: import('@nestjs/common').Type;
   options: CrudControllerOptions<BaseEntity>;
   meta: CrudResourceMeta;
 }
@@ -128,6 +129,15 @@ export class BaseController<T extends BaseEntity> implements OnModuleInit {
       dictionary: () => this.crudRuntime.dictionary,
     });
     this.crudRuntime.register(meta, service);
+    if (meta.importFields) {
+      if (service.add !== BaseService.prototype.add)
+        throw Error('自定义新增服务不允许通用导入');
+      this.crudRuntime.importers.set(meta.prefix, {
+        body: cls.addBody,
+        fields: () => service.importColumns(),
+        add: (data, manager) => service.importRow(data as Partial<T>, manager),
+      });
+    }
     this.service = service;
   }
 

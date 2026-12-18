@@ -245,6 +245,7 @@ export class CrudSchemaChild {
  * 现在给的是资源定义本身的能力上限；T06 / T16 接入后按当前用户的本次有效角色和字段权限再裁剪。
  */
 export class CrudSchema {
+  @ApiPropertyOptional() importable?: boolean;
   @ApiProperty({ example: 'system/user' }) resource: string;
   @ApiProperty() label: string;
   @ApiProperty({ example: 'system:user', description: '权限码前缀' })
@@ -492,6 +493,7 @@ export function buildCrudSchema(meta: CrudResourceMeta): CrudSchema {
   });
 
   return {
+    ...(meta.importFields ? { importable: true } : {}),
     resource: meta.prefix,
     label: meta.label,
     permPrefix: meta.permPrefix,

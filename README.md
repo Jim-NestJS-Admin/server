@@ -266,3 +266,11 @@ pnpm jim benchmark 3000
 SSO 撤销与每个目标的投递记录一起提交。进程每 15 秒扫描，首发失败后延迟 30、120、480 秒重试。地址变化、重获身份授权或次数耗尽时停止。接收方需幂等，不能依赖通知替代令牌校验。用 `GET /admin/oauth/grant/logout-deliveries` 查本人最近 50 条记录。
 
 `pnpm jim readiness --check` 和开发 MCP `inspect_readiness` 共用只读装配报告。处理 `assembly.state` 后再执行构建、迁移及菜单同步，重启检查权限。工作流文档和附件查询在 WorkflowDocumentReader，写事务仍由 WorkflowRuntimeService 控制。生成器从 TableIntrospection 读取结构，写入继续经过安全路径与指纹检查。
+
+## 单表批量新增与发布检查
+
+先迁移 `1814906215553-ImportJob`，确保 MySQL、Redis 和任务队列可用。参考 `purchasing/supplier`，为使用标准新增的单表控制器显式填写 `importFields: ['name', 'enabled']`。生成器使用 `options.importFields`，留空关闭。模板只提供可写列。异步执行逐行重新授权，复用新增校验、事务和钩子。仅为没有不可回滚外部副作用的资源开启。
+
+- 在 server 构建后执行 `pnpm jim import-plan ./supplier.json` 或调用开发 MCP 的 `inspect_import`。离线规格示例 `supplier` 默认关闭导入，已接入的示例控制器单独声明了这两列。
+- 在后台下载模板并预览。单表 XLSX 最多 640 KiB、5,000 行，超限需拆分。确认后每次派发最多写 50 行。成功行不回滚，失败行下载报告后单独修正。同一用户、组织、资源和相同规范化内容复用原任务。中断后 24 小时内可从断点继续，时间从创建计算。
+- `node dist/scripts/jim.js benchmark 3000 > current.json` 保存回环样本。用 `pnpm jim release-check .env.production --compare baseline.json current.json` 同时核对配置、产物、契约和性能。P95 超出基线的 125% 且增加超过 5 ms，或样本不合格，命令失败。全程不部署。

@@ -247,7 +247,32 @@ export function resolveCrudMeta<T extends BaseEntity>(
   } else if (options.api.includes('tree'))
     fail('开放 tree 接口要配置 tree（父级字段、名称字段）');
 
+  const imports = options.importFields;
+  if (
+    imports &&
+    (!options.api.includes('add') ||
+      !options.api.includes('page') ||
+      tree ||
+      children.length ||
+      !imports.length ||
+      imports.length > 40 ||
+      new Set(imports).size !== imports.length ||
+      imports.some(
+        (k) =>
+          !addable.includes(k) ||
+          fields.find((f) => f.property === k)?.form === false,
+      ) ||
+      fields.some(
+        (f) =>
+          addable.includes(f.property) &&
+          f.form &&
+          f.form.required &&
+          !imports.includes(f.property as keyof T & string),
+      ))
+  )
+    fail('导入仅允许单表新增字段，必须包含必填项');
   return {
+    ...(imports ? { importFields: [...imports] } : {}),
     prefix: options.prefix,
     label: options.label,
     name,

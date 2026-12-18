@@ -3916,6 +3916,9 @@
             },
             "type": "array"
           },
+          "importable": {
+            "type": "boolean"
+          },
           "label": {
             "type": "string"
           },
@@ -6540,6 +6543,171 @@
         ],
         "type": "object"
       },
+      "ImportDownload": {
+        "properties": {
+          "workbookBase64": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workbookBase64"
+        ],
+        "type": "object"
+      },
+      "ImportFile": {
+        "properties": {
+          "resource": {
+            "type": "string"
+          },
+          "workbookBase64": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource",
+          "workbookBase64"
+        ],
+        "type": "object"
+      },
+      "ImportHistory": {
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/ImportReceipt"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "list"
+        ],
+        "type": "object"
+      },
+      "ImportPreview": {
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "headers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "invalid": {
+            "type": "number"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/ImportProblem"
+            },
+            "type": "array"
+          },
+          "report": {
+            "type": "string"
+          },
+          "sample": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "total",
+          "invalid",
+          "digest",
+          "headers",
+          "sample",
+          "issues"
+        ],
+        "type": "object"
+      },
+      "ImportProblem": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "line": {
+            "type": "number"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "field",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "ImportReceipt": {
+        "properties": {
+          "failed": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/ImportProblem"
+            },
+            "type": "array"
+          },
+          "processed": {
+            "type": "number"
+          },
+          "state": {
+            "type": "string"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "total",
+          "processed",
+          "failed",
+          "issues"
+        ],
+        "type": "object"
+      },
+      "ImportReference": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource",
+          "id"
+        ],
+        "type": "object"
+      },
+      "ImportResource": {
+        "properties": {
+          "resource": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource"
+        ],
+        "type": "object"
+      },
       "ImportSpecBody": {
         "properties": {
           "tables": {
@@ -6553,6 +6721,25 @@
         },
         "required": [
           "tables"
+        ],
+        "type": "object"
+      },
+      "ImportSubmit": {
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "workbookBase64": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource",
+          "workbookBase64",
+          "digest"
         ],
         "type": "object"
       },
@@ -13807,6 +13994,12 @@
           },
           "exportEnabled": {
             "type": "boolean"
+          },
+          "importFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "reviewFields": {
             "items": {
@@ -46751,6 +46944,370 @@
           "code": "task:composition:resume",
           "risk": "high"
         }
+      }
+    },
+    "/admin/task/import/download": {
+      "post": {
+        "operationId": "crudImportDownload",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportReference"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ImportDownload"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "下载错误报告",
+        "tags": [
+          "Import"
+        ]
+      }
+    },
+    "/admin/task/import/history": {
+      "post": {
+        "operationId": "crudImportHistory",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportResource"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ImportHistory"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "查询本人导入任务",
+        "tags": [
+          "Import"
+        ]
+      }
+    },
+    "/admin/task/import/preview": {
+      "post": {
+        "operationId": "crudImportPreview",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ImportPreview"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "预览导入",
+        "tags": [
+          "Import"
+        ]
+      }
+    },
+    "/admin/task/import/retry": {
+      "post": {
+        "operationId": "crudImportRetry",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportReference"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ImportReceipt"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "继续失败任务",
+        "tags": [
+          "Import"
+        ]
+      }
+    },
+    "/admin/task/import/status": {
+      "post": {
+        "operationId": "crudImportStatus",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportReference"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ImportReceipt"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "查看进度",
+        "tags": [
+          "Import"
+        ]
+      }
+    },
+    "/admin/task/import/submit": {
+      "post": {
+        "operationId": "crudImportSubmit",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportSubmit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ImportReceipt"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "确认导入",
+        "tags": [
+          "Import"
+        ]
+      }
+    },
+    "/admin/task/import/template": {
+      "post": {
+        "operationId": "crudImportTemplate",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportResource"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ImportDownload"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "下载新增模板",
+        "tags": [
+          "Import"
+        ]
       }
     },
     "/admin/task/plan/detail": {

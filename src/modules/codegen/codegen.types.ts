@@ -92,6 +92,7 @@ export interface CodegenConfig {
     reviewFields?: string[];
     reviewLines?: { fields: string[]; quantity: string; unitPrice: string };
     import?: boolean;
+    importFields?: string[];
     parentMenuId?: string | null;
     dataScope?: boolean;
   };
@@ -244,6 +245,28 @@ export function validateCodegenConfig(raw: unknown): Err[] {
         fields(ch?.fields, `children[${i}].fields`);
       });
   }
+  const keys = c.options?.importFields;
+  if (
+    keys !== undefined &&
+    (c.template !== 'single' ||
+      !Array.isArray(keys) ||
+      !keys.length ||
+      keys.length > 40 ||
+      new Set(keys).size !== keys.length ||
+      !Array.isArray(c.fields) ||
+      keys.some(
+        (k) =>
+          !c.fields?.some(
+            (f) =>
+              f?.name === k &&
+              ['string', 'text', 'boolean', 'int'].includes(f.type) &&
+              !f.fieldPerm &&
+              f.form !== false,
+          ),
+      ) ||
+      c.fields.some((f) => f?.required && !keys.includes(f.name)))
+  )
+    bad('options.importFields', '导入仅支持单表普通字段，须包含全部必填项');
   return errs;
 }
 

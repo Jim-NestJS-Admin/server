@@ -17,6 +17,7 @@ import { SupplierEntity } from '../../entity/supplier.entity.js';
   label: '供应商',
   entity: SupplierEntity,
   service: SupplierService,
+  importFields: ['name', 'enabled'],
   api: [
     'page',
     'info',

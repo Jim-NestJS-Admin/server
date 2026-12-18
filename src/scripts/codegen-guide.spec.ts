@@ -64,6 +64,27 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
       );
     }
     expect(JSON.stringify(preflight)).not.toContain(process.cwd());
+    const imported = JSON.parse(
+      await request('tools/call', {
+        name: 'inspect_import',
+        arguments: {
+          spec: {
+            ...supplier,
+            options: { ...supplier.options, importFields: ['name', 'enabled'] },
+          },
+        },
+      }),
+    );
+    expect(imported.structuredContent).toMatchObject({
+      enabled: true,
+      fields: ['name', 'enabled'],
+      candidates: ['name', 'enabled'],
+      confirmationRequired: true,
+    });
+    expect(
+      modulePlan({ ...supplier, options: { importFields: ['contactPhone'] } })
+        .valid,
+    ).toBe(false);
     expect(await request('resources/list')).toContain('jim://codegen/guide');
     const json = await request('resources/read', {
       uri: 'jim://codegen/examples/supplier',

@@ -270,7 +270,7 @@ import {${name}Review} from '../../${c.business}.review.js';`
   prefix: ${lit(c.permPrefix.replace(/:/g, '/'))},
   label: ${lit(c.label)},
   entity: ${name}Entity,${review ? ' service: ' + name + 'Review,' : ''}
-  api: [${api.map(lit).join(', ')}],
+  api: [${api.map(lit).join(', ')}],${c.options?.importFields ? '\n  importFields: ' + JSON.stringify(c.options.importFields) + ',' : ''}
   delete: ${lit(c.options?.deleteMode ?? 'soft')},${c.options?.dataScope ? '\n  dataScope: true,' : ''}
   pageQuery: {
     keyWords: [${keyWords.join(', ')}],

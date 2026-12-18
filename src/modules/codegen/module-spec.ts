@@ -161,6 +161,7 @@ export class SpecOptions {
   @ApiPropertyOptional({ enum: ['soft', 'hard'] }) deleteMode?: 'soft' | 'hard';
   @ApiPropertyOptional() scopeEnabled?: boolean;
   @ApiPropertyOptional() exportEnabled?: boolean;
+  @ApiPropertyOptional({ type: [String] }) importFields?: string[];
   @ApiPropertyOptional({ type: [String] }) reviewFields?: string[];
 }
 export class ModuleSpec {
@@ -524,6 +525,7 @@ export function validateSpec(raw: unknown): SpecError[] {
         'deleteMode',
         'scopeEnabled',
         'exportEnabled',
+        'importFields',
         'reviewFields',
         'reviewLines',
       ],
@@ -539,6 +541,34 @@ export function validateSpec(raw: unknown): SpecError[] {
       )
     )
       bad('options.deleteMode', '删除方式无效');
+    const imports = raw.options.importFields;
+    if (imports !== undefined) {
+      const list = Array.isArray(raw.fields) ? raw.fields.filter(object) : [];
+      if (
+        raw.template !== 'single' ||
+        !Array.isArray(imports) ||
+        !imports.length ||
+        imports.length > 40 ||
+        new Set(imports).size !== imports.length ||
+        imports.some(
+          (k) =>
+            typeof k !== 'string' ||
+            !list.some(
+              (f) =>
+                f.property === k &&
+                ['string', 'text', 'boolean', 'int'].includes(String(f.type)) &&
+                !f.fieldPerm,
+            ),
+        ) ||
+        list.some(
+          (f) =>
+            !f.nullable &&
+            !Object.hasOwn(f, 'defaultValue') &&
+            !imports.includes(f.property),
+        )
+      )
+        bad('options.importFields', '导入仅支持单表普通字段，须包含全部必填项');
+    }
     const review = raw.options.reviewFields;
     const lines = raw.options.reviewLines;
     if (lines !== undefined) {
@@ -779,6 +809,7 @@ export function specToConfig(s: ModuleSpec): CodegenConfig {
       deleteMode: s.options?.deleteMode ?? 'soft',
       dataScope: s.options?.scopeEnabled ?? false,
       export: s.options?.exportEnabled ?? true,
+      ...(s.options?.importFields && { importFields: s.options.importFields }),
       ...(s.options?.reviewLines && { reviewLines: s.options.reviewLines }),
       ...(s.options?.reviewFields && { reviewFields: s.options.reviewFields }),
       formMode: 'drawer',
@@ -859,6 +890,7 @@ export function migrateLegacyConfig(c: CodegenConfig): ModuleSpec {
       deleteMode: c.options?.deleteMode ?? 'soft',
       scopeEnabled: c.options?.dataScope ?? false,
       exportEnabled: c.options?.export ?? true,
+      ...(c.options?.importFields && { importFields: c.options.importFields }),
       ...(c.options?.reviewLines && { reviewLines: c.options.reviewLines }),
       ...(c.options?.reviewFields && { reviewFields: c.options.reviewFields }),
     },
