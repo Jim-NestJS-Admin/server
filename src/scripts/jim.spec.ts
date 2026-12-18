@@ -32,6 +32,21 @@ it('离线计划与示例权限一致，审批须单独登记', () => {
   expect(() => selectModules('unknown')).toThrow();
   expect(() => runJim(['plan', 'supplier', '--apply'])).toThrow();
 });
+it('命令行校验复核策略与升级复检，缺少预览时不能验收', () => {
+  const root = mkdtempSync(join(tmpdir(), 'jim-cli-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, 'spec.json');
+  writeFileSync(file, JSON.stringify({ fields: ['qty'] }));
+  expect(runJim(['workflow', file])).toMatchObject({
+    automaticConfirmation: false,
+    policy: { pauseOnQuestions: true },
+  });
+  writeFileSync(file, JSON.stringify(supplier));
+  expect(runJim(['upgrade', file, file, '--check'])).toMatchObject({
+    valid: false,
+    conflicts: ['require_clean_preview'],
+  });
+});
 it('初始化只导出两个仓库的已跟踪源码，预览、目录保护和模块选择生效', () => {
   const root = mkdtempSync(join(tmpdir(), 'jim-init-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
@@ -48,6 +63,13 @@ it('初始化只导出两个仓库的已跟踪源码，预览、目录保护和�
     );
     writeFileSync(join(cwd, '.env.local'), 'ignore');
     writeFileSync(join(cwd, '.npmrc'), 'ignore');
+    if (repo === 'admin')
+      expect(runJim(['doctor'], join(root, 'server'))).toMatchObject({
+        ready: false,
+        sources: expect.arrayContaining([
+          expect.objectContaining({ revision: null }),
+        ]),
+      });
     git('add', '.');
     git(
       '-c',

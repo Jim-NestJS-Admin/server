@@ -14,7 +14,10 @@ const common = new Map([
 /** 每次请求独立生成。发现过滤仅缩小入口，实际调用仍须走完整授权链。 */
 export function toolset(actions: Visible[]) {
   const tools = new Set(['list_resources', 'operation_status']);
-  if (actions.length) tools.add('describe_resource');
+  if (actions.length) {
+    tools.add('describe_resource');
+    tools.add('permission.explain');
+  }
   for (const action of actions) {
     if (
       action.submission &&
@@ -26,6 +29,11 @@ export function toolset(actions: Visible[]) {
     ) {
       tools.add('workflow.preview_submission');
       tools.add('workflow.request_submission');
+    }
+    if (action.read && action.action === 'page') {
+      tools.add('data.aggregate');
+      if (action.resource === 'workflow.task')
+        tools.add('workflow.analyze_bottlenecks');
     }
     const name = common.get(action.action);
     if (name && action.read === (name === 'query' || name === 'get'))

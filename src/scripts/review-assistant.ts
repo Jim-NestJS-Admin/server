@@ -99,6 +99,7 @@ export async function reviewAssistant(
       throw Error('Review the current preview');
     if (!key) {
       const current = await read();
+      if (key && key !== requestId) throw Error('Review the current preview');
       if (current.previewDigest !== plan.previewDigest)
         throw Error('Preview expired');
       key = requestId;

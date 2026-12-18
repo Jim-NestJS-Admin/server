@@ -1,0 +1,155 @@
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import { stableStringify } from '../core/swagger/swagger.js';
+import {
+  validateSpec,
+  type ModuleSpec,
+  type SpecField,
+} from '../modules/codegen/module-spec.js';
+
+export const upgradeInput = z
+  .object({
+    before: z.record(z.string(), z.unknown()),
+    after: z.record(z.string(), z.unknown()),
+    preview: z
+      .object({
+        spec: z.unknown(),
+        files: z
+          .array(
+            z.object({
+              key: z.string().min(1).max(512),
+              action: z.enum([
+                'skip-modified',
+                'unchanged',
+                'create',
+                'overwrite',
+              ]),
+            }),
+          )
+          .min(1),
+      })
+      .optional(),
+    check: z.boolean().optional(),
+  })
+  .strict();
+
+/** 只读比较。文件状态取自现有生成器预览，绝不签发写令牌或执行迁移。 */
+export function planUpgrade(input: unknown) {
+  const { before, after, preview, check } = upgradeInput.parse(input);
+  for (const spec of [before, after]) {
+    if (validateSpec(spec).length) throw Error('请先校验新旧规格');
+  }
+  const from = before as unknown as ModuleSpec,
+    to = after as unknown as ModuleSpec;
+  const conflicts: string[] = [],
+    changes: string[] = [],
+    migrations: string[] = [];
+  const same = (a: unknown, b: unknown) =>
+    stableStringify(a) === stableStringify(b);
+  for (const key of [
+    'moduleName',
+    'businessName',
+    'tableName',
+    'permissionPrefix',
+    'template',
+    'tree',
+    'options',
+  ] as const) {
+    if (!same(from[key], to[key])) conflicts.push('review:' + key);
+  }
+  if (from.title !== to.title) changes.push('title');
+  const compare = (table: string, old: SpecField[], next: SpecField[]) => {
+    const map = new Map(next.map((f) => [f.property, f]));
+    for (const prev of old) {
+      const key = table + '.' + prev.property;
+      const updated = map.get(prev.property);
+      if (!updated) {
+        conflicts.push('removed:' + key);
+        continue;
+      }
+      map.delete(prev.property);
+      if (!same(prev, updated)) {
+        if (
+          !same(
+            Object.assign({}, prev, {
+              label: updated.label,
+              comment: updated.comment,
+            }),
+            updated,
+          )
+        )
+          conflicts.push('review:' + key);
+        else changes.push('label:' + key);
+      }
+    }
+    for (const f of map.values()) {
+      const key = table + '.' + f.property;
+      migrations.push('add:' + key);
+      if (f.unique || f.codeCharset || (!f.nullable && f.defaultValue == null))
+        conflicts.push('backfill:' + key);
+    }
+    if (
+      !same(
+        old.map((f) => f.property),
+        next.filter((f) => !map.has(f.property)).map((f) => f.property),
+      )
+    )
+      changes.push('order:' + table);
+  };
+  compare(from.tableName, from.fields, to.fields);
+  const children = new Map(to.children?.map((c) => [c.tableName, c]));
+  if (
+    !same(
+      from.children?.map((c) => c.tableName),
+      to.children?.map((c) => c.tableName),
+    )
+  )
+    conflicts.push('review:children');
+  for (const c of from.children ?? []) {
+    const current = children.get(c.tableName);
+    if (!current) continue;
+    if (current.foreignKey !== c.foreignKey)
+      conflicts.push('foreignKey:' + c.tableName);
+    if (current.title !== c.title) changes.push('title:' + c.tableName);
+    compare(c.tableName, c.fields, current.fields);
+  }
+  if (preview && !same(preview.spec, to)) throw Error('预览与目标规格不符');
+  for (const f of preview?.files ?? []) {
+    if (f.action === 'skip-modified') conflicts.push('modified:' + f.key);
+    else if (f.action !== 'unchanged') changes.push(f.action + ':' + f.key);
+  }
+  if (
+    preview &&
+    new Set(preview.files.map((f) => f.key)).size !== preview.files.length
+  )
+    throw Error('预览文件重复');
+  const pending = preview?.files.filter((f) => f.action !== 'unchanged').length;
+  if (check && pending !== 0) conflicts.push('require_clean_preview');
+  const valid = !conflicts.length;
+  return {
+    valid,
+    scope: preview ? 'preview' : 'spec',
+    changes,
+    migrations,
+    conflicts,
+    digest: createHash('sha256')
+      .update(stableStringify({ before, after, files: preview?.files }))
+      .digest('hex'),
+    converged: valid && pending === 0,
+    databaseChanged: false,
+    next:
+      valid && pending === 0
+        ? ['audit_module', 'run_checks', 'browser']
+        : valid
+          ? [
+              'preview_spec',
+              'review_diff',
+              'write_spec',
+              'preview_spec',
+              'audit_module',
+              'run_checks',
+              'browser',
+            ]
+          : ['resolve_conflicts', 'preview_spec'],
+  };
+}

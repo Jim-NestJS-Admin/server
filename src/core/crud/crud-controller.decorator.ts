@@ -22,7 +22,7 @@ import {
   ApiResult,
 } from '../swagger/api-result.js';
 import type { BaseEntity } from './base.entity.js';
-import { CRUD_RESOURCE } from './base.controller.js';
+import { BaseController, CRUD_RESOURCE } from './base.controller.js';
 import { buildCrudDtos } from './crud.dto.js';
 import { resolveCrudMeta } from './crud-meta.js';
 import { CrudSchema, CrudSchemaDictItem } from './crud-schema.js';
@@ -190,6 +190,8 @@ export function CrudController<T extends BaseEntity>(
         )[spec.method];
         if (typeof base !== 'function')
           throw new Error(`${target.name} 必须继承 BaseController`);
+        if (spec.method === 'page' && base === BaseController.prototype.page)
+          meta.standardPage = true;
         Object.defineProperty(proto, spec.method, {
           value: function (this: unknown, ...args: unknown[]) {
             return base.apply(this, args);

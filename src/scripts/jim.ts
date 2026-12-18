@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -22,12 +22,13 @@ import { supplier } from './codegen-guide.js';
 import { auditEvidence, auditModule } from './module-audit.js';
 import { catalog, resolveModules } from './module-catalog.js';
 import { searchGuide, readGuide } from './local-guide.js';
-import { reviewSteps } from './review-assistant.js';
+import { workflowSteps, reviewPolicy } from './review-workflow.js';
 import { installation } from './module-install.js';
+import { planUpgrade } from './module-upgrade.js';
 import { modulePlan } from './module-plan.js';
 
 const help =
-  'npm run jim -- workflow | install <spec.json> [--requires area/key,...] [--disable] [--apply digest] | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,order,supplier] [--apply]';
+  'npm run jim -- workflow [policy.json] | upgrade before.json after.json [--preview preview.json] [--check] | install <spec.json> [--requires area/key,...] [--disable | --uninstall] [--apply digest] | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,order,supplier] [--apply]';
 export function selectModules(list: string | undefined) {
   const modules = new Set(
     list === undefined ? [] : list.split(',').map((s) => s.trim()),
@@ -125,11 +126,15 @@ export function runJim(argv: string[], server = process.cwd()) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === '--help') return { help };
   if (cmd === 'workflow') {
-    if (rest.length) throw Error(help);
+    if (rest.length > 1) throw Error(help);
+    const policy = rest.length
+      ? reviewPolicy.parse(JSON.parse(readFileSync(rest[0], 'utf8')))
+      : undefined;
     return {
       mode: 'offline',
-      steps: reviewSteps,
-      host: 'dist/scripts/review-assistant.js',
+      policy,
+      steps: workflowSteps,
+      host: 'dist/scripts/review-workflow.js',
       prompt: 'review-submission',
       automaticConfirmation: false,
     };
@@ -169,6 +174,13 @@ export function runJim(argv: string[], server = process.cwd()) {
     const sources = projects.map((project) => {
       const root = resolve(server, '..', project);
       if (!existsSync(join(root, '.git'))) return { project, versioned: false };
+      const head = spawnSync(
+        'git',
+        ['rev-parse', '--verify', '--quiet', 'HEAD'],
+        { cwd: root, windowsHide: true },
+      );
+      if (head.status === 1)
+        return { project, versioned: true, revision: null, dirty: true };
       const { revision, files, dirty } = source(root);
       return { project, versioned: true, revision, files: files.length, dirty };
     });
@@ -181,7 +193,9 @@ export function runJim(argv: string[], server = process.cwd()) {
         : {
             name: 'git.clean',
             status: 'fail',
-            hint: '存在已跟踪文件修改，请先审查差异再初始化项目',
+            hint: sources.some((s) => s.revision === null)
+              ? '仓库尚无提交，请先审查并完成首次提交'
+              : '存在已跟踪文件修改，请先审查差异再初始化项目',
           },
     );
     return {
@@ -190,6 +204,21 @@ export function runJim(argv: string[], server = process.cwd()) {
       ready: report.ready && clean,
     };
   }
+  if (cmd === 'upgrade') {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: { preview: { type: 'string' }, check: { type: 'boolean' } },
+    });
+    if (positionals.length !== 2) throw Error(help);
+    const read = (file: string) => JSON.parse(readFileSync(file, 'utf8'));
+    return planUpgrade({
+      before: read(positionals[0]),
+      after: read(positionals[1]),
+      preview: values.preview ? read(values.preview) : undefined,
+      check: values.check,
+    });
+  }
   if (cmd === 'install') {
     const { values, positionals } = parseArgs({
       args: rest,
@@ -197,6 +226,7 @@ export function runJim(argv: string[], server = process.cwd()) {
       options: {
         requires: { type: 'string' },
         disable: { type: 'boolean' },
+        uninstall: { type: 'boolean' },
         apply: { type: 'string' },
       },
     });

@@ -3,6 +3,7 @@ import { projectDoctor } from './project-doctor.js';
 import { auditEvidence, auditModule } from './module-audit.js';
 import { registerLocalGuide } from './local-guide.js';
 import { installation } from './module-install.js';
+import { planUpgrade, upgradeInput } from './module-upgrade.js';
 import { modulePlan } from './module-plan.js';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -117,6 +118,23 @@ export function registerGuide(server: McpServer) {
     }),
   );
   server.registerTool(
+    'plan_upgrade',
+    {
+      description:
+        '只读比较新旧模块规格，可附 preview_spec 结果检查人工改动。check 要求预览全部 unchanged。',
+      inputSchema: upgradeInput,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async (args) => {
+      const report = planUpgrade(args);
+      return {
+        isError: !report.valid,
+        structuredContent: report,
+        content: [{ type: 'text', text: JSON.stringify(report) }],
+      };
+    },
+  );
+  server.registerTool(
     'preview_install',
     {
       description:
@@ -126,19 +144,22 @@ export function registerGuide(server: McpServer) {
           spec: z.record(z.string(), z.unknown()),
           requires: z.array(z.string()).optional(),
           disable: z.boolean().optional(),
+          uninstall: z.boolean().optional(),
         })
         .strict(),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ spec, requires, disable }) => {
+    async ({ spec, requires, disable, uninstall }) => {
       try {
-        const { module, digest, changes } = installation(
+        const { module, digest, changes, event, registered } = installation(
           process.cwd(),
           spec as unknown as ModuleSpec,
-          { requires, disable },
+          { requires, disable, uninstall },
         );
         const data = {
           component: module.id,
+          event,
+          registered,
           enabled: module.enabled,
           digest,
           files: changes.map((c) => c.path),

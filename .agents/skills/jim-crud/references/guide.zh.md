@@ -8,3 +8,5 @@
 写入后先调用 preview_install，再从 server 运行 pnpm jim install spec.json。核对摘要及三个登记文件后，才用相同参数加 --apply <digest>。--requires area/item 声明其他已安装组件，--disable 停用且保留数据。重建前后端再重启。数据库迁移、菜单同步和授权独立确认。
 ## verification 检查与验收
 运行 project_doctor 和 audit_module。audit_module 未就绪时返回 isError=true，查看 ready 和缺项。grants 只传权限码。run_checks 会执行受信任项目的固定脚本，先确认项目来源。缺少运行证据时不能声称已上线。测试审批权限、撤权、失败回滚、并发、桌面和窄屏。业务 MCP 和开发工具不共享访问令牌。
+
+升级存量模块。用 plan_upgrade 或 pnpm jim upgrade before.json after.json 比较主子表和权限。附 preview_spec 的结果文件 --preview preview.json，遇到 skip-modified、删除、权限或回填冲突先暂停。获准写入后重新预览，加 --check 验证全部 unchanged，再做 audit_module、授权后的 run_checks 及实际页面验收。先 --disable 再 --uninstall，每次重新预览并核对摘要。保留源码和业务数据，单独检查权限。

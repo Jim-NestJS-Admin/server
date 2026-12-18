@@ -190,3 +190,9 @@ node dist/scripts/jim.js plan .agents/skills/jim-approval/references/supply.json
 写入后先调用 preview_install，再从 server 运行 pnpm jim install spec.json。核对摘要及三个登记文件后，才用相同参数加 --apply <digest>。--requires area/item 声明其他已安装组件，--disable 停用且保留数据。重建前后端再重启。数据库迁移、菜单同步和授权独立确认。
 
 用 `pnpm jim workflow` 查看送审步骤。外部客户端可导入 `dist/scripts/review-assistant.js`，仅向模型传指定字段。workflow.preview_submission → 人工复核 → workflow.request_submission → 后台确认 → operation_status。通用 invoke_action 不能绕过已注册单据的预览。
+
+### 存量模块和业务分析
+
+在 server 使用 `pnpm jim upgrade before.json after.json` 或本地 MCP 的 `plan_upgrade`。复检加 `--preview fresh.json --check`，检查 preview_spec 的最新文件状态。先停用再用 `jim install spec.json --uninstall` 移除登记，保留源码和数据库。成功变更通过 diagnostics_channel 的 jim.module.lifecycle 在本进程发布。
+
+业务 MCP 新增 permission.explain、data.aggregate 和 workflow.analyze_bottlenecks。权限诊断限定本人，审批分析限定本人待办和已办。可信客户端用 `pnpm jim workflow policy.json` 校验策略，导入 review-workflow.js 组合授权、模型复核、条件暂停和后台人工确认。[示例与限制](https://jim-nestjs-admin.github.io/doc/connect.html)

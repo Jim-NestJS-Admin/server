@@ -1,3 +1,4 @@
+import { channel } from 'node:diagnostics_channel';
 import { createHash } from 'node:crypto';
 import {
   closeSync,
@@ -13,6 +14,9 @@ import { z } from 'zod';
 import type { ModuleSpec } from '../modules/codegen/module-spec.js';
 import { auditModule } from './module-audit.js';
 import { resolveModules } from './module-catalog.js';
+
+/** 仅供本地工具在登记成功后订阅，不执行规格提供的脚本。 */
+export const lifecycle = channel('jim.module.lifecycle');
 
 const segment = '[a-z][a-z0-9_-]*';
 const pair = z
@@ -32,6 +36,9 @@ const entry = z
     requires: z.array(pair),
     enabled: z.boolean(),
     migrations: z.array(z.string().regex(/^\d{13}-Create\w+$/)).min(1),
+    lines: z
+      .record(z.string().regex(/^[a-zA-Z]\w*$/), z.string().min(1).max(256))
+      .optional(),
     labels: z.record(
       z.string().regex(/^[a-zA-Z]\w*$/),
       z.string().min(1).max(256),
@@ -72,45 +79,58 @@ export function renderRegistry(items: Entry[]) {
     views: string[] = [];
   const locales: Record<
     string,
-    Record<string, Record<string, Record<string, string>>>
+    Record<string, Record<string, Record<string, unknown>>>
   > = { zh: {}, en: {} };
   const human = (s: string) =>
     s
       .replace(/([a-z])([A-Z])/g, '$1 $2')
       .replace(/[-_]/g, ' ')
       .replace(/^./, (c) => c.toUpperCase());
-  active.forEach(({ id, source, name, migrations: files, labels }, i) => {
-    const alias = 'Installed' + i;
-    imports.push(
-      '// prettier-ignore\nimport { ' +
-        name +
-        ' as ' +
-        alias +
-        " } from './modules/" +
-        source +
-        ".module.js';",
-    );
-    modules.push(alias);
-    for (const file of files) {
-      const cls = file.slice(14) + file.slice(0, 13);
+  active.forEach(
+    ({ id, source, name, migrations: files, labels, lines }, i) => {
+      const alias = 'Installed' + i;
       imports.push(
         '// prettier-ignore\nimport { ' +
-          cls +
-          " } from './database/migrations/" +
-          file +
-          ".js';",
+          name +
+          ' as ' +
+          alias +
+          " } from './modules/" +
+          source +
+          ".module.js';",
       );
-      migrations.push(cls);
-    }
-    views.push(
-      '["' + id + '", () => import("@/views/' + source + '/index.vue")]',
-    );
-    const [area, key] = id.split('/');
-    (locales.zh[area] ??= {})[key] = labels;
-    (locales.en[area] ??= {})[key] = Object.fromEntries(
-      Object.keys(labels).map((k) => [k, human(k === 'title' ? key : k)]),
-    );
-  });
+      modules.push(alias);
+      for (const file of files) {
+        const cls = file.slice(14) + file.slice(0, 13);
+        imports.push(
+          '// prettier-ignore\nimport { ' +
+            cls +
+            " } from './database/migrations/" +
+            file +
+            ".js';",
+        );
+        migrations.push(cls);
+      }
+      views.push(
+        '["' + id + '", () => import("@/views/' + source + '/index.vue")]',
+      );
+      const [area, key] = id.split('/');
+      (locales.zh[area] ??= {})[key] = { ...labels };
+      (locales.en[area] ??= {})[key] = Object.fromEntries(
+        Object.keys(labels).map((k) => [k, human(k === 'title' ? key : k)]),
+      );
+      if (lines) {
+        if (Object.hasOwn(labels, 'lines'))
+          throw Error('明细翻译与主表字段冲突');
+        locales.zh[area][key].lines = lines;
+        locales.en[area][key].lines = Object.fromEntries(
+          Object.keys(lines).map((k) => [
+            k,
+            k === 'title' ? human(key) + ' items' : human(k),
+          ]),
+        );
+      }
+    },
+  );
   return [
     JSON.stringify(entries, null, 2) + '\n',
     banner +
@@ -132,7 +152,12 @@ export function renderRegistry(items: Entry[]) {
 export function installation(
   server: string,
   spec: ModuleSpec,
-  options: { requires?: string[]; disable?: boolean; apply?: string } = {},
+  options: {
+    requires?: string[];
+    disable?: boolean;
+    uninstall?: boolean;
+    apply?: string;
+  } = {},
 ) {
   const root = realpathSync(resolve(server, '..'));
   if (
@@ -172,7 +197,19 @@ export function installation(
     const index = items.findIndex((m) => m.id === id);
     const current = items[index];
     if (current && current.source !== source) throw Error('组件标识冲突');
-    if (!current && options.disable) throw Error('尚未安装');
+    if (!current && (options.disable || options.uninstall))
+      throw Error('尚未安装');
+    if (
+      (options.disable || options.uninstall) &&
+      options.requires !== undefined
+    )
+      throw Error('停用或移除时不能修改依赖');
+    if (options.uninstall) {
+      if (options.disable || current.enabled) throw Error('请先停用再移除');
+      const incoming = items.filter((m) => m.requires.includes(id));
+      if (incoming.length)
+        throw Error('仍有依赖方 ' + incoming.map((m) => m.id).join(','));
+    }
     const app = read('server/src/app.module.ts'),
       nav = read('admin/src/platform/navigation.ts');
     const boot = read('server/src/scripts/bootstrap-local.ts');
@@ -199,19 +236,34 @@ export function installation(
       read('server/src/database/migrations/' + file);
       return file.slice(0, -3);
     });
-    const next = entry.parse({
-      id,
-      source,
-      name,
-      enabled: !options.disable,
-      requires: options.requires ?? current?.requires ?? [],
-      migrations,
-      labels: {
-        ...Object.fromEntries(spec.fields.map((f) => [f.property, f.label])),
-        title: spec.title,
-      },
-    });
-    if (current) items[index] = next;
+    const child = spec.options?.reviewLines && spec.children?.[0];
+    const next =
+      options.disable || options.uninstall
+        ? { ...current, enabled: false }
+        : entry.parse({
+            id,
+            source,
+            name,
+            enabled: !options.disable,
+            requires: options.requires ?? current?.requires ?? [],
+            migrations,
+            lines: child
+              ? {
+                  ...Object.fromEntries(
+                    child.fields.map((f) => [f.property, f.label]),
+                  ),
+                  title: child.title,
+                }
+              : undefined,
+            labels: {
+              ...Object.fromEntries(
+                spec.fields.map((f) => [f.property, f.label]),
+              ),
+              title: spec.title,
+            },
+          });
+    if (options.uninstall) items.splice(index, 1);
+    else if (current) items[index] = next;
     else items.push(next);
     const after = renderRegistry(items);
     hash.update(JSON.stringify(after));
@@ -221,6 +273,17 @@ export function installation(
         ? []
         : [{ path, content: after[i] }],
     );
+    const event = !changes.length
+      ? 'unchanged'
+      : options.uninstall
+        ? 'uninstalled'
+        : !current
+          ? 'installed'
+          : options.disable
+            ? 'disabled'
+            : !current.enabled
+              ? 'enabled'
+              : 'upgraded';
     if (options.apply !== undefined) {
       if (options.apply !== digest) throw Error('预览已变化，请重新核对');
       const touched: number[] = [];
@@ -237,8 +300,12 @@ export function installation(
           writeFileSync(join(root, paths[i]), before[i]);
         throw error;
       }
+      if (changes.length)
+        lifecycle.publish(Object.freeze({ id, event, digest }));
     }
     return {
+      event,
+      registered: !options.uninstall,
       module: next,
       digest,
       changes,
