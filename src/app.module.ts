@@ -1,5 +1,5 @@
 import { installedModules } from './installed.js';
-import { CompositionModule } from './core/composition/runner.js';
+import { CompositionModule } from './core/composition/composition.module.js';
 import { examples } from './examples.js';
 import { SupplierModule } from './modules/purchasing/supplier.module.js';
 import { AttendanceModule } from './modules/attendance/attendance.module.js';

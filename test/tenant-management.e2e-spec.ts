@@ -4,6 +4,7 @@ import {
   RetryStep,
   type LocalAction,
 } from '../src/core/composition/runner.js';
+import { CompositionRegistry } from '../src/core/composition/monitor.js';
 import { SupplierEntity } from '../src/modules/purchasing/entity/supplier.entity.js';
 import { assertTestDatabase } from './support/test-database.js';
 import type { INestApplication } from '@nestjs/common';
@@ -251,6 +252,92 @@ describe('T31 平台租户管理、初始化与事务配额', () => {
           (await system.initialize(manager, '默认组织', 'admin', hash)).userId,
       ),
     );
+  });
+  it('并行批次等待汇合，恢复时核验本人、版本和原始输入，不重放成功分支', async () => {
+    const runner = app.get(CompositionRunner),
+      key = randomUUID();
+    const actor = { tenantId: '0', userId: platformUser };
+    const plan = {
+      name: 'parallelTest',
+      mode: 'saga',
+      steps: [
+        { action: 'a.post', compensate: 'a.undo', after: [] },
+        { action: 'b.post', compensate: 'b.undo', after: [] },
+        { action: 'c.join', compensate: 'c.undo', after: ['a.post', 'b.post'] },
+      ],
+    };
+    const log: string[] = [];
+    const actions = new Map<string, LocalAction>();
+    let unlock!: () => void, entered!: () => void;
+    const barrier = new Promise<void>((resolve) => {
+      unlock = resolve;
+    });
+    const waiting = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let broken = true,
+      fatal = false;
+    for (const { action, compensate } of plan.steps)
+      for (const name of [action, compensate])
+        actions.set(name, {
+          permission: 'purchasing:supplier:add',
+          async execute() {
+            log.push(name);
+            if (name === 'a.post') await barrier;
+            if (name === 'b.post') {
+              entered();
+              if (fatal) throw Error('拒绝');
+              if (broken) throw new RetryStep();
+            }
+          },
+        });
+    const run = () =>
+      context.run(actor, () => runner.run(plan, key, {}, actions));
+    const pending = run();
+    await waiting;
+    expect((await run()).phase).toBe('running');
+    unlock();
+    expect(await pending).toEqual({
+      phase: 'paused',
+      completed: ['a.post'],
+      failedAction: 'b.post',
+    });
+    broken = false;
+    let changed = true;
+    app.get(CompositionRegistry).register(plan.name, async () => ({
+      plan,
+      key,
+      input: changed ? { wrong: true } : {},
+      actions,
+    }));
+    const page = 'task/composition/page',
+      resume = 'task/composition/resume';
+    const data = (await http(page, { page: 1 }).expect(200)).body.data;
+    expect(data.list[0]).toMatchObject({
+      canResume: true,
+      failureCode: 'retry_limit',
+      name: plan.name,
+    });
+    expect(JSON.stringify(data)).not.toMatch(/fingerprint|runKey|lease/);
+    const { id, version } = data.list[0];
+    await http(resume, { id, version: version + 1 }).expect(400);
+    await http(resume, { id, version }).expect(400);
+    changed = false;
+    expect(
+      (await http(resume, { id, version }).expect(200)).body.data.phase,
+    ).toBe('completed');
+    await http(resume, { id, version }).expect(400);
+    expect(log.slice(0, 2).sort()).toEqual(['a.post', 'b.post']);
+    expect(log.slice(2)).toEqual(['b.post', 'c.join']);
+    fatal = true;
+    expect(
+      (
+        await context.run(actor, () =>
+          runner.run(plan, randomUUID(), {}, actions),
+        )
+      ).phase,
+    ).toBe('compensated');
+    expect(log.at(-1)).toBe('a.undo');
   });
   it('编排事务同键并发只生效一次，条件、回滚、恢复和补偿按当前身份执行', async () => {
     const runner = app.get(CompositionRunner);

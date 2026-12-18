@@ -3,6 +3,7 @@ import { channel } from 'node:diagnostics_channel';
 import { createHash } from 'node:crypto';
 import {
   closeSync,
+  readdirSync,
   openSync,
   readFileSync,
   realpathSync,
@@ -12,7 +13,10 @@ import {
 } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { z } from 'zod';
-import type { ModuleSpec } from '../modules/codegen/module-spec.js';
+import {
+  validateSpec,
+  type ModuleSpec,
+} from '../modules/codegen/module-spec.js';
 import { auditModule } from './module-audit.js';
 import {
   entry,
@@ -109,17 +113,164 @@ export function renderRegistry(items: Entry[]) {
   ];
 }
 
-export function installation(
+type Options = {
+  requires?: string[];
+  optional?: string[];
+  adopt?: boolean;
+  disable?: boolean;
+  uninstall?: boolean;
+  apply?: string;
+};
+function prepare(
   server: string,
   spec: ModuleSpec,
-  options: {
-    requires?: string[];
-    optional?: string[];
-    adopt?: boolean;
-    disable?: boolean;
-    uninstall?: boolean;
-    apply?: string;
-  } = {},
+  options: Options,
+  items: Entry[],
+  read: (path: string) => string,
+  batch = false,
+) {
+  const audit = auditModule(spec, false, undefined, server);
+  if (!audit.valid || !audit.checks.menu || !audit.checks.approval)
+    throw Error('先生成并核对模块、审批和菜单');
+  const id = pair.parse(audit.component),
+    source = pair.parse(spec.moduleName + '/' + spec.businessName);
+  const index = items.findIndex((m) => m.id === id);
+  const current = items[index];
+  if (current && current.source !== source) throw Error('组件标识冲突');
+  if (!current && (options.disable || options.uninstall))
+    throw Error('尚未安装');
+  if (
+    (options.disable || options.uninstall) &&
+    (options.requires !== undefined ||
+      options.optional !== undefined ||
+      options.adopt)
+  )
+    throw Error('停用或移除时不能修改依赖');
+  if (options.uninstall) {
+    if (options.disable || current.enabled) throw Error('请先停用再移除');
+    const incoming = batch
+      ? []
+      : items.filter((m) => !m.archived && m.requires.includes(id));
+    if (incoming.length)
+      throw Error('仍有依赖方 ' + incoming.map((m) => m.id).join(','));
+  }
+  const app = read('server/src/app.module.ts'),
+    nav = read('admin/src/platform/navigation.ts');
+  const boot = read('server/src/scripts/bootstrap-local.ts');
+  if (
+    !app.includes('...installedModules') ||
+    !nav.includes('...installedViews') ||
+    !boot.includes('...installedMigrations')
+  )
+    throw Error('先升级前后端底座');
+  if (current?.archived && options.disable) throw Error('模块已归档');
+  if (options.adopt && current && !current.archived)
+    throw Error('已登记，无须接管');
+  if (
+    !options.adopt &&
+    (app.includes('/' + source + '.module.js') ||
+      nav.includes('"' + id + '"') ||
+      nav.includes("'" + id + "'"))
+  )
+    throw Error('已有手工注册，禁止重复接入');
+  const name = read('server/src/modules/' + source + '.module.ts').match(
+    /export class (\w+Module)\b/,
+  )?.[1];
+  const plugin = readPlugin(server, source, read);
+  if (plugin.id !== id || plugin.title !== spec.title)
+    throw Error('菜单和规格不一致');
+  read('admin/src/views/' + source + '/index.vue');
+  for (const key of ['requires', 'optional'] as const) {
+    if (
+      options[key] &&
+      plugin[key] &&
+      JSON.stringify(options[key]) !== JSON.stringify(plugin[key])
+    )
+      throw Error('命令参数与模块声明冲突 ' + key);
+  }
+  const migrations = audit.migrations.map(({ file, afterMetadata }) => {
+    if (
+      !file ||
+      !afterMetadata ||
+      (!options.adopt && boot.includes(file.slice(0, 13)))
+    )
+      throw Error('迁移缺失、已登记或时间戳冲突');
+    read('server/src/database/migrations/' + file);
+    return file.slice(0, -3);
+  });
+  const child = spec.options?.reviewLines && spec.children?.[0];
+  const next =
+    options.disable || options.uninstall
+      ? { ...current, enabled: false }
+      : entry.parse({
+          id,
+          source,
+          name,
+          enabled: !options.disable,
+          requires:
+            options.requires ?? plugin.requires ?? current?.requires ?? [],
+          optional: options.optional
+            ? [...new Set(options.optional)]
+            : (plugin.optional ?? current?.optional),
+          resources: plugin.resources,
+          migrations,
+          lines: child
+            ? {
+                ...Object.fromEntries(
+                  child.fields.map((f) => [f.property, f.label]),
+                ),
+                title: child.title,
+              }
+            : undefined,
+          labels: {
+            ...Object.fromEntries(
+              spec.fields.map((f) => [f.property, f.label]),
+            ),
+            title: spec.title,
+          },
+        });
+  if (options.uninstall)
+    items[index] = {
+      ...next,
+      archived: true,
+    };
+  else if (current) items[index] = next;
+  else items.push(next);
+  return { id, current, next: items.find((m) => m.id === id)!, app, nav, boot };
+}
+function applyFiles(
+  root: string,
+  files: string[],
+  before: string[],
+  changes: { path: string; content: string }[],
+  read: (path: string) => string,
+) {
+  const touched: number[] = [];
+  try {
+    for (const change of changes) {
+      const i = files.indexOf(change.path);
+      if (read(change.path) !== before[i])
+        throw Error('并发修改 ' + change.path);
+      touched.push(i);
+      writeFileSync(join(root, change.path), change.content);
+    }
+  } catch (error) {
+    for (const i of touched.reverse())
+      writeFileSync(join(root, files[i]), before[i]);
+    throw error;
+  }
+}
+function withRegistry<T>(
+  server: string,
+  apply: string | undefined,
+  work: (args: {
+    root: string;
+    files: string[];
+    before: string[];
+    items: Entry[];
+    read: (path: string) => string;
+    hash: ReturnType<typeof createHash>;
+  }) => T,
 ) {
   const root = realpathSync(resolve(server, '..'));
   if (
@@ -128,7 +279,7 @@ export function installation(
   )
     throw Error('请在 server 目录执行');
   const lock = join(root, 'server/.jim-install.lock');
-  if (options.apply !== undefined) closeSync(openSync(lock, 'wx'));
+  if (apply !== undefined) closeSync(openSync(lock, 'wx'));
   try {
     const hash = createHash('sha256');
     function read(path: string) {
@@ -152,191 +303,212 @@ export function installation(
       if (i && expected !== before[i].replaceAll('\r\n', '\n'))
         throw Error('登记文件有人工变更，请先核对 ' + paths[i]);
     });
-    const audit = auditModule(spec, false, undefined, server);
-    if (!audit.valid || !audit.checks.menu || !audit.checks.approval)
-      throw Error('先生成并核对模块、审批和菜单');
-    const id = pair.parse(audit.component),
-      source = pair.parse(spec.moduleName + '/' + spec.businessName);
-    const index = items.findIndex((m) => m.id === id);
-    const current = items[index];
-    if (current && current.source !== source) throw Error('组件标识冲突');
-    if (!current && (options.disable || options.uninstall))
-      throw Error('尚未安装');
-    if (
-      (options.disable || options.uninstall) &&
-      (options.requires !== undefined ||
-        options.optional !== undefined ||
-        options.adopt)
-    )
-      throw Error('停用或移除时不能修改依赖');
-    if (options.uninstall) {
-      if (options.disable || current.enabled) throw Error('请先停用再移除');
-      const incoming = items.filter(
-        (m) => !m.archived && m.requires.includes(id),
-      );
-      if (incoming.length)
-        throw Error('仍有依赖方 ' + incoming.map((m) => m.id).join(','));
-    }
-    const app = read('server/src/app.module.ts'),
-      nav = read('admin/src/platform/navigation.ts');
-    const boot = read('server/src/scripts/bootstrap-local.ts');
-    if (
-      !app.includes('...installedModules') ||
-      !nav.includes('...installedViews') ||
-      !boot.includes('...installedMigrations')
-    )
-      throw Error('先升级前后端底座');
-    if (current?.archived && options.disable) throw Error('模块已归档');
-    if (options.adopt && current && !current.archived)
-      throw Error('已登记，无须接管');
-    if (
-      !options.adopt &&
-      (app.includes('/' + source + '.module.js') ||
-        nav.includes('"' + id + '"') ||
-        nav.includes("'" + id + "'"))
-    )
-      throw Error('已有手工注册，禁止重复接入');
-    const name = read('server/src/modules/' + source + '.module.ts').match(
-      /export class (\w+Module)\b/,
-    )?.[1];
-    const plugin = readPlugin(server, source, read);
-    if (plugin.id !== id || plugin.title !== spec.title)
-      throw Error('菜单和规格不一致');
-    read('admin/src/views/' + source + '/index.vue');
-    for (const key of ['requires', 'optional'] as const) {
-      if (
-        options[key] &&
-        plugin[key] &&
-        JSON.stringify(options[key]) !== JSON.stringify(plugin[key])
-      )
-        throw Error('命令参数与模块声明冲突 ' + key);
-    }
-    const migrations = audit.migrations.map(({ file, afterMetadata }) => {
-      if (
-        !file ||
-        !afterMetadata ||
-        (!options.adopt && boot.includes(file.slice(0, 13)))
-      )
-        throw Error('迁移缺失、已登记或时间戳冲突');
-      read('server/src/database/migrations/' + file);
-      return file.slice(0, -3);
-    });
-    const child = spec.options?.reviewLines && spec.children?.[0];
-    const next =
-      options.disable || options.uninstall
-        ? { ...current, enabled: false }
-        : entry.parse({
-            id,
-            source,
-            name,
-            enabled: !options.disable,
-            requires:
-              options.requires ?? plugin.requires ?? current?.requires ?? [],
-            optional: options.optional
-              ? [...new Set(options.optional)]
-              : (plugin.optional ?? current?.optional),
-            resources: plugin.resources,
-            migrations,
-            lines: child
-              ? {
-                  ...Object.fromEntries(
-                    child.fields.map((f) => [f.property, f.label]),
-                  ),
-                  title: child.title,
-                }
-              : undefined,
-            labels: {
-              ...Object.fromEntries(
-                spec.fields.map((f) => [f.property, f.label]),
-              ),
-              title: spec.title,
-            },
-          });
-    if (options.uninstall)
-      items[index] = {
-        ...next,
-        archived: true,
-      };
-    else if (current) items[index] = next;
-    else items.push(next);
-    const after = renderRegistry(items);
-    const resolved = resolvePlugins(items);
-    if (options.adopt) {
-      files.push(
-        'server/src/app.module.ts',
-        'admin/src/platform/navigation.ts',
-        'server/src/scripts/bootstrap-local.ts',
-      );
-      before.push(app, nav, boot);
-      after.push(...adoptLegacy(app, nav, boot, next));
-    }
-    hash.update(JSON.stringify(after));
-    const digest = hash.copy().digest('hex');
-    const changes = files.flatMap((path, i) =>
-      before[i].replaceAll('\r\n', '\n') === after[i]
-        ? []
-        : [{ path, content: after[i] }],
-    );
-    const event = !changes.length
-      ? 'unchanged'
-      : options.uninstall
-        ? 'uninstalled'
-        : !current || current.archived
-          ? 'installed'
-          : options.disable
-            ? 'disabled'
-            : !current.enabled
-              ? 'enabled'
-              : 'upgraded';
-    if (options.apply !== undefined) {
-      if (options.apply !== digest) throw Error('预览已变化，请重新核对');
-      const touched: number[] = [];
-      try {
-        for (const change of changes) {
-          const i = files.indexOf(change.path);
-          if (read(change.path) !== before[i])
-            throw Error('并发修改 ' + change.path);
-          touched.push(i);
-          writeFileSync(join(root, change.path), change.content);
-        }
-      } catch (error) {
-        for (const i of touched.reverse())
-          writeFileSync(join(root, files[i]), before[i]);
-        throw error;
-      }
-      if (changes.length)
-        lifecycle.publish(Object.freeze({ id, event, digest }));
-    }
-    return {
-      event,
-      registered: !options.uninstall,
-      optionalDependencies: resolved.optionalDependencies,
-      blockedPermissions: [...resolved.blocked],
-      adopted: !!options.adopt,
-      module: items.find((m) => m.id === id)!,
-      digest,
-      changes,
-      applied: options.apply !== undefined,
-      nextSteps: next.enabled
-        ? [
-            'review English labels',
-            'build',
-            'migration:local',
-            'menus:local',
-            'check grants',
-            'restart',
-            'doctor',
-          ]
-        : [
-            'build',
-            'migration:local',
-            'menus:local',
-            'restart',
-            'check grants',
-          ],
-      databaseChanged: false,
-    };
+    return work({ root, files, before, items, read, hash });
   } finally {
-    if (options.apply !== undefined) unlinkSync(lock);
+    if (apply !== undefined) unlinkSync(lock);
   }
+}
+
+export function installation(
+  server: string,
+  spec: ModuleSpec,
+  options: Options = {},
+) {
+  return withRegistry(
+    server,
+    options.apply,
+    ({ root, files, before, items, read, hash }) => {
+      const { id, current, next, app, nav, boot } = prepare(
+        server,
+        spec,
+        options,
+        items,
+        read,
+      );
+      const after = renderRegistry(items);
+      const resolved = resolvePlugins(items);
+      if (options.adopt) {
+        files.push(
+          'server/src/app.module.ts',
+          'admin/src/platform/navigation.ts',
+          'server/src/scripts/bootstrap-local.ts',
+        );
+        before.push(app, nav, boot);
+        after.push(...adoptLegacy(app, nav, boot, next));
+      }
+      hash.update(JSON.stringify(after));
+      const digest = hash.copy().digest('hex');
+      const changes = files.flatMap((path, i) =>
+        before[i].replaceAll('\r\n', '\n') === after[i]
+          ? []
+          : [{ path, content: after[i] }],
+      );
+      const event = !changes.length
+        ? 'unchanged'
+        : options.uninstall
+          ? 'uninstalled'
+          : !current || current.archived
+            ? 'installed'
+            : options.disable
+              ? 'disabled'
+              : !current.enabled
+                ? 'enabled'
+                : 'upgraded';
+      if (options.apply !== undefined) {
+        if (options.apply !== digest) throw Error('预览已变化，请重新核对');
+        applyFiles(root, files, before, changes, read);
+        if (changes.length)
+          lifecycle.publish(Object.freeze({ id, event, digest }));
+      }
+      return {
+        event,
+        registered: !options.uninstall,
+        optionalDependencies: resolved.optionalDependencies,
+        blockedPermissions: [...resolved.blocked],
+        adopted: !!options.adopt,
+        module: items.find((m) => m.id === id)!,
+        digest,
+        changes,
+        applied: options.apply !== undefined,
+        nextSteps: next.enabled
+          ? [
+              'review English labels',
+              'build',
+              'migration:local',
+              'menus:local',
+              'check grants',
+              'restart',
+              'doctor',
+            ]
+          : [
+              'build',
+              'migration:local',
+              'menus:local',
+              'restart',
+              'check grants',
+            ],
+        databaseChanged: false,
+      };
+    },
+  );
+}
+
+/** 只接受显式声明的目标状态。缺少声明不意味着允许卸载。 */
+export function syncModules(server: string, apply?: string) {
+  return withRegistry(
+    server,
+    apply,
+    ({ root, files, before, items, read, hash }) => {
+      const base = join(server, 'src/modules');
+      if (realpathSync(base) !== base) throw Error('不支持模块目录链接');
+      const declarations: string[] = [];
+      for (const folder of readdirSync(base, { withFileTypes: true })) {
+        if (!folder.isDirectory() || folder.isSymbolicLink()) continue;
+        for (const filename of readdirSync(join(base, folder.name))) {
+          if (filename.endsWith('.jim.json'))
+            declarations.push(
+              pair.parse(folder.name + '/' + filename.slice(0, -9)),
+            );
+        }
+      }
+      if (declarations.length > 128) throw Error('一次最多同步 128 个模块');
+      const events = [];
+      const initial = resolvePlugins(items);
+      for (const source of declarations.sort()) {
+        const file = 'server/src/modules/' + source + '.jim.json';
+        if (statSync(join(root, file)).size > 524288)
+          throw Error('模块声明过大');
+        const { state, spec } = z
+          .object({
+            state: z.enum(['enabled', 'disabled', 'archived']),
+            spec: z.record(z.string(), z.unknown()),
+          })
+          .strict()
+          .parse(JSON.parse(read(file)));
+        if (
+          validateSpec(spec).length ||
+          source !== spec.moduleName + '/' + spec.businessName
+        )
+          throw Error('模块规格无效或与文件不符 ' + source);
+        const { id, current, next } = prepare(
+          server,
+          spec as unknown as ModuleSpec,
+          { disable: state === 'disabled', uninstall: state === 'archived' },
+          items,
+          read,
+          true,
+        );
+        const event =
+          current &&
+          JSON.stringify(entry.parse(current)) ===
+            JSON.stringify(entry.parse(next))
+            ? 'unchanged'
+            : next.archived
+              ? 'uninstalled'
+              : !next.enabled
+                ? 'disabled'
+                : !current || current.archived
+                  ? 'installed'
+                  : current.enabled
+                    ? 'upgraded'
+                    : 'enabled';
+        events.push({
+          id,
+          event,
+          state,
+          permissions: next.resources?.permissions ?? [],
+          dictionaries: next.resources?.dictionaries.map((d) => d.code) ?? [],
+        });
+      }
+      for (const m of items)
+        if (
+          !m.archived &&
+          m.requires.some((id) =>
+            items.some((dep) => dep.id === id && dep.archived),
+          )
+        )
+          throw Error('未归档模块仍依赖归档项 ' + m.id);
+      const resolved = resolvePlugins(items);
+      const after = renderRegistry(items);
+      hash.update(JSON.stringify(after));
+      const digest = hash.copy().digest('hex');
+      const changes = files.flatMap((path, i) =>
+        before[i].replaceAll('\r\n', '\n') === after[i]
+          ? []
+          : [{ path, content: after[i] }],
+      );
+      if (apply !== undefined) {
+        if (apply !== digest) throw Error('预览已变化，请重新核对');
+        applyFiles(root, files, before, changes, read);
+        for (const { id, event } of events)
+          if (event !== 'unchanged')
+            lifecycle.publish(Object.freeze({ id, event, digest }));
+      }
+      return {
+        events,
+        digest,
+        files: changes.map((c) => c.path),
+        applied: apply !== undefined,
+        databaseChanged: false,
+        enabled: resolved.active.map((m) => m.id),
+        blockedPermissions: [...resolved.blocked],
+        blockedAdded: [...resolved.blocked].filter(
+          (p) => !initial.blocked.has(p),
+        ),
+        blockedRemoved: [...initial.blocked].filter(
+          (p) => !resolved.blocked.has(p),
+        ),
+        nextSteps: changes.length
+          ? [
+              'build',
+              'migration:local',
+              'menus:local',
+              'restart',
+              'check grants',
+              'doctor',
+            ]
+          : [],
+      };
+    },
+  );
 }

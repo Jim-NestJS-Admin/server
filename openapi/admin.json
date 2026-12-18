@@ -3465,6 +3465,121 @@
         ],
         "type": "object"
       },
+      "CompositionFilter": {
+        "properties": {
+          "page": {
+            "type": "number"
+          },
+          "phase": {
+            "enum": [
+              "running",
+              "paused",
+              "compensating",
+              "compensated",
+              "completed",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "page"
+        ],
+        "type": "object"
+      },
+      "CompositionItem": {
+        "properties": {
+          "canResume": {
+            "type": "boolean"
+          },
+          "completed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "failedAction": {
+            "nullable": true,
+            "type": "string"
+          },
+          "failureCode": {
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "name",
+          "phase",
+          "completed",
+          "failedAction",
+          "failureCode",
+          "updatedAt",
+          "canResume"
+        ],
+        "type": "object"
+      },
+      "CompositionPage": {
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/CompositionItem"
+            },
+            "type": "array"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "list",
+          "total"
+        ],
+        "type": "object"
+      },
+      "CompositionRef": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "CompositionStatus": {
+        "properties": {
+          "phase": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "phase"
+        ],
+        "type": "object"
+      },
       "CreateFormBody": {
         "properties": {
           "data": {
@@ -45249,6 +45364,118 @@
         ]
       }
     },
+    "/admin/task/composition/page": {
+      "post": {
+        "operationId": "taskCompositionPage",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompositionFilter"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CompositionPage"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "本人在当前组织的编排进度",
+        "tags": [
+          "Composition"
+        ],
+        "x-permission": {
+          "code": "task:composition:page",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/task/composition/resume": {
+      "post": {
+        "operationId": "taskCompositionResume",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompositionRef"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CompositionStatus"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "从已提交的检查点恢复本人编排",
+        "tags": [
+          "Composition"
+        ],
+        "x-permission": {
+          "code": "task:composition:resume",
+          "risk": "high"
+        }
+      }
+    },
     "/admin/task/plan/detail": {
       "post": {
         "operationId": "taskPlanDetail",
@@ -49557,6 +49784,7 @@
     {
       "code": "task:read",
       "permissions": [
+        "task:composition:page",
         "task:plan:page",
         "task:queue:info",
         "task:run:page"
@@ -49565,6 +49793,7 @@
     {
       "code": "task:risk",
       "permissions": [
+        "task:composition:resume",
         "task:plan:run",
         "task:plan:save"
       ]

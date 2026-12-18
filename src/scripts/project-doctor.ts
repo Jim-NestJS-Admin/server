@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 import { validateEnv } from '../core/config/env.validation.js';
+import { syncModules } from './module-install.js';
 import { auditModule } from './module-audit.js';
 
 type Audit = ReturnType<typeof auditModule>;
@@ -72,6 +73,11 @@ export function projectDoctor(server: string, audit?: Audit) {
       'server.env',
       safe(() => !!envFile(server)),
       '检查 server/.env 必填项及环境限制，勿粘贴密钥',
+    ),
+    check(
+      'module.sync',
+      safe(() => syncModules(server).files.length === 0),
+      '保持 server 与 admin 并列，运行 pnpm jim sync 审核模块声明与登记差异',
     ),
     check(
       'api.contract',

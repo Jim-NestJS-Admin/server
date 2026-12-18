@@ -13,6 +13,13 @@ export type Phase =
   unique: true,
 })
 export class CompositionRun extends BaseEntity {
+  @Column({ type: 'varchar', length: 64, nullable: true }) name!: string | null;
+  @Column({ type: 'varchar', length: 36, nullable: true }) lease!:
+    string | null;
+  @Column({ type: 'datetime', precision: 3, nullable: true })
+  leaseUntil!: Date | null;
+  @Column({ type: 'varchar', length: 24, nullable: true }) failureCode!:
+    string | null;
   @Column({ type: 'char', length: 64 }) runKey!: string;
   @Column({ type: 'char', length: 64 }) fingerprint!: string;
   @Column({ type: 'varchar', length: 16 }) phase!: Phase;
