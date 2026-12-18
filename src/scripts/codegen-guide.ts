@@ -59,6 +59,7 @@ export const supplier: ModuleSpec = {
 import { delivery } from './module-delivery.js';
 const guide = [
   '需要导入时用 inspect_import 检查单表或主子表规格、列和新增权限。不要把工作簿交给 MCP。发布前用 compare_benchmark 只读对照本机健康检查样本。',
+  '生成列表复用 CrudPage，审批业务沿用 ReviewCrudPage。用 extraRowActions 追加、rowActions 替换，每行返回带 key、label、onClick 的配置。权限使用生成权限码，placement 为 primary 或 more，danger 进更多并在处理函数确认。不要自行设宽度。普通表和虚拟表都要测宽窄列、只读和状态变化。',
   '先调用 diagnose_delivery 查看项目缺项。module.manifest 失败请核对声明和依赖，undeclared 旧模块走 preview_install。安装向导只登记文件，开发者确认目标库后单独运行 menus:local 并回验。',
   'Jim ModuleSpec v1。先用 list_modules、list_tables 和 describe_table 核对重名及现有模块。通过 list_field_types、list_dictionaries 选择本项目支持的字段与字典。',
   '根据关系选择 single、tree 或 masterDetail。框架维护 id、tenant_id、org_id、version 等系统列。属性用小驼峰，数据库列用小写下划线。敏感字段显式设置 fieldPerm，核对数据范围与导出权限。',

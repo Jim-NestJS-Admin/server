@@ -35,6 +35,7 @@ it('缺少本机环境时报告修复指引，不连接数据库', async () => {
 it('领用单生成与离线规划共用明细和核价契约', () => {
   expect(validateSpec(supply)).toEqual([]);
   expect(modulePlan(supply)).toMatchObject({
+    rowActions: { inline: 2, compact: 1, danger: 'more' },
     valid: true,
     document: {
       total: 'reviewTotal',

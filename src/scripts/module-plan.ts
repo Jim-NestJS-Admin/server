@@ -30,6 +30,14 @@ export function modulePlan(input: unknown, approval = false) {
   return {
     valid: true as const,
     component,
+    rowActions: {
+      component: c.options?.reviewFields ? 'ReviewCrudPage' : 'CrudPage',
+      replace: 'rowActions',
+      extend: 'extraRowActions',
+      inline: 2,
+      compact: 1,
+      danger: 'more',
+    },
     spreadsheet: {
       enabled: !!c.options?.importFields,
       fields: c.options?.importFields ?? [],

@@ -289,3 +289,7 @@ pnpm jim compare-business current.json baseline.json
 ```
 
 最后两条分别检查本地已获取的前后端目标提交和同口径的隔离测试指标。升级预检不会合并、安装依赖或执行迁移。[操作步骤](https://jim-nestjs-admin.github.io/doc/testing.html#business-probe)
+
+### 生成页面的操作列
+
+`pnpm jim plan spec.json` 和开发 MCP 的 `inspect_module` 提供 `rowActions` 说明。普通页面沿用 `CrudPage`，送审页面沿用 `ReviewCrudPage`。自定义按钮必须核对权限和状态，服务端独立鉴权。见[开发指南](https://jim-nestjs-admin.github.io/doc/crud.html#row-actions)。
