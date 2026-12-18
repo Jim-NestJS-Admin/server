@@ -62,6 +62,37 @@ export class OAuthRuntimeService {
     private readonly redis: RedisService,
     private readonly metadata: OAuthMetadataFetcher,
   ) {}
+  async notifyLogout(clientIds: string[]) {
+    const { tenantId, userId } = this.context.current();
+    if (!userId) return;
+    const targets = this.config.logoutTargets;
+    const queue = [...new Set(clientIds)].filter((id) => targets.has(id));
+    const worker = async () => {
+      for (let id = queue.pop(); id; id = queue.pop()) {
+        try {
+          const client = await this.provider().Client.find(id);
+          if (
+            !client ||
+            client.metadata().backchannel_logout_uri !== targets.get(id)
+          )
+            throw Error();
+          await (
+            client as typeof client & {
+              backchannelLogout(sub: string): Promise<void>;
+            }
+          ).backchannelLogout(tenantId + ':' + userId + ':0');
+        } catch {
+          await this.repos
+            .for(OAuthEvent)
+            .insert({ action: 'sso.logout.failed', clientId: id })
+            .catch(() => undefined);
+        }
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(4, queue.length) }, worker),
+    );
+  }
   provider() {
     if (!this.config.oauth.enabled || this.config.openApiExport)
       throw crudErrors.notFound();
@@ -109,6 +140,7 @@ export class OAuthRuntimeService {
         registration: '/register',
       },
       features: {
+        backchannelLogout: { enabled: true },
         clientIdMetadataDocument: {
           enabled: c.cimd,
           ack: 'draft-03',

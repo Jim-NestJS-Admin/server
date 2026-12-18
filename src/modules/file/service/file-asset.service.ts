@@ -1,3 +1,4 @@
+import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.js';
 import type { EntityManager } from 'typeorm';
 import type { CrudAction } from '../../../core/crud/crud.types.js';
 import { Injectable, Inject, Optional } from '@nestjs/common';
@@ -19,6 +20,21 @@ export class FileAssetService
   @Optional()
   @Inject(TenantQuotaService)
   private readonly quota?: TenantQuotaService;
+  async ownedUpload(id: string, m: EntityManager) {
+    const uid = this.crud.context.current().userId;
+    if (!uid) return null;
+    return this.catalog
+      .for(FileAssetEntity)
+      .query('f', m)
+      .andWhere('f.formAttachment = 0 AND f.id=:id AND f.createdBy=:uid', {
+        id,
+        uid,
+      })
+      .setLock('pessimistic_read')
+      .getOne();
+  }
+  @Inject(TenantRepositoryFactory)
+  private readonly catalog!: TenantRepositoryFactory;
   async ready(): Promise<void> {
     const ds = this.crud.dataSource;
     this.crud.context.current();

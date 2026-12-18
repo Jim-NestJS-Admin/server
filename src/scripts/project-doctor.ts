@@ -35,7 +35,7 @@ export function apiHash(text: string) {
     .update(JSON.stringify(sorted(JSON.parse(text))))
     .digest('hex');
 }
-function contract(server: string, admin: string) {
+export function contract(server: string, admin: string) {
   const hash = (file: string) => apiHash(readFileSync(file, 'utf8'));
   const manifest = JSON.parse(
     readFileSync(join(admin, 'src/api/manifest.json'), 'utf8'),

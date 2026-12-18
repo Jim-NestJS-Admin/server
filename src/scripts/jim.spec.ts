@@ -62,6 +62,11 @@ it('初始化只导出两个仓库的已跟踪源码，预览、目录保护和�
       'export const selected: readonly string[] = [];',
     );
     writeFileSync(join(cwd, '.env.local'), 'ignore');
+    if (repo === 'server')
+      writeFileSync(
+        join(cwd, '.env.example'),
+        readFileSync(join(process.cwd(), '.env.example')),
+      );
     writeFileSync(join(cwd, '.npmrc'), 'ignore');
     if (repo === 'admin')
       expect(runJim(['doctor'], join(root, 'server'))).toMatchObject({
@@ -111,6 +116,22 @@ it('初始化只导出两个仓库的已跟踪源码，预览、目录保护和�
   expect(readFileSync(join(target, 'admin/.npmrc'), 'utf8')).not.toContain(
     'ignore',
   );
+  const demo = join(root, 'configured');
+  const setup = runJim(['init', demo, '--setup', '--apply'], server);
+  const vars = readFileSync(join(demo, 'server/.env'), 'utf8');
+  const key = vars.match(/^AUTH_TOTP_KEY=([0-9a-f]{64})$/m)?.[1];
+  expect(key).toBeTruthy();
+  expect(JSON.stringify(setup)).not.toContain(key!);
+  expect(readFileSync(join(demo, 'admin/.env.local'), 'utf8')).toContain(
+    'http://127.0.0.1:3000',
+  );
+  const check = runJim(['release-check', join(demo, 'server/.env')], server);
+  expect(check).toMatchObject({
+    ready: false,
+    deployed: false,
+    blockers: expect.arrayContaining(['production.mode']),
+  });
+  expect(JSON.stringify(check)).not.toContain(key!);
   writeFileSync(join(server, 'package.json'), '[]');
   expect(() =>
     runJim(['init', join(root, 'second'), '--apply'], server),
@@ -278,3 +299,43 @@ it('T143–T145 CLI 和 MCP 共用离线流程配置检查，禁止与自动通�
   ])
     expect(check(patch)).toMatchObject({ valid: false });
 });
+
+it('只有同一个干净开发分支的单模块提交能按摘要回退，不改变历史', () => {
+  const root = mkdtempSync(join(tmpdir(), 'jim-undo-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args: string[]) =>
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=Test',
+        '-c',
+        'user.email=test@example.invalid',
+        '-c',
+        'commit.gpgsign=false',
+        ...args,
+      ],
+      { cwd: root, encoding: 'utf8', windowsHide: true, stdio: 'pipe' },
+    ).trim();
+  git('init', '-q', '-b', 'feature');
+  const dir = join(root, 'src/modules/demo');
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, 'example.ts');
+  for (const content of ['first', 'second']) {
+    writeFileSync(file, content);
+    git('add', '.');
+    git('commit', '-qm', '测试');
+  }
+  const hash = git('rev-parse', 'HEAD');
+  const args = ['rollback', hash];
+  const preview = runJim(args, root) as { digest: string };
+  expect(readFileSync(file, 'utf8')).toBe('second');
+  expect(() => runJim([...args, '--apply', 'bad'], root)).toThrow();
+  expect(runJim([...args, '--apply', preview.digest], root)).toMatchObject({
+    applied: true,
+    databaseChanged: false,
+  });
+  expect(readFileSync(file, 'utf8')).toBe('first');
+  expect(git('rev-parse', 'HEAD')).toBe(hash);
+  expect(() => runJim([...args, '--apply', preview.digest], root)).toThrow();
+}, 20000);

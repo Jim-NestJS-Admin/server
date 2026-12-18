@@ -58,10 +58,23 @@ export class OAuthClientService extends BaseService<OAuthClient> {
     if (clientId.startsWith('https://')) return undefined;
     const row = await this.find(clientId);
     if (!row?.enabled) return undefined;
+    const target = this.config.logoutTargets.get(clientId);
+    const notify =
+      target &&
+      isSsoClient(row) &&
+      row.redirectUris.some(
+        (uri) => new URL(uri).origin === new URL(target).origin,
+      );
     return {
       client_id: row.clientId,
       client_name: row.name,
       redirect_uris: row.redirectUris,
+      ...(notify
+        ? {
+            backchannel_logout_uri: target,
+            backchannel_logout_session_required: false,
+          }
+        : {}),
       response_types: row.redirectUris.length ? ['code'] : [],
       grant_types:
         row.serviceUserId && !row.redirectUris.length

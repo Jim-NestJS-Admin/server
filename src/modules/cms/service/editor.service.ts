@@ -11,7 +11,8 @@ import { AuthzContext } from '../../../core/permission/authz-context.js';
 import { fieldVerdict } from '../../../core/field-perm/field-policy.js';
 import { dynamicFieldResource } from '../../../core/field-perm/dynamic-fields.js';
 import { WorkflowDefinitionService } from '../../workflow/service/workflow-definition.service.js';
-import { FileAssetEntity } from '../../file/entity/file-asset.entity.js';
+import { FileAssetService } from '../../file/service/file-asset.service.js';
+import { Optional } from '@nestjs/common';
 import { assertPublicUrl } from '../../../core/security/ssrf.js';
 import { CmsSite } from '../entity/cms.entity.js';
 import {
@@ -56,6 +57,7 @@ export class CmsEditor {
     private readonly forms: FormDefinitionService,
     private readonly auth: AuthzContext,
     private readonly workflows: WorkflowDefinitionService,
+    @Optional() private readonly assets?: FileAssetService,
   ) {}
   onModuleInit() {
     this.forms.registerCmsReferences(
@@ -254,15 +256,7 @@ export class CmsEditor {
         await repo.update([row.id], data, m);
         return { id: row.id };
       }
-      const file = await this.repos
-        .for(FileAssetEntity)
-        .query('f', m)
-        .andWhere('f.formAttachment = 0 AND f.id=:id AND f.createdBy=:uid', {
-          id: b.fileId,
-          uid: this.context.current().userId,
-        })
-        .setLock('pessimistic_read')
-        .getOne();
+      const file = await this.assets?.ownedUpload(b.fileId, m);
       if (!file) throw bad('只能关联本人上传的文件');
       return {
         id: await repo.insert(

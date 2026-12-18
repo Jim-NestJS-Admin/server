@@ -1,3 +1,6 @@
+import { DataSource } from 'typeorm';
+import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.js';
+import { SystemUser } from '../entity/system.entity.js';
 import { Injectable } from '@nestjs/common';
 import {
   AuthUserStore,
@@ -10,8 +13,37 @@ import { SystemDirectory } from './system-directory.service.js';
 
 @Injectable()
 export class SystemAuthUserStore extends AuthUserStore {
-  constructor(private readonly directory: SystemDirectory) {
+  constructor(
+    private readonly directory: SystemDirectory,
+    private readonly db: DataSource,
+    private readonly repos: TenantRepositoryFactory,
+  ) {
     super();
+  }
+  async swapAuthenticator(
+    userId: string,
+    expected: string | null,
+    next: string | null,
+    passwordHash: string,
+  ) {
+    return this.db.transaction(async (manager) => {
+      const repo = this.repos.for(SystemUser);
+      const row = await repo
+        .query('u', manager)
+        .addSelect(['u.totpCipher', 'u.passwordHash'])
+        .andWhere('u.id=:userId', { userId })
+        .setLock('pessimistic_write')
+        .getOne();
+      if (
+        !row?.enabled ||
+        row.accountType === 'service' ||
+        row.passwordHash !== passwordHash ||
+        row.totpCipher !== expected
+      )
+        return false;
+      await repo.update([userId], { totpCipher: next }, manager);
+      return true;
+    });
   }
   async findForLogin(
     tenantId: string,
@@ -22,6 +54,7 @@ export class SystemAuthUserStore extends AuthUserStore {
       ? {
           id: user.id,
           passwordHash: user.passwordHash,
+          totpCipher: user.totpCipher,
           enabled: user.enabled,
           defaultOrgId: user.defaultOrgId,
         }

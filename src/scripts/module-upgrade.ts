@@ -7,8 +7,12 @@ import {
   type SpecField,
 } from '../modules/codegen/module-spec.js';
 
+const release = z
+  .string()
+  .regex(/^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/);
 export const upgradeInput = z
   .object({
+    versions: z.object({ from: release, to: release }).strict().optional(),
     before: z.record(z.string(), z.unknown()),
     after: z.record(z.string(), z.unknown()),
     preview: z
@@ -35,7 +39,7 @@ export const upgradeInput = z
 
 /** 只读比较。文件状态取自现有生成器预览，绝不签发写令牌或执行迁移。 */
 export function planUpgrade(input: unknown) {
-  const { before, after, preview, check } = upgradeInput.parse(input);
+  const { before, after, preview, check, versions } = upgradeInput.parse(input);
   for (const spec of [before, after]) {
     if (validateSpec(spec).length) throw Error('请先校验新旧规格');
   }
@@ -125,15 +129,43 @@ export function planUpgrade(input: unknown) {
     throw Error('预览文件重复');
   const pending = preview?.files.filter((f) => f.action !== 'unchanged').length;
   if (check && pending !== 0) conflicts.push('require_clean_preview');
+  const minimumBump = conflicts.some((c) =>
+    /^(review:|removed:|foreignKey:|backfill:)/.test(c),
+  )
+    ? 'major'
+    : migrations.length
+      ? 'minor'
+      : 'patch';
+  if (versions) {
+    const prev = versions.from.split('.').map(Number),
+      next = versions.to.split('.').map(Number);
+    const i = prev.findIndex((n, j) => n !== next[j]);
+    if (i === -1 || next[i] < prev[i]) conflicts.push('version:non_increasing');
+    else if (i > ['major', 'minor', 'patch'].indexOf(minimumBump))
+      conflicts.push('version:' + minimumBump);
+  }
   const valid = !conflicts.length;
   return {
     valid,
+    minimumBump,
+    versions,
+    rollback:
+      migrations.length || minimumBump === 'major'
+        ? 'review_schema_first'
+        : 'review_source',
     scope: preview ? 'preview' : 'spec',
     changes,
     migrations,
     conflicts,
     digest: createHash('sha256')
-      .update(stableStringify({ before, after, files: preview?.files }))
+      .update(
+        stableStringify({
+          before,
+          after,
+          ...(versions ? { versions } : {}),
+          files: preview?.files,
+        }),
+      )
       .digest('hex'),
     converged: valid && pending === 0,
     databaseChanged: false,

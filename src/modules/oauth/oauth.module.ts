@@ -1,3 +1,4 @@
+import { SwaggerScopes } from '../../core/swagger/scopes.js';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { SystemModule } from '../system/system.module.js';
@@ -44,6 +45,7 @@ import {
   providers: [
     OAuthClientService,
     OAuthScopesService,
+    { provide: SwaggerScopes, useExisting: OAuthScopesService },
     OAuthCrypto,
     OAuthAdapterService,
     OAuthGrantService,

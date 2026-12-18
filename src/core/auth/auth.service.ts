@@ -1,3 +1,4 @@
+import { AuthenticatorService } from './authenticator.js';
 import { LoginFactor } from './login-factor.js';
 import {
   HttpStatus,
@@ -69,12 +70,17 @@ export class AuthService {
   }
 
   /** 登录页要不要填租户编码（契约 tenant.md 第 4 节） */
-  async tenantHint(
-    req: Request,
-  ): Promise<TenantHint & { rememberDays: number[]; secondFactor?: boolean }> {
+  async tenantHint(req: Request): Promise<
+    TenantHint & {
+      rememberDays: number[];
+      secondFactor?: boolean;
+      authenticatorAvailable?: boolean;
+    }
+  > {
     return {
       ...(await new TenantResolver(this.tenants).hint(req)),
       rememberDays: this.rememberDays,
+      ...(this.config.totpKey ? { authenticatorAvailable: true } : {}),
       ...(this.factor.enabled ? { secondFactor: true } : {}),
     };
   }
@@ -89,6 +95,7 @@ export class AuthService {
     private readonly sessions: SessionService,
     private readonly tokens: TokenService,
     private readonly events: AuthEvents,
+    private readonly authenticator: AuthenticatorService,
   ) {}
 
   private get tenantId(): string {
@@ -183,6 +190,13 @@ export class AuthService {
       !user ||
       !passwordOk ||
       !user.enabled ||
+      (user.totpCipher != null &&
+        !(await this.authenticator.verify(
+          tenantId,
+          user.id,
+          user.totpCipher,
+          dto.oneTimePassword ?? '',
+        ))) ||
       (this.factor.enabled &&
         (!dto.oneTimePassword?.trim() ||
           !(await this.verifyFactor(
@@ -211,6 +225,7 @@ export class AuthService {
     if (
       !again?.enabled ||
       again.id !== user.id ||
+      again.totpCipher !== user.totpCipher ||
       again.passwordHash !== user.passwordHash
     )
       throw credentialsError();

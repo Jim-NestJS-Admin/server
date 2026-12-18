@@ -449,6 +449,7 @@ export class SystemDirectory {
       .for(SystemUser)
       .query('u')
       .addSelect('u.passwordHash')
+      .addSelect('u.totpCipher')
       .addSelect('u.accountType')
       .where('u.username = :username', { username })
       .getOne();

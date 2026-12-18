@@ -5,7 +5,7 @@ import {
 } from '../crud/crud-query.dto.js';
 import type { INestApplication } from '@nestjs/common';
 import { ModulesContainer } from '@nestjs/core';
-import { OAuthScopesService } from '../../modules/oauth/service/oauth-scopes.service.js';
+import { SwaggerScopes } from './scopes.js';
 import {
   DocumentBuilder,
   SwaggerModule,
@@ -47,7 +47,7 @@ export function buildOpenApiDocument(
     extraModels: [QueryConditionDto, QueryGroupDto, FieldPermStateDto],
   });
   if (modules.some((module) => module.metatype.name === 'OAuthModule')) {
-    const scopes = app.get(OAuthScopesService, { strict: false }).list().list;
+    const scopes = app.get(SwaggerScopes, { strict: false }).list().list;
     Object.assign(document, {
       'x-oauth-scopes': scopes,
       'x-scopes': scopes.map((item) => item.code),

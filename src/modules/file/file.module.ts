@@ -93,7 +93,7 @@ export class FileModule {
               useValue: options.catalog ?? new UnconfiguredFileCatalog(),
             },
       ],
-      exports: [FileService],
+      exports: [FileService, ...(database ? [FileAssetService] : [])],
     };
   }
 }

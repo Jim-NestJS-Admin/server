@@ -45,7 +45,14 @@ import { nightly } from '../src/modules/task/service/schedule.js';
 import { WebSocket } from 'ws';
 import { once } from 'node:events';
 import type { Server } from 'node:http';
-import { SignJWT, generateKeyPair, exportJWK } from 'jose';
+import { AppConfigService } from '../src/core/config/app-config.service.js';
+import {
+  jwtVerify,
+  createLocalJWKSet,
+  SignJWT,
+  generateKeyPair,
+  exportJWK,
+} from 'jose';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module.js';
@@ -245,6 +252,8 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       config.set('AUTH_ADMIN_ORIGINS', oldOrigins);
     }
   }, 40000);
+  const logoutTargets = new Map<string, string>();
+  const deliveries: string[] = [];
   async function ssoCode(
     name: string,
     sourceSession: string,
@@ -267,6 +276,8 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       id: created.body.data.id,
     }).expect(200);
     const clientId: string = client.body.data.clientId;
+    if (name.startsWith('T151'))
+      logoutTargets.set(clientId, 'https://sso-test.example/logout');
     const params = {
       client_id: clientId,
       redirect_uri: redirect,
@@ -417,6 +428,9 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       await userInfo(value).expect(200);
       return value;
     };
+    const mock = vi
+      .spyOn(app.get(AppConfigService), 'logoutTargets', 'get')
+      .mockReturnValue(logoutTargets);
     const a = await signIn('T151 甲', tokens[0]);
     const b = await signIn('T151 乙', await login(0));
     const pending = await ssoCode(
@@ -435,6 +449,25 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     await userInfo(b).expect(401);
     await pending().expect(400);
     expect((await logout(tokens[0])).body.data.revoked).toBe(0);
+    mock.mockRestore();
+    expect(deliveries).toHaveLength(3);
+    const keys = createLocalJWKSet(
+      (await http().get('/oauth/jwks').expect(200)).body,
+    );
+    const seen = new Set<string>();
+    for (const token of deliveries) {
+      const { payload } = await jwtVerify(token, keys, {
+        issuer: process.env.OAUTH_ISSUER,
+        audience: [...logoutTargets.keys()],
+      });
+      expect(payload.events).toEqual({
+        'http://schemas.openid.net/event/backchannel-logout': {},
+      });
+      expect(payload.sub).toBe(tenants[0] + ':' + users[0] + ':0');
+      expect(payload.jti).toBeTruthy();
+      seen.add(String(payload.aud));
+    }
+    expect(seen.size).toBe(3);
     // 后面的协议测试共用回环地址，隔离这一批 OAuth 请求的计数。
     const counters = await redis.keys('jna-test:t:0:oauth:rate:protocol:*');
     if (counters.length) await redis.del(...counters);
@@ -515,6 +548,8 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     index: number,
     username = 'admin',
     candidate = password,
+    oneTimePassword?: string,
+    reject = false,
   ) {
     const challenge = await http()
       .get('/admin/auth/captcha')
@@ -530,8 +565,15 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     const response = await http()
       .post('/admin/auth/login')
       .set('X-Tenant-Code', codes[index])
-      .send({ username, password: candidate, captchaId, captchaCode: answer })
-      .expect(200);
+      .send({
+        username,
+        password: candidate,
+        captchaId,
+        captchaCode: answer,
+        oneTimePassword,
+      })
+      .expect(reject ? 400 : 200);
+    if (reject) return '';
     expect(response.body.code).toBe(1000);
     return response.body.data.accessToken as string;
   }
@@ -554,7 +596,17 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       .useValue(provider)
       .overrideProvider(OAuthMetadataFetcher)
       .useValue({
-        fetch: async (input: unknown) => {
+        fetch: async (input: unknown, init?: RequestInit) => {
+          if (
+            String(input) === 'https://sso-test.example/logout' &&
+            init?.method === 'POST' &&
+            init.body instanceof URLSearchParams
+          ) {
+            deliveries.push(init.body.get('logout_token') ?? '');
+            return new Response(null, {
+              status: deliveries.length === 1 ? 503 : 204,
+            });
+          }
           if (String(input) !== 'https://metadata.example/client.json')
             throw new Error('非测试元数据地址');
           return new Response(
@@ -7496,4 +7548,58 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       version: version + 1,
     });
   });
+  it('T183 本人绑定、动态码单次消费、解除和旧会话失效', async () => {
+    const { URI } = await import('otpauth');
+    const config = app.get(AppConfigService);
+    const mock = vi
+      .spyOn(config, 'totpKey', 'get')
+      .mockReturnValue(createHash('sha256').update(randomUUID()).digest('hex'));
+    try {
+      const path = 'session/authenticator/';
+      const change = (
+        token: string,
+        action: string,
+        oneTimePassword?: string,
+      ) =>
+        post(path + action, token, { password, oneTimePassword }).set(
+          'Origin',
+          'http://localhost:8848',
+        );
+      const status = (token: string) =>
+        http()
+          .get('/admin/' + path + 'status')
+          .set('Authorization', 'Bearer ' + token);
+      const session = await login(1, 'admin');
+      const setup = await change(session, 'begin').expect(200);
+      expect(setup.headers['cache-control']).toContain('no-store');
+      const otp = URI.parse(setup.body.data.uri);
+      if (otp instanceof (await import('otpauth')).HOTP)
+        throw Error('动态码类型错误');
+      const phase = Date.now() % 30000;
+      if (phase > 26000)
+        await new Promise((resolve) => setTimeout(resolve, 30100 - phase));
+      const now = Date.now();
+      const first = otp.generate({ timestamp: now - 30000 });
+      await change(session, 'confirm', first).expect(200);
+      await status(session).expect(401);
+      await login(1, 'admin', password, undefined, true);
+      await login(1, 'admin', password, first, true);
+      const code = otp.generate({ timestamp: now });
+      const fresh = await login(1, 'admin', password, code);
+      expect((await status(fresh).expect(200)).body.data).toEqual({
+        bound: true,
+        available: true,
+      });
+      await change(fresh, 'disable', code).expect(400);
+      await change(
+        fresh,
+        'disable',
+        otp.generate({ timestamp: now + 30000 }),
+      ).expect(200);
+      await status(fresh).expect(401);
+      await login(1, 'admin');
+    } finally {
+      mock.mockRestore();
+    }
+  }, 15000);
 });

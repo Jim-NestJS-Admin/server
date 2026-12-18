@@ -137,6 +137,9 @@ export class IntegrationLoginService {
     const epoch = await this.sessions.userEpoch(tenantId, userId);
     const profile = await this.users.findProfile(tenantId, userId);
     if (!profile?.enabled) throw crudErrors.badRequest('平台账号登录失败');
+    const login = await this.users.findForLogin(tenantId, profile.username);
+    if (!login?.enabled || login.id !== userId || login.totpCipher != null)
+      throw crudErrors.badRequest('请使用账号和动态码登录');
     const orgs = await this.users.listOrgs(tenantId, userId);
     const identity = await this.directory.notificationIdentity(userId);
     const currentOrg =

@@ -1202,6 +1202,61 @@
         ],
         "type": "object"
       },
+      "AuthenticatorPassword": {
+        "properties": {
+          "password": {
+            "format": "password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "type": "object"
+      },
+      "AuthenticatorProof": {
+        "properties": {
+          "oneTimePassword": {
+            "format": "password",
+            "type": "string"
+          },
+          "password": {
+            "format": "password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "password",
+          "oneTimePassword"
+        ],
+        "type": "object"
+      },
+      "AuthenticatorSetup": {
+        "properties": {
+          "uri": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "uri"
+        ],
+        "type": "object"
+      },
+      "AuthenticatorStatus": {
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "bound": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available",
+          "bound"
+        ],
+        "type": "object"
+      },
       "CaptchaResultDto": {
         "properties": {
           "captchaId": {
@@ -20262,6 +20317,9 @@
       },
       "TenantHintResult": {
         "properties": {
+          "authenticatorAvailable": {
+            "type": "boolean"
+          },
           "mode": {
             "description": "domain：域名已绑定租户，登录页不用填租户编码；code：要填租户编码（不填等同默认租户）",
             "enum": [
@@ -36540,6 +36598,224 @@
         "summary": "申请一次性实时通信票据",
         "tags": [
           "Ticket"
+        ]
+      }
+    },
+    "/admin/session/authenticator/begin": {
+      "post": {
+        "operationId": "sessionAuthenticatorBegin",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthenticatorPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AuthenticatorSetup"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "生成五分钟有效的绑定二维码",
+        "tags": [
+          "auth 登录认证"
+        ]
+      }
+    },
+    "/admin/session/authenticator/confirm": {
+      "post": {
+        "operationId": "sessionAuthenticatorConfirm",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthenticatorProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AuthenticatorStatus"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "验证并绑定认证器",
+        "tags": [
+          "auth 登录认证"
+        ]
+      }
+    },
+    "/admin/session/authenticator/disable": {
+      "post": {
+        "operationId": "sessionAuthenticatorDisable",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthenticatorProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AuthenticatorStatus"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "解除认证器绑定",
+        "tags": [
+          "auth 登录认证"
+        ]
+      }
+    },
+    "/admin/session/authenticator/status": {
+      "get": {
+        "operationId": "sessionAuthenticatorStatus",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AuthenticatorStatus"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "查询本人动态码绑定状态",
+        "tags": [
+          "auth 登录认证"
         ]
       }
     },

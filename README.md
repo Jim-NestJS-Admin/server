@@ -240,3 +240,21 @@ node dist/scripts/jim.js plan .agents/skills/jim-approval/references/supply.json
 在 server 执行 `pnpm build`、`pnpm jim delivery`，或用开发 MCP 的 `diagnose_delivery` 只读预检。审核差异后用 `pnpm jim delivery --apply <摘要>` 登记源码。确认目标是本机开发库后，使用**登记后**的摘要执行 `pnpm jim delivery --local <新摘要>`，会重新编译、执行待办迁移和同步菜单。重启后另验套餐、角色、数据范围和真实接口。未声明的旧模块仅提示人工核对，不能据此卸载。
 
 编排监控将 `task:composition:monitor`、`task:composition:request` 和 `task:composition:resume` 分离。运维按授权范围查看异常和申请恢复，只有原办理人能在原组织用最新版本恢复。业务服务必须登记恢复器，重新验证动作权限和原始输入。详见[开发指南](https://jim-nestjs-admin.github.io/doc/tasks.html)。
+
+## 开发前检查与交付
+
+在 `server` 构建后运行。要求同级有 `admin`。开发 MCP 的 `inspect_readiness` 与第一条命令共用离线检查，优先修复 `blockers` 里的第一项。核心层不能反向导入业务模块。
+
+```sh
+pnpm jim readiness
+pnpm jim init ../my-project --setup
+pnpm jim upgrade before.json after.json --from 1.2.0 --to 1.3.0
+pnpm jim release-check .env.production
+pnpm jim benchmark 3000
+```
+
+- init 为预览，确认新目录后加 `--apply`。生成两端本机配置和随机密钥，依赖安装、启动数据库和迁移分别确认。启动本地 Compose 时用独立项目名、未占用端口与新数据卷。
+- 版本检查只接受正式三段版本。删改结构需人工复核。单模块最近一次独立提交可用 `pnpm jim rollback <完整提交号>` 预览，前端加 `--admin`。逐文件核对后追加 `--apply <digest>`，只在干净开发分支写反向补丁，不改历史、不回退库。
+- release-check 检查候选生产配置、两端构建入口和 OpenAPI 摘要。benchmark 只请求指定回环端口的 /health，8 并发 200 次。部署前仍须确认迁移、备份恢复、鉴权、浏览器和业务负载。
+- 先执行 Authenticator1814906215551 迁移。可选 `AUTH_TOTP_KEY` 为独立的随机 32 字节十六进制密钥，须备份并在实例间保持一致。启用后个人中心可绑定 OTPAuth 动态码。不要与全局 LoginFactor 混用，切换前先处理全部已有绑定。严禁记录二维码内容。
+- 可选 `OAUTH_LOGOUT_TARGETS` 见 .env.example。仅身份应用可接收 oidc-provider 签名的后台退出通知，需与注册回调同源。接收方须验签和防重放，仍需检查 userinfo。失败记录为 `sso.logout.failed`，不会恢复已撤销的授权。
