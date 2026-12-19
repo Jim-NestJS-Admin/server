@@ -34,3 +34,21 @@ Use `preview_spec` in the full development MCP to check actual files. Back up an
 After an authorized write, run `pnpm jim audit inspection-v2.json --approval` in server. Check the full `migrations` list in order, starting with CreateEquipmentInspection, then CreateEquipmentLine, then UpdateEquipmentInspection. Review the new `pnpm jim sync` plan and confirm registration with its digest. Repeat the preview, refresh `preview.json` and add `--check` to the upgrade command. The generator never executes migrations. An unchanged preview still requires checking migration records and old data.
 
 **Rollback** requires a separate check that the previous code can use the new schema. Keep applied migrations and compatible columns when reverting code. Test backup restoration and reconcile subsequent writes before recovering data. A down migration can discard new values.
+
+### Three inspection releases and migration history
+
+Keep all three specifications. V2 adds a nullable 80-character string named `location` to the parent. Copy V2 to V3 and append the following field to `children[0].fields`. Check both labels, 巡检备注 and Remark.
+
+```json
+{"property":"remark","column":"remark","type":"string","label":"巡检备注","length":120,"nullable":true}
+```
+
+Upgrade one version at a time. Review local edits and the generated diff before authorizing registration, builds and versioned migrations. Use `pnpm jim audit v3.json --approval` to verify registration. In `history.json`, set `registered` to this module’s registered filenames in timestamp order, including `.ts`. Set `applied` to the class names for this module alone, in execution order from the database migration table. Include both Create files and both Update files. Keep the actual execution order when comparing it with the plan.
+
+```sh
+pnpm jim upgrade v2.json v3.json --from 1.1.0 --to 1.2.0 --preview preview.json --history history.json --check
+```
+
+Pass the same `before`, `after`, `versions`, `preview`, `history` and `check: true` to development MCP `plan_upgrade`. Compare the digests. Offline checks rely on the supplied lists. Without history, a clean preview cannot verify database state. Resolve diverging history against the actual schema and migration records. Review `remainingMigrations` for pending files. Check for partially applied DDL before retrying. Never fabricate records or overwrite manual edits. Disabling and re-enabling should preserve manifest formatting.
+
+On an isolated copy, verify repeatability, old records and approval snapshots, null defaults and new writes. Restore a backup into a second empty copy. Compare parents, details, snapshots and migration records, then read the old fields. Check compatibility separately before a code rollback.

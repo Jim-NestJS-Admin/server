@@ -1,3 +1,4 @@
+import { WorkflowTimeoutService } from './service/workflow-timeout.service.js';
 import { WorkflowAssignmentService } from './service/workflow-assignment.service.js';
 import { WorkflowRuntimeStore } from './service/workflow-runtime.store.js';
 import { WorkflowDraftsService } from './service/workflow-drafts.service.js';
@@ -56,6 +57,7 @@ import {
     WorkflowQueue,
     WorkflowDelegationService,
     WorkflowTimerService,
+    WorkflowTimeoutService,
     WorkflowDraftsService,
     WorkflowAssignmentService,
     WorkflowRuntimeStore,

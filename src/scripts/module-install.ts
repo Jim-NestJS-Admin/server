@@ -349,9 +349,7 @@ export function installation(
         if (state !== manifest.state) {
           files.push(declaration);
           before.push(original);
-          after.push(
-            JSON.stringify({ state, spec: manifest.spec }, null, 2) + '\n',
-          );
+          after.push(changeState(original, state));
         }
       }
       if (options.adopt) {
@@ -422,6 +420,21 @@ export function installation(
 
 /** 只接受显式声明的目标状态。缺少声明不意味着允许卸载。 */
 export const targetState = z.enum(['enabled', 'disabled', 'archived']);
+// 保留生成器记录的字节格式，停用后恢复不应误报手改。任何歧义都留给人工核对。
+function changeState(original: string, state: z.infer<typeof targetState>) {
+  const previous = declarationSchema.parse(JSON.parse(original));
+  const updated = original.replace(
+    /("state"\s*:\s*)"(?:enabled|disabled|archived)"/,
+    '$1' + JSON.stringify(state),
+  );
+  const result = declarationSchema.parse(JSON.parse(updated));
+  if (
+    result.state !== state ||
+    JSON.stringify(result.spec) !== JSON.stringify(previous.spec)
+  )
+    throw Error('请先核对模块声明状态');
+  return updated;
+}
 const declarationSchema = z
   .object({ state: targetState, spec: z.record(z.string(), z.unknown()) })
   .strict();
@@ -467,7 +480,7 @@ export function syncModules(server: string, apply?: string, change?: Target) {
         if (previous !== state)
           edit = {
             path: file,
-            content: JSON.stringify({ state, spec }, null, 2) + '\n',
+            content: changeState(original, state),
             original,
           };
         if (

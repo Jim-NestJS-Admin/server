@@ -32,3 +32,21 @@ node dist/scripts/codegen-mcp.js --offline
 获准写入后，在 server 运行 `pnpm jim audit inspection-v2.json --approval`，核对完整的 `migrations` 清单依次为 CreateEquipmentInspection、CreateEquipmentLine、UpdateEquipmentInspection。审查 `pnpm jim sync` 的登记差异，再用当次摘要确认。重新预览并更新 `preview.json` 后，在升级命令上加 `--check`。生成器不执行迁移。文件全部 unchanged 仍须单独查迁移记录和旧数据。
 
 **回退前**先验证旧代码能否在新表结构上运行。代码可以单独回退时保留已生效的迁移和新增列。恢复数据前要有已验证可还原的备份，处理迁移后的新增数据。不要直接执行会丢失新列数据的 down。
+
+### 巡检连续升级与迁移历史
+
+保留三份完整规格。V2 在主表追加可空字符串 `location`（长度 80，巡检地点）。V3 复制 V2，在 `children[0].fields` 末尾追加下面一列。核对中文与英文显示为「巡检备注」和「Remark」。
+
+```json
+{"property":"remark","column":"remark","type":"string","label":"巡检备注","length":120,"nullable":true}
+```
+
+分两次执行升级。每次先检查手改和生成差异，获准后再登记、构建和执行版本化迁移。用 `pnpm jim audit v3.json --approval` 核对本模块登记的迁移文件。把已登记的完整文件名按时间戳顺序放入 `history.json` 的 `registered` 数组（含 `.ts`），把数据库迁移表中**仅本模块**的类名按实际执行顺序放入 `applied` 数组。分别保留主表和明细的 Create、主表和明细的 Update。不要把预计执行顺序当成实测历史。
+
+```sh
+pnpm jim upgrade v2.json v3.json --from 1.1.0 --to 1.2.0 --preview preview.json --history history.json --check
+```
+
+开发 MCP 的 `plan_upgrade` 传入相同的 `before`、`after`、`versions`、`preview`、`history` 和 `check: true`。两端应返回同一摘要。离线检查只核对所传清单。缺少历史时不能证明数据库已升级。若历史顺序分叉，先核实实际表结构和迁移记录。待执行文件见 `remainingMigrations`。重跑前确认没有部分生效的 DDL，禁止直接补写记录或覆盖手改文件。停用后再恢复应保留声明格式。
+
+在专用副本上验证重复执行无变化、旧单据和审批快照不变、新列默认空和新值可写。备份后在另一空副本恢复，对照主表、明细、快照和迁移记录，并用旧版字段读取。代码回退前单独核对兼容性。

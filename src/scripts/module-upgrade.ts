@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { migrationClass } from '../core/plugin-contract.js';
 import { stableStringify } from '../core/swagger/swagger.js';
 import {
   validateSpec,
@@ -33,13 +34,32 @@ export const upgradeInput = z
           .min(1),
       })
       .optional(),
+    history: z
+      .object({
+        registered: z
+          .array(
+            z
+              .string()
+              .regex(
+                /^\d{13}-(?:Create[A-Za-z0-9]+|Update[A-Za-z0-9]+-[0-9a-f]{10})\.ts$/,
+              ),
+          )
+          .min(1)
+          .max(500),
+        applied: z
+          .array(z.string().regex(/^(?:Create|Update)[A-Za-z0-9]+\d{13}$/))
+          .max(500),
+      })
+      .strict()
+      .optional(),
     check: z.boolean().optional(),
   })
   .strict();
 
 /** 只读比较。文件状态取自现有生成器预览，绝不签发写令牌或执行迁移。 */
 export function planUpgrade(input: unknown) {
-  const { before, after, preview, check, versions } = upgradeInput.parse(input);
+  const { before, after, preview, check, versions, history } =
+    upgradeInput.parse(input);
   for (const spec of [before, after]) {
     if (validateSpec(spec).length) throw Error('请先校验新旧规格');
   }
@@ -144,6 +164,36 @@ export function planUpgrade(input: unknown) {
     else if (i > ['major', 'minor', 'patch'].indexOf(minimumBump))
       conflicts.push('version:' + minimumBump);
   }
+  // 仅核对调用方提供的本模块清单，离线规划不查询、登记或修改数据库。
+  let remaining: string[] | undefined;
+  if (history) {
+    const { registered, applied } = history;
+    const tables = [
+      to.tableName,
+      ...(to.children ?? []).map((c) => c.tableName),
+    ].map((t) =>
+      t.replace(/(^|_)([a-z0-9])/g, (_m, _p, c: string) => c.toUpperCase()),
+    );
+    const names = registered.map(migrationClass);
+    const stems = registered.map((f) => f.slice(14, -3).split('-')[0]);
+    if (
+      tables.some((name, i) => stems[i] !== 'Create' + name) ||
+      stems
+        .slice(tables.length)
+        .some((s) => !tables.some((name) => s === 'Update' + name))
+    )
+      conflicts.push('history:tables');
+    if (
+      registered.some(
+        (f, i) => i > 0 && f.slice(0, 13) <= registered[i - 1].slice(0, 13),
+      )
+    )
+      conflicts.push('history:order');
+    if (applied.some((name, i) => names[i] !== name))
+      conflicts.push('history:diverged');
+    remaining = registered.slice(applied.length);
+    if (check && remaining.length) conflicts.push('history:pending');
+  }
   const valid = !conflicts.length;
   return {
     valid,
@@ -164,10 +214,12 @@ export function planUpgrade(input: unknown) {
           after,
           ...(versions ? { versions } : {}),
           files: preview?.files,
+          ...(history ? { history } : {}),
         }),
       )
       .digest('hex'),
-    converged: valid && pending === 0,
+    converged: valid && pending === 0 && !remaining?.length,
+    ...(remaining ? { remainingMigrations: remaining } : {}),
     databaseChanged: false,
     ...(migrations.length
       ? {
@@ -194,7 +246,13 @@ export function planUpgrade(input: unknown) {
       : {}),
     next:
       valid && pending === 0
-        ? ['audit_module', 'run_checks', 'browser']
+        ? remaining?.length
+          ? [
+              'review_migration_order',
+              'backup_before_migration',
+              'verify_migration',
+            ]
+          : ['audit_module', 'run_checks', 'browser']
         : valid
           ? [
               'preview_spec',
