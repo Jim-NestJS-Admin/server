@@ -78,3 +78,11 @@ node dist/scripts/jim.js upgrade v2.json v3.json --history history.json --audit 
 - `pending` 提示尚未记账。若同时出现 `schema` 或 `blocked`，停止重放。列已存在但没有执行记录时会出现 `schema:unrecorded`。保留现场，在另一空副本恢复上个版本的备份，用版本化迁移续跑，重复执行应无新增。用旧版构建读取原单据、明细和审批快照并比对。
 - 新生成的增量迁移在第一条变更前核对所有待新增列。发现任一列已存在就停止，先核对备份和记账情况。旧迁移仍按原有逻辑执行。
 - 离线比较仅检查提供的材料。即使 `valid` 为真也不代表可发布。工具不会改库、补写迁移记录或授予权限。
+
+### 升级报告与执行前检查
+
+用同一份目标规格生成预览，再将完整预览、登记历史与审计结果传给 `jim upgrade before.json after.json --preview preview.json --history history.json --audit audit.json`。开发 MCP 的 `plan_upgrade` 对应参数为 `before`、`after`、`preview`、`history`、`audit`。请在本机保管完整预览，其中包含写入确认值。
+
+`diagnostics.version=2` 的 `target` 与 `preview` 分别为目标规格和预览指纹的摘要。向导仅在安全上下文中计算摘要。模块相同也要核对当前规格与最新预览。旧版报告、预览变化或缺少审计、历史和列观测时，请更新材料。报告不能证明实际库、授权或应用已就绪。
+
+新生成的增量迁移在第一条 DDL 前读取一次表结构，核对待新增列、待改列原定义、待建索引及待删索引的名称、列顺序和唯一性。发现差异后停止，核实登记与执行顺序，从独立备份恢复并验证旧单据、审批快照后再续跑。不要修改既有迁移或补造执行记录。预检无法回滚 MySQL DDL，也无法排除检查后的并发结构变化。

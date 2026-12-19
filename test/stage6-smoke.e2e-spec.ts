@@ -24,6 +24,7 @@ import { SocialLoginAdapter } from '../src/modules/integration/service/social-lo
 import { McpService } from '../src/modules/mcp/service/mcp.service.js';
 import {
   McpOperation,
+  McpEvent,
   McpUsage,
 } from '../src/modules/mcp/entity/mcp.entity.js';
 import { OAuthClient } from '../src/modules/oauth/entity/oauth.entity.js';
@@ -31,7 +32,10 @@ import {
   NotifyMessage,
   NotifyDelivery,
 } from '../src/modules/notify/entity/notify.entity.js';
-import { WorkflowOutbox } from '../src/modules/workflow/entity/workflow-runtime.entity.js';
+import {
+  WorkflowInstance,
+  WorkflowOutbox,
+} from '../src/modules/workflow/entity/workflow-runtime.entity.js';
 import { OAuthMetadataFetcher } from '../src/modules/oauth/service/oauth-metadata-fetcher.js';
 import { ConfigService } from '@nestjs/config';
 import { AuthUserStore } from '../src/core/auth/auth-user.store.js';
@@ -3515,6 +3519,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     let attempts = 0;
     try {
       worker.channel = {
+        supportsIdempotency: () => true,
         channels: async (userId: string) =>
           userId === peerId ? ['wecom'] : [],
         send: async (_channel: string, message: { instanceId: string }) => {
@@ -6410,7 +6415,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
   }, 20000);
   // 仅在按内置 inspection.json 生成并登记的独立项目运行，使用套件的隔离租户和登录会话。
   it.runIf(process.env.JIM_INSPECTION_E2E === '1')(
-    'T218 T224 T225 T231 T232 巡检双账号审批、超时竞争与通知恢复',
+    'T218 T224 T225 T231 T232 T247 巡检双账号审批、超时竞争与通知恢复',
     async () => {
       const token = tokens[0],
         source = 'equipment/inspection';
@@ -6666,9 +6671,271 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
           },
         });
       } else await checkInspectionScope(id, before);
+      await checkInspectionSubmission();
     },
-    process.env.JIM_INSPECTION_BROWSER === '1' ? 210000 : 30000,
+    process.env.JIM_INSPECTION_BROWSER === '1' ? 240000 : 60000,
   );
+  async function checkInspectionSubmission() {
+    const tenantId = tenants[0],
+      actor = tokens[0],
+      source = 'equipment/inspection',
+      resource = 'equipment.inspection';
+    const within = <T>(work: () => Promise<T>) =>
+      context.run({ tenantId }, work);
+    const scopes = ['equipment:read', 'equipment:risk'];
+    const created = await post('oauth/client/save', actor, {
+      name: '巡检送审',
+      enabled: true,
+      authMethod: 'none',
+      redirectUris: ['https://client.example/callback'],
+      scopes,
+    }).expect(200);
+    oauthClientId = (
+      await post('oauth/client/info', actor, {
+        id: created.body.data.id,
+      }).expect(200)
+    ).body.data.clientId;
+    const issue = async () =>
+      (await authorizeOAuth(scopes, actor)).result.body.access_token as string;
+    let bearer = await issue();
+    const usage = () =>
+      within(
+        async () =>
+          (
+            await repos
+              .for(McpUsage)
+              .query('u')
+              .andWhere('u.month=:month', {
+                month: new Date().toISOString().slice(0, 7),
+              })
+              .getOne()
+          )?.calls ?? 0,
+      );
+    const tool = async (name: string, args: object) => {
+      const reply = await http()
+        .post('/mcp')
+        .set('Authorization', 'Bearer ' + bearer)
+        .set('Accept', 'application/json, text/event-stream')
+        .send({
+          jsonrpc: '2.0',
+          id: randomUUID(),
+          method: 'tools/call',
+          params: { name, arguments: args },
+        })
+        .expect(200);
+      const line = reply.text
+        .split('\n')
+        .findLast((s) => s.startsWith('data: '));
+      const response = line ? JSON.parse(line.slice(6)) : reply.body;
+      if (!response.result || response.result.isError)
+        throw new Error(
+          name +
+            ' failed ' +
+            (response.error?.code ??
+              response.result?.content?.[0]?.text?.slice(0, 90)),
+        );
+      return response.result.structuredContent.data;
+    };
+    const original = await within(() =>
+      repos
+        .for(SystemUserRole)
+        .query('r')
+        .andWhere('r.userId=:id', { id: users[0] })
+        .getMany(),
+    );
+    const grantIds = original.map((g) => g.id);
+    const roles = repos.for(SystemUserRole);
+    const bump = () => app.get(PermissionService).bumpVersion(tenantId);
+    for (const scenario of [
+      'normal',
+      'version',
+      'role',
+      'org',
+      'revoked',
+      'before-lock',
+      'race',
+    ]) {
+      const id = (
+        await post(source + '/add', actor, {
+          data: {
+            inspectionNo: randomUUID(),
+            inspector: '巡检员',
+            enabled: true,
+          },
+          children: {
+            line: {
+              added: [{ clientId: 'test', item: '仪表', result: '正常' }],
+            },
+          },
+        }).expect(200)
+      ).body.data.id;
+      const start = await usage();
+      const { definitionId, version, previewDigest } = await tool(
+        'workflow.preview_submission',
+        { resource, id },
+      );
+      const args = {
+        resource,
+        id,
+        version,
+        definitionId,
+        previewDigest,
+        requestId: randomUUID(),
+      };
+      const request = () => tool('workflow.request_submission', args);
+      const { operationId, status } = await request();
+      expect(status).toBe('pending');
+      expect((await request()).operationId).toBe(operationId);
+      const confirm = (session = actor) =>
+        post('mcp/operation/decide', session, {
+          id: operationId,
+          approve: true,
+        });
+      const check = async (success: boolean) => {
+        const info = (await post(source + '/info', actor, { id }).expect(200))
+          .body.data;
+        expect(info.approvalStatus === 'running').toBe(success);
+        await within(async () => {
+          const instances = await repos
+            .for(WorkflowInstance)
+            .query('w')
+            .andWhere('w.businessType=:source AND w.businessId=:key', {
+              source,
+              key: id + ':' + version,
+            })
+            .getCount();
+          expect(instances).toBe(success ? 1 : 0);
+          const events = await repos
+            .for(McpEvent)
+            .query('e')
+            .andWhere('e.operationId=:operationId', { operationId })
+            .getMany();
+          expect(
+            events.filter((e) => e.event === 'operation.created'),
+          ).toHaveLength(1);
+          expect(
+            events.filter((e) => e.event === 'operation.confirmed-executed'),
+          ).toHaveLength(success ? 1 : 0);
+        });
+      };
+      await check(false);
+      expect(await usage()).toBe(start + 3);
+      if (scenario === 'normal') {
+        await confirm(peerToken).expect(404);
+        await confirm().expect(200);
+        await confirm().expect(200);
+        expect((await request()).operationId).toBe(operationId);
+        expect(await tool('operation_status', { operationId })).toMatchObject({
+          operationId,
+          status: 'succeeded',
+        });
+        await check(true);
+        expect(await usage()).toBe(start + 5);
+        continue;
+      }
+      if (scenario === 'version') {
+        await post(source + '/update', actor, {
+          id,
+          version,
+          data: { inspector: '已修改' },
+        }).expect(200);
+        await confirm().expect(409);
+      } else if (scenario === 'role') {
+        const restricted = await within(() =>
+          repos
+            .for(SystemRole)
+            .query('r')
+            .andWhere('r.code=:code', { code: 'limited' })
+            .getOneOrFail(),
+        );
+        try {
+          await within(() => roles.update(grantIds, { roleId: restricted.id }));
+          await bump();
+          await confirm().expect(403);
+        } finally {
+          for (const g of original)
+            await within(() => roles.update([g.id], { roleId: g.roleId }));
+          await bump();
+        }
+      } else if (scenario === 'org') {
+        const alt = await within(() =>
+          repos
+            .for(SystemOrg)
+            .query('o')
+            .andWhere('o.name=:name', { name: '分厂' })
+            .getOneOrFail(),
+        );
+        const second = await within(() =>
+          db.transaction((m) =>
+            roles.insert(
+              {
+                userId: users[0],
+                roleId: original[0]!.roleId,
+                scopeOrgId: alt.id,
+              },
+              m,
+            ),
+          ),
+        );
+        try {
+          await bump();
+          const session = await login(0);
+          const switched = await http()
+            .post('/admin/session/switch-org')
+            .set('Origin', 'http://localhost:8848')
+            .set('X-Tenant-Code', codes[0])
+            .set('Authorization', 'Bearer ' + session)
+            .send({ orgId: alt.id })
+            .expect(200);
+          await confirm(switched.body.data.accessToken).expect(403);
+        } finally {
+          await within(() => roles.remove([second]));
+          await bump();
+        }
+      } else {
+        const grants = await http()
+          .get('/admin/oauth/grant/mine')
+          .set('Authorization', 'Bearer ' + actor)
+          .expect(200);
+        const grant = grants.body.data.list.find(
+          (g: { clientId: string; active: boolean }) =>
+            g.active && g.clientId === oauthClientId,
+        );
+        const revoke = () =>
+          post('oauth/grant/revoke-mine', actor, { id: grant.id }).expect(200);
+        if (scenario === 'race') {
+          const [res] = await Promise.all([confirm(), revoke()]);
+          expect([200, 403]).toContain(res.status);
+          await check(res.status === 200);
+          expect(await usage()).toBe(start + 3);
+          continue;
+        }
+        if (scenario === 'before-lock') {
+          // 初次检查已通过，写事务即将锁定授权。让另一条 HTTP 请求先提交撤权。
+          const oauth = app.get(OAuthRuntimeService);
+          const lock = oauth.lockDelegation.bind(oauth);
+          const barrier = vi
+            .spyOn(oauth, 'lockDelegation')
+            .mockImplementationOnce(async (identity, manager) => {
+              await revoke();
+              return lock(identity, manager);
+            });
+          try {
+            await confirm().expect(403);
+            expect(barrier).toHaveBeenCalledOnce();
+          } finally {
+            barrier.mockRestore();
+          }
+        } else {
+          await revoke();
+          await confirm().expect(403);
+        }
+        bearer = await issue();
+      }
+      await check(false);
+      expect(await usage()).toBe(start + 3);
+    }
+  }
   async function checkInspectionScope(
     id: string,
     instanceId: string,

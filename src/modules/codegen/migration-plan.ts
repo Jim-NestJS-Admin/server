@@ -79,13 +79,53 @@ function renderIncremental(
   const addedColumns = actions.flatMap((action) =>
     action.kind === 'addColumn' ? [action.column.name] : [],
   );
-  const guard = addedColumns.length
-    ? `const table = await q.getTable(${quoted});
+  const checks = actions.flatMap((action) => {
+    if (action.kind === 'addColumn') return [];
+    if (action.kind === 'changeColumn') {
+      const c = action.before;
+      const shape = [
+        c.type,
+        c.length,
+        c.precision,
+        c.scale,
+        c.unsigned,
+        c.isNullable,
+        c.isPrimary,
+        c.isGenerated,
+        c.default,
+        c.comment,
+        c.asExpression,
+        c.onUpdate,
+        c.collation,
+        c.charset,
+        c.enum,
+      ];
+      return [
+        `{
+      const c=table.findColumnByName(${JSON.stringify(c.name)});
+      if(!c || JSON.stringify([c.type,c.length,c.precision,c.scale,c.unsigned,c.isNullable,c.isPrimary,c.isGenerated,c.default,c.comment,c.asExpression,c.onUpdate,c.collation,c.charset,c.enum]) !== ${JSON.stringify(JSON.stringify(shape))}) throw new Error('待改列已变化，请先核对迁移记录和备份');
+    }`,
+      ];
+    }
+    const name = JSON.stringify(action.index.name);
+    const columns = JSON.stringify(JSON.stringify(action.index.columnNames));
+    const required =
+      action.index.columnNames?.filter(
+        (name) => !addedColumns.includes(name),
+      ) ?? [];
+    return [
+      action.kind === 'dropIndex'
+        ? `if (!table.indices.some(i=>i.name===${name} && i.isUnique===${action.index.isUnique === true} && JSON.stringify(i.columnNames)===${columns})) throw new Error('待删索引已变化，请先核对迁移记录和备份');`
+        : `if (${JSON.stringify(required)}.some(name=>!table.findColumnByName(name))) throw new Error('待建索引依赖列缺失，请核对备份');
+    if (table.indices.some(i=>i.name===${name} || (i.isUnique===${action.index.isUnique === true} && JSON.stringify(i.columnNames)===${columns}))) throw new Error('新增索引已存在，请先核对迁移记录和备份');`,
+    ];
+  });
+  const guard = `const table = await q.getTable(${quoted});
     if (!table) throw new Error('导入表不存在，请重新预览迁移');
     for (const name of ${JSON.stringify(addedColumns)}) {
       if (table.findColumnByName(name)) throw new Error('新增列已存在，请先核对迁移记录和备份：' + name);
-    }`
-    : `if (!(await q.hasTable(${quoted}))) throw new Error('导入表不存在，请重新预览迁移');`;
+    }
+    ${checks.join('\n    ')}`;
   const imports = [
     ...(actions.some((a) => a.kind === 'addColumn' || a.kind === 'changeColumn')
       ? ['TableColumn']

@@ -408,3 +408,21 @@ node dist/scripts/jim.js upgrade v2.json v3.json --history history.json --audit 
 在仅本机可访问的导出项目，先构建并跑完整双语巡检。保留同一专用测试库、Redis 和 `JIM_INSPECTION_RECOVERY=1`。要复验进程中断，直接执行 `node test/inspection-recovery.mjs race`，随后执行 `node test/inspection-recovery.mjs repeat`。race 替代首次 resume，已消费过的夹具需重新生成。子进程在站内信写入但未提交时退出，再模拟投递租约提交后退出。主进程验证回滚、跨租户不可见、过期接管、两次认领和一次本机接收。测试替身不会发出外部消息。结束后移除开关并关闭专用服务。
 
 巡检专项输出 T243。切换组织后，已有 PKCE 授权仍按签发组织和当前字段权限读取。仅替换计费月份，令牌时钟保持真实。两个月分别并发争取最后一次额度，核对重试、资源权限收回和 MCP 资格撤销后的拒绝与用量。核对请求 SQL 计数和 QueryRunner 释放。独立界面回归可在配置好 Playwright 的 admin 中执行 `node test/upgrade.browser.mjs`。
+
+### 升级报告与执行前检查
+
+用同一份目标规格生成预览，再将完整预览、登记历史与审计结果传给 `jim upgrade before.json after.json --preview preview.json --history history.json --audit audit.json`。开发 MCP 的 `plan_upgrade` 对应参数为 `before`、`after`、`preview`、`history`、`audit`。请在本机保管完整预览，其中包含写入确认值。
+
+`diagnostics.version=2` 的 `target` 与 `preview` 分别为目标规格和预览指纹的摘要。向导仅在安全上下文中计算摘要。模块相同也要核对当前规格与最新预览。旧版报告、预览变化或缺少审计、历史和列观测时，请更新材料。报告不能证明实际库、授权或应用已就绪。
+
+新生成的增量迁移在第一条 DDL 前读取一次表结构，核对待新增列、待改列原定义、待建索引及待删索引的名称、列顺序和唯一性。发现差异后停止，核实登记与执行顺序，从独立备份恢复并验证旧单据、审批快照后再续跑。不要修改既有迁移或补造执行记录。预检无法回滚 MySQL DDL，也无法排除检查后的并发结构变化。
+
+### 本机专项回归
+
+在 server 执行 `pnpm test:local` 仅列出计划。按需选择一组或多组，例如 `pnpm test:local regular business`。结果列出实际执行、失败和跳过原因。已选组缺前提或失败时返回非零，后续组停止。请只使用隔离测试数据，将 MySQL 和 Redis 主机显式设为 `127.0.0.1`，提供专用端口、进程级凭据、不同的 `DB_NAME` 和 `DB_TEST_NAME`，后者以 `_test` 结尾。测试会写入专库。
+
+- `regular` 跑常规 E2E，默认跳过五个专项。`business` 逐项执行 T198、T229 和 T236，包括真实限流窗口等待。
+- `inspection` 仅用于按上文生成、登记并构建巡检模块的一次性导出项目。先同步前端接口并配置 Playwright，使用 `inspection` 开头的专用测试库。运行 T218、T226、双语 UI 和进程中断检查。业务 MCP 用 PKCE 授权，依次预览、请求送审、本人在原组织确认、查询状态。重试使用同一 requestId。角色、版本和授权在确认前复核。确认与本人撤权以授权行锁排序，已提交的流程保留。
+- `browser` 按顺序运行 admin 下的浏览器脚本。服务由各脚本关闭。调用方负责结束专用数据库与 Redis 并清除临时凭据。入口不保存原始日志。
+
+通知已领取但尚未发送时可在租约到期后接管。只有明确支持幂等的接收端可按同一投递键自动补发。其他渠道（含当前企业微信适配器）发送结果未知时在投递记录显示 `review`，暂停重试。人工按收件人、渠道和时间核对回执，先确认未送达再决定是否补发。旧租约回执不得改写新结果。

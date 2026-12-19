@@ -231,7 +231,7 @@ export function registerGuide(server: McpServer) {
     'plan_upgrade',
     {
       description:
-        '只读比较新旧模块规格，可传 versions.from 和 versions.to 正式版本号检查最低增幅，可附 preview_spec 结果检查人工改动。history 可传本模块按顺序登记的 registered 文件名（含 .ts）与按执行顺序的 applied 类名，返回 remainingMigrations。可选 history.observed 逐项提供新增列的 migration、table、column 和 actual（列不存在为 null，否则含 MySQL type 和 nullable），audit 传 audit_module 输出。diagnostics 仅核对离线材料，结构与记账不符时停止重放。check 要求预览全部 unchanged 且所传历史无缺口。migrationOrder 仅列预览中的迁移，代码回退与数据恢复须分别复核，不执行迁移。',
+        '只读比较新旧模块规格，可传 versions.from 和 versions.to 正式版本号检查最低增幅，可附 preview_spec 结果检查人工改动。history 可传本模块按顺序登记的 registered 文件名（含 .ts）与按执行顺序的 applied 类名，返回 remainingMigrations。可选 history.observed 逐项提供新增列的 migration、table、column 和 actual（列不存在为 null，否则含 MySQL type 和 nullable），audit 传 audit_module 输出。diagnostics v2 含目标规格摘要、预览指纹摘要和 evidence 范围。请提供当前预览、history 和 audit，材料缺失或预览变更时重新核对。仅核对离线材料，结构与记账不符时停止重放。check 要求预览全部 unchanged 且所传历史无缺口。migrationOrder 仅列预览中的迁移，代码回退与数据恢复须分别复核，不执行迁移。',
       inputSchema: upgradeInput,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
