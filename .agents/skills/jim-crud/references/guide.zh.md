@@ -27,6 +27,8 @@ pnpm jim upgrade .agents/skills/jim-crud/references/inspection.json inspection-v
 node dist/scripts/codegen-mcp.js --offline
 ```
 
-完整开发 MCP 再用 `preview_spec` 核对实际文件。出现 `skip-modified` 先备份、人工合并或将定制移到扩展文件。不要批量覆盖。核对 `migrationOrder`、SQL 和 `compatibility`，主、子表的 Create 必须早于 Update。写入后重新预览并审查 `pnpm jim sync` 的登记差异，再用当次摘要确认。生成器不执行迁移。文件全部 unchanged 仍须单独查迁移记录和旧数据。
+用完整开发 MCP 的 `preview_spec` 核对实际文件。出现 `skip-modified` 时先备份、人工合并或将定制移到扩展文件。核对 SQL 后，仅将 `spec` 和完整的文件清单（`files[].key`、`files[].action`）保存到本机 `preview.json`，不保存写入令牌。给上面的 CLI 升级命令追加 `--preview preview.json`，或将该对象作为 `plan_upgrade` 的 `preview` 参数。核对 `compatibility`。`migrationOrder` 只列出本次预览的迁移，可能只有 Update。
+
+获准写入后，在 server 运行 `pnpm jim audit inspection-v2.json --approval`，核对完整的 `migrations` 清单依次为 CreateEquipmentInspection、CreateEquipmentLine、UpdateEquipmentInspection。审查 `pnpm jim sync` 的登记差异，再用当次摘要确认。重新预览并更新 `preview.json` 后，在升级命令上加 `--check`。生成器不执行迁移。文件全部 unchanged 仍须单独查迁移记录和旧数据。
 
 **回退前**先验证旧代码能否在新表结构上运行。代码可以单独回退时保留已生效的迁移和新增列。恢复数据前要有已验证可还原的备份，处理迁移后的新增数据。不要直接执行会丢失新列数据的 down。
