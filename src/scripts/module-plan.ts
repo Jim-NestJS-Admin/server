@@ -230,7 +230,7 @@ export function modulePlan(input: unknown, approval = false) {
             ]
           : []),
         'empty',
-        'totals',
+        ...(c.options?.reviewLines?.quantity ? ['totals'] : []),
       ],
     },
     review: approval

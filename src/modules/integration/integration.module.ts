@@ -25,7 +25,7 @@ import {
   IntegrationSyncLogController,
 } from './controller/admin/integration.controller.js';
 import { IntegrationNotificationChannel } from './service/integration-channel.js';
-import { NotificationChannel } from '../notify/service/notify-ports.js';
+import { NotificationChannel } from './service/notification-channel.js';
 import {
   SocialLoginApp,
   SocialLoginLink,

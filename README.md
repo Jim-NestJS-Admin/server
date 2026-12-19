@@ -293,3 +293,11 @@ pnpm jim compare-business current.json baseline.json
 ### 生成页面的操作列
 
 `pnpm jim plan spec.json` 和开发 MCP 的 `inspect_module` 提供 `rowActions` 说明。普通页面沿用 `CrudPage`，送审页面沿用 `ReviewCrudPage`。自定义按钮必须核对权限和状态，服务端独立鉴权。见[开发指南](https://jim-nestjs-admin.github.io/doc/crud.html#row-actions)。
+
+### 审查本地双仓
+
+在相邻的 server 和 admin 准备好后运行 `pnpm build` 和 `pnpm jim review`。检查 `complete`、`review.findings` 和 `fileCycles`。用 `pnpm jim impact server/src/modules/workflow/service/workflow-drafts.service.ts` 追踪影响。开发 MCP 的 `inspect_readiness` 返回同一份结构化架构报告，`inspect_impact` 按路径复查。两者都不改文件。
+
+草稿读写和归属校验由 WorkflowDraftsService 负责，提交仍在审批事务中锁草稿。MCP 事件通过 TenantRepository.append 写入，无需回读编号。回归要覆盖首次计数、月度上限、撤权、跨租户拒绝和审计完整性。[审查步骤](https://jim-nestjs-admin.github.io/doc/mcp-development.html#dependency-review)
+
+在没有 Git 历史的导出项目中，`jim doctor` 会把 `git.clean` 标为跳过。非金额示例可运行 `pnpm jim plan .agents/skills/jim-crud/references/inspection.json --approval`，或读取开发 MCP 的 `jim://codegen/examples/inspection`。

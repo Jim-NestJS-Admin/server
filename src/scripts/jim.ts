@@ -46,7 +46,7 @@ import { modulePlan } from './module-plan.js';
 
 import { delivery } from './module-delivery.js';
 const help =
-  'npm run jim -- impact <server/src/...> ... | verify | upgrade-check <server-ref> [admin-ref] | compare-business <current.json> <baseline.json> | readiness [--check] | release-check <env-file> [--compare baseline.json current.json] | benchmark <port> [--baseline previous.json] | delivery [--check | --apply digest | --local digest] | sync [--module area/key --state enabled|disabled|archived] [--check | --apply digest] | compose plan.json [--policy policy.json] | profile [cms,member,file,order,supplier|none] [--apply digest] | pipeline plan.json | workflow-check flow.json | workflow [policy.json] | rollback <HEAD-sha> [--admin] [--apply digest] | upgrade before.json after.json [--from x.y.z --to x.y.z] [--preview preview.json] [--check] | install <spec.json> [--requires area/key,...] [--optional area/key,...] [--adopt] [--disable | --uninstall] [--apply digest] | discover | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | import-plan <supplier 或规格.json> | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,file,order,supplier] [--setup] [--apply]';
+  'npm run jim -- review | impact <server/src/...> ... | verify | upgrade-check <server-ref> [admin-ref] | compare-business <current.json> <baseline.json> | readiness [--check] | release-check <env-file> [--compare baseline.json current.json] | benchmark <port> [--baseline previous.json] | delivery [--check | --apply digest | --local digest] | sync [--module area/key --state enabled|disabled|archived] [--check | --apply digest] | compose plan.json [--policy policy.json] | profile [cms,member,file,order,supplier|none] [--apply digest] | pipeline plan.json | workflow-check flow.json | workflow [policy.json] | rollback <HEAD-sha> [--admin] [--apply digest] | upgrade before.json after.json [--from x.y.z --to x.y.z] [--preview preview.json] [--check] | install <spec.json> [--requires area/key,...] [--optional area/key,...] [--adopt] [--disable | --uninstall] [--apply digest] | discover | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | import-plan <supplier 或规格.json> | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,file,order,supplier] [--setup] [--apply]';
 export function selectModules(list: string | undefined) {
   const modules = new Set(
     list === undefined ? [] : list.split(',').map((s) => s.trim()),
@@ -143,6 +143,15 @@ function runJimAudit(args: string[], server: string) {
 export function runJim(argv: string[], server = process.cwd()) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === '--help') return { help };
+  if (cmd === 'review' && !rest.length) {
+    const report = boundaries(server);
+    const complete = !!(report.counts.server && report.counts.admin);
+    return {
+      valid: complete && !report.violations.length,
+      complete,
+      ...report,
+    };
+  }
   if (cmd === 'impact' && rest.length && rest.length <= 20) {
     const report = boundaries(server, rest);
     return {
@@ -332,17 +341,26 @@ export function runJim(argv: string[], server = process.cwd()) {
     });
     const audit = rest.length ? runJimAudit(rest, server) : undefined;
     const report = projectDoctor(server, audit);
-    const clean = !sources.some((s) => s.dirty);
+    const missing = sources.filter((s) => !s.versioned).map((s) => s.project);
+    const clean = !missing.length && !sources.some((s) => s.dirty);
     report.checks.push(
-      clean
-        ? { name: 'git.clean', status: 'pass' }
-        : {
+      missing.length
+        ? {
             name: 'git.clean',
-            status: 'fail',
-            hint: sources.some((s) => s.revision === null)
-              ? '仓库尚无提交，请先审查并完成首次提交'
-              : '存在已跟踪文件修改，请先审查差异再初始化项目',
-          },
+            status: 'skipped',
+            hint:
+              missing.join('、') +
+              ' 未初始化 Git，请分别建仓并审查首次提交后再检查。',
+          }
+        : clean
+          ? { name: 'git.clean', status: 'pass' }
+          : {
+              name: 'git.clean',
+              status: 'fail',
+              hint: sources.some((s) => s.revision === null)
+                ? '仓库尚无提交，请先审查并完成首次提交'
+                : '存在已跟踪文件修改，请先审查差异再初始化项目',
+            },
     );
     return {
       ...report,
@@ -539,7 +557,7 @@ export function runJim(argv: string[], server = process.cwd()) {
         : '2. Copy .env.example locally. 配置独立 MySQL、测试库、Redis 和随机密钥，禁止提交 .env。确认目标后运行 pnpm bootstrap:local。',
       '3. server: pnpm build && pnpm jim doctor. Start server and admin separately. 按需配置业务租户、菜单、套餐和角色。',
       '4. node dist/scripts/jim.js plan supplier --approval → inspect_module → preview_spec → review → write_spec → preview_module_sync → jim sync → audit. Review individual files before writing.',
-      '5. 复核工作流、历史快照和字段权限，测试桌面、中英文及窄屏。Never grant menus automatically.',
+      '5. pnpm jim review → inspect_impact. Review value cycles and repair suggestions before changing code. 复核工作流、历史快照和字段权限，测试桌面、中英文及窄屏。Never grant menus automatically.',
       '6. pnpm jim profile 显示全部可选模块。新项目保留文件上传。Use jim profile with the complete keep list to preview changes. Use jim compose to validate a local transaction plan.',
       '7. pnpm jim sync 检查 *.jim.json 的登记计划。Review all affected modules and permissions before applying. Never push or deploy automatically.',
       '8. pnpm jim modules member → pnpm jim docs approval --lang en → pnpm jim read approval --lang en. 查看依赖与当前版本的本地指南。',

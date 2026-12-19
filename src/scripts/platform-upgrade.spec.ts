@@ -100,6 +100,17 @@ it('模块静态环、跨目录 Vue 引用、重复实现和未知输入', () =>
   expect(report.impact).toMatchObject({ total: 2, missing: ['missing'] });
   expect(report.duplicateGroups).toBe(1);
   expect(report.cyclic).toHaveLength(2);
+  expect(report.fileCycles).toEqual([
+    [
+      'server/src/modules/a/main.ts',
+      'server/src/modules/b/main.ts',
+      'server/src/modules/a/main.ts',
+    ],
+  ]);
+  expect(report.review.findings.map((f) => f.rule)).toEqual([
+    'unknown-path',
+    'duplicate',
+  ]);
 });
 it('拒绝不同负载、逐行追加查询和高延迟', () => {
   const x = { requests: 10, p50Ms: 4, p95Ms: 7, maxQueries: 5, slowQueries: 0 };
@@ -119,4 +130,39 @@ it('拒绝不同负载、逐行追加查询和高延迟', () => {
     expect(
       compareBusiness({ ...base, crudPage: { ...x, ...change } }, base).valid,
     ).toBe(false);
+});
+
+it('显式类型、动态导入保留影响链，混合导入才形成静态值环', () => {
+  const root = fixture();
+  const server = join(root, 'server');
+  for (const name of ['a', 'b'])
+    mkdirSync(join(server, 'src/modules', name), { recursive: true });
+  const target = 'server/src/modules/b/main.ts';
+  writeFileSync(
+    join(root, target),
+    "import '../a/main.js'; export type T = number; export const n=1;",
+  );
+  const file = join(server, 'src/modules/a/main.ts');
+  for (const code of [
+    "import type { T } from '../b/main.js'",
+    "export {type T} from '../b/main.js'",
+    "import {type T} from '../b/main.js'",
+    "type N=import('../b/main.js').T",
+    "const load=()=>import('../b/main.js')",
+  ]) {
+    writeFileSync(file, code);
+    const result = boundaries(server, [target]);
+    expect(result.cyclic).toHaveLength(2);
+    expect(result.impact.total).toBe(2);
+    expect(result.valueCycles).toEqual([]);
+    expect(result.fileCycles).toEqual([]);
+    expect(result.references[code.startsWith('const') ? 'lazy' : 'type']).toBe(
+      1,
+    );
+  }
+  writeFileSync(file, "import { type T, n } from '../b/main.js'");
+  expect(boundaries(server).review.findings.map((f) => f.rule)).toEqual([
+    'value-cycle',
+    'module-cycle',
+  ]);
 });

@@ -1,5 +1,7 @@
 # AGENTS.md（server 项目）
 
+仅对 `jim init` 导出的独立项目（上级目录存在 `jim-project.json` 且未附带 `docs/`），先读 `../START.md`、本仓 `README.md` 和本文件，以下指向原项目内部 `../docs/` 的规则与交接路径由新项目自行维护。原项目仍按下文执行。
+
 本项目是 jim-nestjs-admin 的**后端**，独立 git 仓库。前端是旁边的 `../admin/`，另一个独立仓库；设计文档在 `../docs/`。
 
 **开始任何工作之前，必须先读完 `../docs/AGENTS.md`（总规则）**，以及 `../docs/ARCHITECTURE.md`、`../docs/TASKS.md`。本文件只写后端项目的补充规则，和总规则冲突时以总规则为准。

@@ -6451,6 +6451,8 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       };
       process.stdout.write('JIM_BUSINESS ' + JSON.stringify(stats) + '\n');
       expect(compareBusiness(stats, stats).valid).toBe(true);
+      // 此夹具涵盖新月份首次记账，审计事件不能逐条回读。
+      expect(stats.mcp.maxQueries).toBeLessThanOrEqual(24);
     },
     60000,
   );

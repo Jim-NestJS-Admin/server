@@ -3,7 +3,7 @@ import { MulterModule } from '@nestjs/platform-express';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { FileStorage } from './entity/file-storage.entity.js';
 import { FileStorageService } from './service/file-storage.service.js';
-import { IntegrationCrypto } from '../integration/service/integration-crypto.js';
+import { IntegrationCrypto } from '../../core/security/integration-crypto.js';
 import { FileStorageController } from './controller/admin/file-storage.controller.js';
 import { FileAssetController } from './controller/admin/file-asset.controller.js';
 import { FileController } from './controller/admin/file.controller.js';

@@ -1,3 +1,4 @@
+import { WorkflowDraftsService } from './workflow-drafts.service.js';
 import { attendancePeriod } from './attendance-period.js';
 import { WorkflowDocumentReader } from './workflow-document-reader.js';
 import { checkReviewer, NO_SELF_REVIEW } from './node-hooks.js';
@@ -55,17 +56,14 @@ import {
   type WorkflowAdvance,
   type WorkflowWait,
 } from './workflow-engine.js';
-import {
-  WorkflowPlanner,
-  runtimeNodes,
-  validateWorkflowSelections,
-} from './workflow-plan.js';
+import { WorkflowPlanner, runtimeNodes } from './workflow-plan.js';
 import { FormTaskService } from '../../form/service/form-task.service.js';
 import { workflowFailure } from './workflow-failure.js';
 
 @Injectable()
 export class WorkflowRuntimeService {
   constructor(
+    private readonly drafts: WorkflowDraftsService,
     private readonly context: RequestContext,
     private readonly delegations: WorkflowDelegationService,
     private readonly ledger: IdempotencyLedger,
@@ -158,111 +156,10 @@ export class WorkflowRuntimeService {
       return undefined;
     return instance?.status;
   }
-  private ownedDrafts(manager: EntityManager) {
-    return this.repos
-      .for(WorkflowApplicationDraft)
-      .query('d', manager)
-      .andWhere('d.createdBy = :owner AND d.orgId <=> :org', {
-        owner: this.currentUser(),
-        org: this.context.current().orgId,
-      });
-  }
-
-  async applicationDrafts(page: number) {
-    const [rows, total] = await this.ownedDrafts(this.db.manager)
-      .select(['d.id', 'd.name', 'd.updatedAt'])
-      .andWhere('d.instanceId IS NULL')
-      .orderBy('d.updatedAt', 'DESC')
-      .addOrderBy('d.id', 'DESC')
-      .skip((page - 1) * 20)
-      .take(20)
-      .getManyAndCount();
-    return {
-      list: rows.map(({ id, name, updatedAt }) => ({ id, name, updatedAt })),
-      total,
-    };
-  }
-
-  async applicationDraft(id: string) {
-    const row = await this.ownedDrafts(this.db.manager)
-      .andWhere('d.id = :id AND d.instanceId IS NULL', { id })
-      .getOne();
-    if (!row) throw crudErrors.notFound();
-    return this.draftView(row);
-  }
-
-  private draftView({
-    id,
-    version,
-    definitionId,
-    name,
-    values,
-    selections,
-  }: WorkflowApplicationDraft) {
-    return { id, version, definitionId, name, values, selections };
-  }
-
-  private checkApplication(body: ApplicationInput) {
-    if (Boolean(body.draftId) !== Boolean(body.version))
-      throw crudErrors.badRequest('请提供草稿及其版本');
-    if (
-      Buffer.byteLength(JSON.stringify([body.values, body.selections])) > 65536
-    )
-      throw crudErrors.badRequest('填写内容最多64KiB');
-  }
-
-  private async lockApplicationDraft(
-    body: ApplicationInput,
-    manager: EntityManager,
-  ) {
-    if (!body.draftId) return;
-    const row = await this.ownedDrafts(manager)
-      .andWhere('d.id = :id', { id: body.draftId })
-      .setLock('pessimistic_write')
-      .getOne();
-    if (!row || row.definitionId !== body.definitionId)
-      throw crudErrors.notFound();
-    if (!row.instanceId && row.version !== body.version)
-      throw crudErrors.versionConflict();
-    return row;
-  }
-
-  saveApplicationDraft(body: ApplicationInput) {
-    this.checkApplication(body);
-    return this.transaction(async (manager) => {
-      const existing = await this.lockApplicationDraft(body, manager);
-      if (existing?.instanceId) throw this.conflict('草稿已经发起审批');
-      const definition = await this.definitions.publishedVersion(
-        body.definitionId,
-        manager,
-      );
-      if (definition.businessType)
-        throw crudErrors.badRequest('请从业务单据发起审批');
-      validateWorkflowSelections(
-        runtimeNodes(definition.designer),
-        body.selections ?? {},
-        'draft',
-      );
-      const repo = this.repos.for(WorkflowApplicationDraft);
-      const data = {
-        definitionId: definition.id,
-        name: definition.name,
-        values: body.values,
-        selections: body.selections ?? {},
-      };
-      const id = existing?.id ?? (await repo.insert(data, manager));
-      if (existing) await repo.update([id], data, manager);
-      const row = await this.ownedDrafts(manager)
-        .andWhere('d.id = :id', { id })
-        .getOneOrFail();
-      return this.draftView(row);
-    });
-  }
-
   startApplication(body: ApplicationInput) {
-    this.checkApplication(body);
+    this.drafts.checkApplication(body);
     return this.transaction(async (manager) => {
-      const draft = await this.lockApplicationDraft(body, manager);
+      const draft = await this.drafts.lockApplicationDraft(body, manager);
       if (draft?.instanceId)
         return this.instances.result(draft.instanceId, manager);
       const result = await this.startInTx(
