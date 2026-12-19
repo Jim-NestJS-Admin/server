@@ -123,7 +123,7 @@ openapi/           # 导出的接口文档
 | 配置通知与后台任务 | [站内信](src/modules/notify)、[定时任务](src/modules/task) 和[可选实时推送](src/modules/realtime)。 |
 | 管理 AI 草稿、模板与用量 | 查看 [AI 模块](src/modules/ai) 和[配置指南](https://jim-nestjs-admin.github.io/doc/ai.html)。 |
 
-开发新模块时使用 [Skills](https://github.com/Jim-NestJS-Admin/skills)、离线 CLI 和本地开发 MCP。先用 `plan` 查看计划，再用 `inspect_module` 与 `preview_spec` 核对权限和文件差异。生成后运行 `audit` 或 `audit_module`，最后登录隔离环境验证。业务系统中的 MCP 设置仅用于运行时接入。
+开发新模块时使用 [Skills](https://github.com/Jim-NestJS-Admin/skills)、离线 CLI 和本地开发 MCP。先用 `plan` 查看计划，再用 `inspect_module` 核对权限。确认本机开发库和生成目录后，在 `NODE_ENV=development`、`CODEGEN_ENABLED=true` 下去掉 `--offline` 并重连，用 `validate_spec` 和 `preview_spec` 检查文件差异。生成后运行 `audit` 或 `audit_module`，最后登录隔离环境验证。业务系统中的 MCP 设置仅用于运行时接入。
 
 ## 业务单据审批与历次送审
 
@@ -187,7 +187,7 @@ node dist/scripts/jim.js plan .agents/skills/jim-approval/references/supply.json
 
 从 [MCP 开发入门](https://jim-nestjs-admin.github.io/doc/connect.html) 开始。在 server 执行 `pnpm build`，将编辑器的 stdio 命令设为 `node dist/scripts/codegen-mcp.js --offline`，工作目录选 server。先用 search_guide、inspect_module 做离线规划。完整开发模式在本地生成文件，业务 MCP 使用独立的 OAuth 授权。
 
-写入后先调用 preview_install，再从 server 运行 pnpm jim install spec.json。核对摘要及三个登记文件后，才用相同参数加 --apply <digest>。--requires area/item 声明其他已安装组件，--disable 停用且保留数据。重建前后端再重启。数据库迁移、菜单同步和授权独立确认。
+新模块写入后核对 `.jim.json`，用 `preview_module_sync` 和 `pnpm jim sync` 查看整批变化。确认后使用 `pnpm jim sync --apply DIGEST`，再用 `pnpm jim sync --check` 复查。没有声明的旧模块先调用 `preview_install`，再从 server 运行 `pnpm jim install spec.json`。核对摘要及三个登记文件后，才用相同参数加 --apply <digest>。--requires area/item 声明其他已安装组件，--disable 停用且保留数据。重建前后端再重启。数据库迁移、菜单同步和授权独立确认。
 
 用 `pnpm jim workflow` 查看送审步骤。外部客户端可导入 `dist/scripts/review-assistant.js`，仅向模型传指定字段。workflow.preview_submission → 人工复核 → workflow.request_submission → 后台确认 → operation_status。通用 invoke_action 不能绕过已注册单据的预览。
 

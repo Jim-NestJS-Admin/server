@@ -554,9 +554,10 @@ export function runJim(argv: string[], server = process.cwd()) {
       '1. server 和 admin 分别初始化 Git 并运行 pnpm install --frozen-lockfile。Use separate Git repositories. 导出 OpenAPI 后先核对并在 server 提交，再运行前端 gen:api。Commit the reviewed server contract before generating the client.',
       values.setup
         ? '2. Local credentials generated in server/.env. 核对隔离环境与端口后再执行 pnpm bootstrap:local，切勿提交 .env。'
-        : '2. Copy .env.example locally. 配置独立 MySQL、测试库、Redis 和随机密钥，禁止提交 .env。确认目标后运行 pnpm bootstrap:local。',
+        : '2. Copy .env.example locally. 配置独立 MySQL、测试库、Redis 和随机密钥，设置 BOOTSTRAP_USERNAME 和 BOOTSTRAP_PASSWORD，禁止提交 .env。确认目标后运行 pnpm bootstrap:local。',
       '3. server: pnpm build && pnpm jim doctor. Start server and admin separately. 按需配置业务租户、菜单、套餐和角色。',
-      '4. node dist/scripts/jim.js plan supplier --approval → inspect_module → preview_spec → review → write_spec → preview_module_sync → jim sync → audit. Review individual files before writing.',
+      '4. 离线规划 / Offline planning. In server run `node dist/scripts/jim.js plan .agents/skills/jim-crud/references/inspection.json`. 用 `node dist/scripts/codegen-mcp.js --offline` 启动只读 MCP，调用 inspect_module 核对巡检审批和权限。No database or writes.',
+      '   本机生成 / Local generation. 核对本机数据库与生成目录，设置 NODE_ENV=development、CODEGEN_ENABLED=true。Remove --offline and reconnect. validate_spec → preview_spec → review. 仅获准后用同一规格和预览指纹调用 write_spec。Review .jim.json with preview_module_sync and pnpm jim sync before applying. 无声明的旧模块才用 preview_install。',
       '5. pnpm jim review → inspect_impact. Review value cycles and repair suggestions before changing code. 复核工作流、历史快照和字段权限，测试桌面、中英文及窄屏。Never grant menus automatically.',
       '6. pnpm jim profile 显示全部可选模块。新项目保留文件上传。Use jim profile with the complete keep list to preview changes. Use jim compose to validate a local transaction plan.',
       '7. pnpm jim sync 检查 *.jim.json 的登记计划。Review all affected modules and permissions before applying. Never push or deploy automatically.',

@@ -105,6 +105,13 @@ it('初始化只导出两个仓库的已跟踪源码，预览、目录保护和�
     runJim(['init', join(server, 'nested'), '--apply'], server),
   ).toThrow();
   expect(runJim([...args, '--apply'], server)).toMatchObject({ created: true });
+  const start = readFileSync(join(target, 'START.md'), 'utf8');
+  expect(start).toContain(
+    'plan .agents/skills/jim-crud/references/inspection.json',
+  );
+  expect(start).toMatch(
+    /--offline.*inspect_module[\s\S]+Remove --offline and reconnect.*preview_spec.*write_spec.*preview_module_sync/,
+  );
   expect(() => runJim([...args, '--apply'], server)).toThrow();
   expect(
     readFileSync(join(target, 'server/src/examples.ts'), 'utf8'),
