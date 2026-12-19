@@ -126,6 +126,19 @@ it('安装预览不写入，过期摘要不生效，重复安装与停用保留�
   expect(() =>
     installation(server, spec, { requires: ['missing/item'] }),
   ).toThrow(/未知/);
+  const update = '1814906215601-UpdateStudioWidget-a123456789';
+  const path = 'server/src/database/migrations/' + update + '.ts';
+  put(path, 'export class Wrong {}');
+  expect(() => installation(server, spec)).toThrow(/迁移/);
+  put(path, 'export class UpdateStudioWidgeta1234567891814906215601 {}');
+  expect(apply().module.migrations).toEqual([
+    '1814906215600-CreateStudioWidget',
+    update,
+  ]);
+  expect(auditModule(spec, false, undefined, server)).toMatchObject({
+    checks: { migrations: true },
+  });
+  expect(apply().changes).toEqual([]);
   expect(apply(true).module.enabled).toBe(false);
   expect(registry().allows('studio:widget:page')).toBe(false);
   expect(registry().dictionaries.size).toBe(0);
@@ -311,7 +324,7 @@ it('安装预览不写入，过期摘要不生效，重复安装与停用保留�
   );
   put(
     'server/src/scripts/bootstrap-local.ts',
-    `import { ${cls} } from '../database/migrations/${file}.js';\n  ${cls},\n...installedMigrations`,
+    `import { ${cls} } from '../database/migrations/${file}.js';\n  ${cls},\nimport { UpdateStudioWidgeta1234567891814906215601 } from '../database/migrations/${update}.js';\n  UpdateStudioWidgeta1234567891814906215601,\n...installedMigrations`,
   );
   expect(() => installation(server, spec)).toThrow(/手工/);
   const options = { adopt: true, optional: ['extras/stock'] };

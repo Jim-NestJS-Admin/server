@@ -16,6 +16,8 @@ export const FIELD_STATES = [
   'masked',
   'hidden',
 ] as const;
+export const FIELD_RESOURCE =
+  /^[a-z][a-z0-9-]*(:[a-z][a-z0-9-]*)+(?:\.[a-zA-Z][a-zA-Z0-9_-]*)?$/;
 export const FIELD_MASKS = [
   'phone',
   'email',
@@ -27,7 +29,7 @@ export const FIELD_MASKS = [
 export abstract class SystemFieldRule extends BaseEntity {
   @CrudField({ label: '资源', edit: 'add', form: { required: true } })
   @FieldPerm({ configurable: false })
-  @Matches(/^[a-z][a-z0-9-]*(:[a-z][a-z0-9-]*)+$/)
+  @Matches(FIELD_RESOURCE)
   @Column({ type: 'varchar', length: 160 })
   resource: string;
 

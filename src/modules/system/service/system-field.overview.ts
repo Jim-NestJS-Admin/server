@@ -18,11 +18,14 @@ export class SystemFieldOverview {
   async read(roleId?: string): Promise<FieldConfigurationOverview> {
     const dynamic = await this.catalog.dynamic();
     const resources = [
-      ...this.runtime.list().map((meta) => ({
-        permPrefix: meta.permPrefix,
-        label: meta.label,
-        fields: meta.fields,
-      })),
+      ...this.runtime.list().flatMap((meta) => [
+        { permPrefix: meta.permPrefix, label: meta.label, fields: meta.fields },
+        ...meta.children.map((child) => ({
+          permPrefix: meta.permPrefix + '.' + child.resource,
+          label: meta.label + ' · ' + child.label,
+          fields: child.fields,
+        })),
+      ]),
       ...dynamic.map((r) => ({
         permPrefix: r.resource,
         label: r.label,

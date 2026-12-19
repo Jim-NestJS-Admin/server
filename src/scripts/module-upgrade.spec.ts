@@ -25,6 +25,11 @@ it('增量规划阻断破坏性修改和手改冲突，复检必须无差异', (
     valid: true,
     converged: false,
     migrations: ['add:purchasing_supplier.alias'],
+    compatibility: {
+      labels: ['purchasing_supplier.alias'],
+      verification: ['old_rows', 'old_snapshots', 'zh', 'en', 'repeat_preview'],
+    },
+    databaseChanged: false,
   });
   expect(planUpgrade({ ...input, check: true }).valid).toBe(false);
   const preview = {

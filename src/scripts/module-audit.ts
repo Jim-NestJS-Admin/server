@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, realpathSync, readdirSync } from 'node:fs';
 import { z } from 'zod';
 import { join, relative, isAbsolute } from 'node:path';
+import { migrationClass } from '../core/plugin-contract.js';
 import { modulePlan } from './module-plan.js';
 import type { ModuleSpec } from '../modules/codegen/module-spec.js';
 
@@ -93,6 +94,38 @@ export function auditModule(
         bootstrap.split('Create' + name + id).length >= 3,
     };
   });
+  const lastCreate = Math.max(
+    ...tableFiles.map((x) => Number(x.file?.slice(0, 13) ?? 0)),
+  );
+  const updates = tableFiles
+    .flatMap(({ table, file }) => {
+      if (!file) return [];
+      const name = file.slice(20, -3);
+      return migrations
+        .filter(
+          (f) =>
+            f.slice(14).startsWith('Update' + name + '-') &&
+            /^\d{13}-Update\w+-[a-f0-9]{10}\.ts$/.test(f),
+        )
+        .map((f) => {
+          const cls = migrationClass(f);
+          const source = read('src/database/migrations/' + f);
+          const valid =
+            Number(f.slice(0, 13)) > lastCreate &&
+            new RegExp('export\\s+class\\s+' + cls + '\\b').test(source);
+          return {
+            table,
+            file: f,
+            afterMetadata: valid,
+            registered:
+              valid &&
+              bootstrap.includes(f.slice(0, -3)) &&
+              bootstrap.split(cls).length >= 3,
+          };
+        });
+    })
+    .sort((a, b) => a.file.localeCompare(b.file));
+  tableFiles.push(...updates);
   // 已落库的旧项目不能重排迁移。只认已登记、在业务表之前显式建元数据表的迁移。
   const provider = tableFiles
     .filter((x) => x.registered && x.file && !x.afterMetadata)
@@ -158,10 +191,7 @@ export function auditModule(
         missingMigrations: states
           .filter(
             (x) =>
-              !x.file ||
-              !evidence.migrations.includes(
-                x.file.replace(/^(\d+)-(.+)\.ts$/, '$2$1'),
-              ),
+              !x.file || !evidence.migrations.includes(migrationClass(x.file)),
           )
           .map((x) => x.table),
         missingPermissions: [

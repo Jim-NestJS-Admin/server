@@ -124,7 +124,9 @@ export abstract class DocumentReviewService<T extends ReviewRow>
         };
       },
       history: async (id, values, m) =>
-        (await this.readable(id, m)) ? this.projectHistory(values) : undefined,
+        (await this.readable(id, m, true))
+          ? this.projectHistory(values)
+          : undefined,
       writeBack: (result, m) => this.applyResult(result, m),
     });
   }
@@ -152,7 +154,7 @@ export abstract class DocumentReviewService<T extends ReviewRow>
     return history;
   }
   // 办理人的流程权限不能替代单据详情权限。任一关键字段受限都不能据此核价。
-  private async readable(id: string, manager: EntityManager) {
+  private async readable(id: string, manager: EntityManager, history = false) {
     const actor = this.context.current();
     return this.cls.runWith({}, async () => {
       this.context.establish('admin', actor);
@@ -170,6 +172,34 @@ export abstract class DocumentReviewService<T extends ReviewRow>
         )
       )
         return;
+      if (history && this.lines) {
+        // 查看历史只核对当前可读性，不对当前明细重新核价或暴露旧值。
+        const detail = (await this.toDetail(
+          manager,
+          row,
+          row.tenantId,
+        )) as Record<string, unknown>;
+        const lines = (
+          detail.children as Record<string, Record<string, unknown>[]>
+        )[this.lines.resource];
+        const fields = this.lines.fields;
+        if (
+          !lines?.length ||
+          lines.some((line) =>
+            fields.some(
+              (key) =>
+                !Object.hasOwn(line, key) ||
+                ['hidden', 'masked'].includes(
+                  (line._fieldState as Record<string, string> | undefined)?.[
+                    key
+                  ] ?? '',
+                ),
+            ),
+          )
+        )
+          return;
+        return { row, priced: undefined };
+      }
       return {
         row,
         priced: this.lines ? await this.price(row, manager) : undefined,

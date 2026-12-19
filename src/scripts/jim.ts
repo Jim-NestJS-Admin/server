@@ -562,6 +562,7 @@ export function runJim(argv: string[], server = process.cwd()) {
       '6. pnpm jim profile 显示全部可选模块。新项目保留文件上传。Use jim profile with the complete keep list to preview changes. Use jim compose to validate a local transaction plan.',
       '7. pnpm jim sync 检查 *.jim.json 的登记计划。Review all affected modules and permissions before applying. Never push or deploy automatically.',
       '8. pnpm jim modules member → pnpm jim docs approval --lang en → pnpm jim read approval --lang en. 查看依赖与当前版本的本地指南。',
+      '9. 复验增量升级 / Repeat an upgrade. In server, copy .agents/skills/jim-crud/references/inspection.json to inspection-v2.json and append the nullable location field described in README.md. Run pnpm jim upgrade .agents/skills/jim-crud/references/inspection.json inspection-v2.json --from 1.0.0 --to 1.1.0. Compare the result with plan_upgrade in offline MCP. 规格比较不代表迁移已经执行。确认旧单据、快照、双语标签和回退条件后，按 README 在专用环境运行 pnpm test:inspection。',
       'Skills: https://github.com/Jim-NestJS-Admin/skills',
     ].join('\n') + '\n',
     { flag: 'wx' },

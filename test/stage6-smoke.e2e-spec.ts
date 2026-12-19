@@ -473,7 +473,8 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     await scan();
     expect(deliveries).toHaveLength(3);
     await db.query(
-      "UPDATE oauth_event SET due_at=NOW(3) WHERE tenant_id=? AND delivery_state='retry'",
+      // 夹具明确设为已到期，避免 MySQL 毫秒时钟领先 Node 导致立即扫描漏掉记录。
+      "UPDATE oauth_event SET due_at=DATE_SUB(NOW(3), INTERVAL 1 SECOND) WHERE tenant_id=? AND delivery_state='retry'",
       [tenants[0]],
     );
     await Promise.all([scan(), scan()]);
@@ -485,11 +486,11 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     ).toHaveLength(1);
     // 租约超时且次数已耗尽，或地址变更，不可继续发送。
     await db.query(
-      "UPDATE oauth_event SET due_at=NOW(3),delivery_state='sending',attempts=4 WHERE tenant_id=? AND delivery_state='delivered' AND attempts=2",
+      "UPDATE oauth_event SET due_at=DATE_SUB(NOW(3), INTERVAL 1 SECOND),delivery_state='sending',attempts=4 WHERE tenant_id=? AND delivery_state='delivered' AND attempts=2",
       [tenants[0]],
     );
     await db.query(
-      "UPDATE oauth_event SET due_at=NOW(3),delivery_state='retry',target_hash=NULL WHERE tenant_id=? AND delivery_state='delivered' AND attempts=1",
+      "UPDATE oauth_event SET due_at=DATE_SUB(NOW(3), INTERVAL 1 SECOND),delivery_state='retry',target_hash=NULL WHERE tenant_id=? AND delivery_state='delivered' AND attempts=1",
       [tenants[0]],
     );
     await scan();
@@ -672,7 +673,10 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       })
       .compile();
     app = module.createNestApplication();
-    if (process.env.JIM_BUSINESS_LEVELS === '1')
+    if (
+      process.env.JIM_BUSINESS_LEVELS === '1' ||
+      process.env.JIM_BUSINESS_WINDOWS === '1'
+    )
       app.use((await import('./business-probe.js')).countQueries);
     configureApp(app);
     await app.init();
@@ -6385,7 +6389,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
   }, 20000);
   // 仅在按内置 inspection.json 生成并登记的独立项目运行，使用套件的隔离租户和登录会话。
   it.runIf(process.env.JIM_INSPECTION_E2E === '1')(
-    'T218 生成巡检单的双账号审批与撤权',
+    'T218 T224 T225 生成巡检单的双账号审批、组织权限与撤权',
     async () => {
       const token = tokens[0],
         source = 'equipment/inspection';
@@ -6463,6 +6467,11 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       expect(first.status).toBe(200);
       const before = first.body.data.instanceId;
       const saved = await snapshot(before);
+      const locked = await post(source + '/delete', token, {
+        ids: [id],
+      }).expect(400);
+      expect(locked.body.message).toContain('不可修改或删除');
+      expect((await info()).approvalStatus).toBe('running');
       expect(saved.inspector).toBe('初检');
       expect(JSON.parse(saved._reviewLines)).toEqual([
         { item: '设备外壳', result: '待复核' },
@@ -6490,6 +6499,283 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       await app.get(SessionService).revokeUser(tenants[0], peerId);
       await post(source + '/info', peerToken, { id }).expect(401);
       peerToken = await login(0, 'peer');
+      if (process.env.JIM_INSPECTION_BROWSER === '1') {
+        const { createRequire } = await import('node:module');
+        const inspect = createRequire(import.meta.url)(
+          '../../admin/test/inspection-live.cjs',
+        );
+        if (!app.getHttpServer().listening) await app.listen(0, '127.0.0.1');
+        app
+          .get(ConfigService)
+          .set(
+            'AUTH_ADMIN_ORIGINS',
+            'http://127.0.0.1:18859,http://localhost:8848',
+          );
+        await inspect({
+          port: app.getHttpServer().address().port,
+          tenant: codes[0],
+          password,
+          answer: async (captchaId: string) =>
+            JSON.parse(
+              (await redis.get(
+                `jna-test:t:${tenants[0]}:auth:captcha:${captchaId}`,
+              ))!,
+            ).answer,
+          create: async (lang: string) =>
+            (
+              await post(source + '/add', token, {
+                data: {
+                  inspectionNo: 'T224-' + lang,
+                  inspector: '初检',
+                  enabled: true,
+                },
+                children: {
+                  line: {
+                    added: [
+                      {
+                        clientId: 'browser',
+                        item: '设备外壳',
+                        result: '待复核',
+                      },
+                    ],
+                  },
+                },
+              }).expect(200)
+            ).body.data.id,
+          info: async (key: string) =>
+            (await post(source + '/info', token, { id: key }).expect(200)).body
+              .data,
+          task,
+          checkScope: checkInspectionScope,
+          revoke: async () => {
+            await app.get(SessionService).revokeUser(tenants[0], peerId);
+            peerToken = await login(0, 'peer');
+          },
+        });
+      } else await checkInspectionScope(id, before);
+    },
+    process.env.JIM_INSPECTION_BROWSER === '1' ? 210000 : 30000,
+  );
+  async function checkInspectionScope(
+    id: string,
+    instanceId: string,
+    inBrowser?: (org: string) => Promise<void>,
+  ) {
+    const tenantId = tenants[0],
+      source = 'equipment/inspection';
+    const actor = peerToken;
+    const access = [
+      'equipment:inspection:page',
+      'equipment:inspection:info',
+      'equipment:inspection:add',
+      'workflow:instance:info',
+      'mcp:use',
+    ];
+    const within = <T>(work: () => Promise<T>) =>
+      context.run({ tenantId }, work);
+    const bump = () => app.get(PermissionService).bumpVersion(tenantId);
+    const { grant, roleId, alt, second } = await within(() =>
+      db.transaction(async (manager) => {
+        const grant = await repos
+          .for(SystemUserRole)
+          .query('r', manager)
+          .andWhere('r.userId=:id', { id: peerId })
+          .getOneOrFail();
+        const roleId = await repos.for(SystemRole).insert(
+          {
+            code: 'inspect' + suffix,
+            name: '本组织巡检复核',
+            enabled: true,
+            allPermissions: false,
+            permissions: access,
+            dataScope: 'org',
+            customOrgIds: [],
+          },
+          manager,
+        );
+        const alt = await repos
+          .for(SystemOrg)
+          .insert({ name: '分厂', enabled: true, parentId: orgs[0] }, manager);
+        await repos.for(SystemUserRole).update([grant.id], { roleId }, manager);
+        const second = await repos
+          .for(SystemUserRole)
+          .insert({ userId: peerId, roleId, scopeOrgId: alt }, manager);
+        return { grant, roleId, alt, second };
+      }),
+    );
+    await bump();
+    try {
+      const detail = async () =>
+        (await post(source + '/info', actor, { id }).expect(200)).body.data;
+      const history = async () =>
+        (
+          await post('workflow/instance/document', actor, {
+            id: instanceId,
+          }).expect(200)
+        ).body.data.businessSnapshot;
+      const template = () =>
+        post('task/import/template', actor, { resource: source });
+      expect((await detail()).inspector).toBe('复检');
+      expect((await history()).inspector).toBe('初检');
+      await template().expect(200);
+      await post('mcp/config/save', tokens[0], {
+        enabled: true,
+        blocked: [],
+        confirmPermissions: [],
+      }).expect(200);
+      const client = await post('oauth/client/save', tokens[0], {
+        name: '巡检只读',
+        enabled: true,
+        authMethod: 'none',
+        redirectUris: ['https://client.example/callback'],
+        scopes: ['equipment:read'],
+      }).expect(200);
+      oauthClientId = (
+        await post('oauth/client/info', tokens[0], {
+          id: client.body.data.id,
+        }).expect(200)
+      ).body.data.clientId;
+      const token = (await authorizeOAuth(['equipment:read'], actor)).result
+        .body.access_token as string;
+      const viaMcp = () =>
+        app
+          .get(OAuthRuntimeService)
+          .withDelegation(token, audience, (identity) =>
+            app
+              .get(McpService)
+              .call(identity, 'equipment.inspection', 'info', { id }),
+          );
+      expect(await viaMcp()).toMatchObject({ inspector: '复检' });
+      const restrict = async (resource: string, field: string) =>
+        post('system/role-field/save', tokens[0], {
+          roleId,
+          changes: [{ resource, field, state: 'hidden', version: 0 }],
+        }).expect(200);
+      await restrict('equipment:inspection.line', 'result');
+      expect((await detail()).children.line[0]).not.toHaveProperty('result');
+      expect(await history()).toBeUndefined();
+      await restrict('equipment:inspection', 'inspector');
+      const list = await post(source + '/page', actor, {}).expect(200);
+      expect(list.body.data.list.length).toBeGreaterThan(0);
+      expect(
+        list.body.data.list.every(
+          (r: object) => !Object.hasOwn(r, 'inspector'),
+        ),
+      ).toBe(true);
+      for (const r of [await detail(), await viaMcp()]) {
+        expect(r).not.toHaveProperty('inspector');
+        expect(r).toHaveProperty('children.line.0.item', '设备外壳');
+        expect(r).not.toHaveProperty('children.line.0.result');
+      }
+      expect(await history()).toBeUndefined();
+      expect([400, 403, 404]).toContain((await template()).status);
+      await inBrowser?.(alt);
+      const switched = await http()
+        .post('/admin/session/switch-org')
+        .set('Origin', 'http://localhost:8848')
+        .set('X-Tenant-Code', codes[0])
+        .set('Authorization', 'Bearer ' + actor)
+        .send({ orgId: alt })
+        .expect(200);
+      const other = switched.body.data.accessToken;
+      await post(source + '/info', actor, { id }).expect(401);
+      await post(source + '/info', other, { id }).expect(404);
+      expect(
+        (await post(source + '/page', other, {}).expect(200)).body.data.list,
+      ).toEqual([]);
+      const past = await post('workflow/instance/document', other, {
+        id: instanceId,
+      });
+      expect([200, 403, 404]).toContain(past.status);
+      expect(past.body.data?.businessSnapshot).toBeUndefined();
+      await within(() =>
+        repos.for(SystemRole).update([roleId], { permissions: [] }),
+      );
+      await bump();
+      await post(source + '/page', other, {}).expect(403);
+      await expect(viaMcp()).rejects.toThrow();
+    } finally {
+      await within(async () => {
+        await repos.for(SystemUserRole).remove([second]);
+        await repos
+          .for(SystemUserRole)
+          .update([grant.id], { roleId: grant.roleId });
+      });
+      await bump();
+      peerToken = await login(0, 'peer');
+    }
+  }
+  it.runIf(process.env.JIM_INSPECTION_E2E === '1')(
+    'T226 巡检主子表并发编辑、重复删除、编号冲突和批次恢复',
+    async () => {
+      if (!app.getHttpServer().listening) await app.listen(0, '127.0.0.1');
+      const token = tokens[0],
+        source = 'equipment/inspection/',
+        inspectionNo = randomUUID();
+      const send = (action: string, body: object) =>
+        post(source + action, token, body);
+      const create = async (inspector: string) =>
+        (
+          await send('add', {
+            data: { inspectionNo, inspector, enabled: true },
+            children: {
+              line: {
+                added: [{ clientId: 'original', item: '电机', result: '正常' }],
+              },
+            },
+          }).expect(200)
+        ).body.data.id;
+      const id = await create('初检');
+      const read = async () =>
+        (await send('info', { id }).expect(200)).body.data;
+      const original = await read();
+      const change = (inspector: string) =>
+        send('update', {
+          id,
+          version: original.version,
+          data: { inspector },
+          children: {
+            line: {
+              added: [{ clientId: 'new', item: inspector, result: '已检查' }],
+            },
+          },
+        });
+      const updates = await Promise.all([change('甲'), change('乙')]);
+      expect(updates.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+        200, 409,
+      ]);
+      await change('过期').expect(409);
+      const winner = await read();
+      expect(winner.children.line).toHaveLength(2);
+      expect(winner.children.line).toContainEqual(
+        expect.objectContaining({ item: winner.inspector }),
+      );
+      const remove = (key: string) => send('delete', { ids: [key] });
+      await remove(id).expect(200);
+      await remove(id).expect(404);
+      const recycled = async () =>
+        (
+          await send('recycle/page', { keyword: inspectionNo }).expect(200)
+        ).body.data.list.find((row: { id: string }) => row.id === id);
+      const deleted = await recycled();
+      const restore = (version: number) =>
+        send('restore', { items: [{ id, version }] });
+      await restore(winner.version).expect(409);
+      const occupied = await create('占号');
+      const conflict = await restore(deleted.version).expect(400);
+      expect(conflict.body.message).toMatch(/已存在|冲突|占用/);
+      expect((await recycled()).version).toBe(deleted.version);
+      await send('info', { id }).expect(404);
+      await remove(occupied).expect(200);
+      await restore(deleted.version).expect(200);
+      const restored = await read();
+      expect(restored.inspector).toBe(winner.inspector);
+      expect(restored.children.line).toHaveLength(2);
+      for (const { id: lineId, item, result } of winner.children.line)
+        expect(restored.children.line).toContainEqual(
+          expect.objectContaining({ id: lineId, item, result }),
+        );
+      expect((await restore(deleted.version)).status).toBe(404);
     },
     30000,
   );
@@ -6614,6 +6900,90 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       }
     },
     process.env.JIM_BUSINESS_LEVELS === '1' ? 150000 : 60000,
+  );
+  it.runIf(process.env.JIM_BUSINESS_WINDOWS === '1')(
+    'T229 MCP 跨窗口限流、用量核账、连接释放与撤权',
+    async () => {
+      const { measureWindows } = await import('./business-probe.js');
+      if (!app.getHttpServer().listening) await app.listen(0, '127.0.0.1');
+      await setupMcpQuery();
+      const month = new Date().toISOString().slice(0, 7);
+      const calls = () =>
+        context.run(
+          { tenantId: tenants[0] },
+          async () =>
+            (
+              await repos
+                .for(McpUsage)
+                .query('u')
+                .andWhere('u.month=:month', { month })
+                .getOne()
+            )?.calls ?? 0,
+        );
+      const request = async () => {
+        const res = await http()
+          .post('/mcp')
+          .set('Authorization', 'Bearer ' + mcpToken)
+          .set('Accept', 'application/json, text/event-stream')
+          .send({
+            jsonrpc: '2.0',
+            id: randomUUID(),
+            method: 'tools/call',
+            params: {
+              name: 'query',
+              arguments: {
+                resource: 'system.parameter',
+                input: { page: 1, size: 5 },
+              },
+            },
+          });
+        if (res.status === 429 && res.body.error === 'rate_limit_exceeded')
+          return 'limited';
+        if (res.status === 401 && res.body.error === 'invalid_token')
+          return 'denied';
+        if (res.status !== 200) return 'failed';
+        const line = res.text
+          .split('\n')
+          .findLast((s) => s.startsWith('data: '));
+        const reply = line ? JSON.parse(line.slice(6)) : res.body;
+        return !reply.result?.isError &&
+          Array.isArray(JSON.parse(reply.result.content[0].text).list)
+          ? 'success'
+          : 'failed';
+      };
+      const before = await calls();
+      const windows = await measureWindows(db, request);
+      const grants = await http()
+        .get('/admin/oauth/grant/mine')
+        .set('Authorization', 'Bearer ' + tokens[0])
+        .expect(200);
+      const grant = grants.body.data.list.find(
+        (g: { clientId: string }) => g.clientId === oauthClientId,
+      );
+      await post('oauth/grant/revoke-mine', tokens[0], { id: grant.id }).expect(
+        200,
+      );
+      const revoked = await Promise.all(Array.from({ length: 5 }, request));
+      const billed = (await calls()) - before;
+      const denied = revoked.filter((v) => v === 'denied').length;
+      process.stdout.write(
+        'JIM_WINDOWS ' + JSON.stringify({ windows, denied, billed }) + '\n',
+      );
+      expect(new Date().toISOString().slice(0, 7)).toBe(month);
+      expect(denied).toBe(5);
+      for (const sample of windows) {
+        expect(sample).toMatchObject({
+          success: 60,
+          limited: 5,
+          denied: 0,
+          failed: 0,
+          unreleased: 0,
+        });
+        expect(sample.maxQueries).toBeLessThanOrEqual(24);
+      }
+      expect(billed).toBe(windows.reduce((sum, w) => sum + w.success, 0));
+    },
+    210000,
   );
   async function setupMcpQuery() {
     const challenge = await http().post('/mcp').send({}).expect(401);

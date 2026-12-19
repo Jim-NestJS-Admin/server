@@ -317,3 +317,32 @@ pnpm jim compare-business current.json baseline.json
 在隔离测试库的 T198 命令中同时设置 `JIM_BUSINESS_BENCH=1`、`JIM_BUSINESS_LEVELS=1`，结束后清除两个变量。`levels` 按 1、2、5、10 并发各采集 5 批 MCP 查询。最后一档前等待 61 秒，让用户限流窗口自然到期，等待不计入延迟。分别查看 `p95Ms`、`maxQueries` 和整批 `batchP95Ms`、`maxBatchQueries`。两份报告须同档同批，`failures` 非零则对比失败。另验证跨租户撤权被拒和本人撤权后 10 个并发请求均返回 401。
 
 `WorkflowAssignmentService` 在调用方事务中处理派单、委托和转交。用 [模块验收步骤](https://jim-nestjs-admin.github.io/doc/modules.html#inspection-state) 复测归档与恢复。冷启动失败时检查 `reason`、`durationMs` 与可选的 `suites`，后者仅列出可识别的内置测试套件。
+
+## 巡检增量升级与独立验收
+
+从 `.agents/skills/jim-crud/references/inspection.json` 复制一份 `inspection-v2.json`。仅在主表 `fields` 末尾追加下列字段，保留旧版规格。
+
+```json
+{"property":"location","column":"location","type":"string","label":"巡检地点","length":80,"nullable":true}
+```
+
+在 server 构建后执行以下只读对照。离线开发 MCP 的 `plan_upgrade` 接收两份 JSON 对象作为 `before`、`after`，并传入 `versions` 的 `from` 和 `to`。两端应返回相同的摘要、`minimumBump=minor`、`add:equipment_inspection.location` 和 `databaseChanged=false`。
+
+```sh
+pnpm jim upgrade .agents/skills/jim-crud/references/inspection.json inspection-v2.json --from 1.0.0 --to 1.1.0
+node dist/scripts/codegen-mcp.js --offline
+```
+
+用完整开发 MCP 的 `preview_spec` 核对实际文件。出现 `skip-modified` 时先备份、人工合并或将定制移到扩展文件。核对 SQL 后，仅将 `spec` 和完整的文件清单（`files[].key`、`files[].action`）保存到本机 `preview.json`，不保存写入令牌。给上面的 CLI 升级命令追加 `--preview preview.json`，或将该对象作为 `plan_upgrade` 的 `preview` 参数。核对 `compatibility`。`migrationOrder` 只列出本次预览的迁移，可能只有 Update。
+
+获准写入后，在 server 运行 `pnpm jim audit inspection-v2.json --approval`，核对完整的 `migrations` 清单依次为 CreateEquipmentInspection、CreateEquipmentLine、UpdateEquipmentInspection。审查 `pnpm jim sync` 的登记差异，再用当次摘要确认。重新预览并更新 `preview.json` 后，在升级命令上加 `--check`。生成器不执行迁移。文件全部 unchanged 仍须单独查迁移记录和旧数据。
+
+**回退前**先验证旧代码能否在新表结构上运行。代码可以单独回退时保留已生效的迁移和新增列。恢复数据前要有已验证可还原的备份，处理迁移后的新增数据。不要直接执行会丢失新列数据的 down。
+
+常规 CI 不生成业务模块。仅在 `jim init` 的一次性项目中先生成、登记第一版巡检，显式设置 `DB_HOST` 和 `REDIS_HOST` 为 `127.0.0.1`，提供独立端口、凭据及 `DB_TEST_NAME=inspection_demo_test`。禁止使用共享库，测试可清空数据。关闭外发和付费服务。
+
+1. 在 server 运行 `pnpm test:inspection`。检查主子表并发写入仅一次成功、审批中禁止删除、重复删除、编号冲突回滚、按批次恢复和旧版本拒绝。用受限复核人检查列表、详情、历史、导入模板、MCP 和原授权。通过角色配置隐藏 `equipment:inspection.line` 的 `result` 后，旧快照应停止显示受限内容。
+2. 浏览器验收先导出 OpenAPI 并重新生成 admin 客户端。在无 Git 副本使用 `node scripts/gen-api.mjs --source-revision REVISION`，记录实际来源版本和生成的契约摘要。为 admin 提供 Playwright 和本机 Chrome，在 server 进程设置 `JNA_BROWSER_CHANNEL=chrome`、`JIM_INSPECTION_BROWSER=1`，再执行上述专项。测试入口用真实网关、测试验证码和两个独立会话，覆盖中文桌面、英文窄屏、自审拦截、驳回、编辑重提、批准、旧快照、切组织与撤销会话。结束后移除开关。
+3. 按升级步骤登记第二版并构建。保留第一版的测试库，**先不要运行自动建表测试**。仅在核准新增列迁移后，设置 `JIM_INSPECTION_UPGRADE=1`，运行 `node test/inspection-upgrade.mjs`。它在独立测试库直接验证单个迁移的 up，不登记迁移历史。检查旧值、新列为空、快照不变。开发库另按版本化迁移流程验证登记。重新生成客户端、复测并清理测试环境。
+
+在独立库和 Redis 中临时设置 `JIM_BUSINESS_WINDOWS=1`，单独运行 `pnpm test:e2e test/stage6-smoke.e2e-spec.ts -t T229`。每个窗口连续 13 批，每批 5 次查询，窗口间等待 61 秒。核对每轮 60 次成功、5 次限流、无服务错误、撤权后 5 次拒绝和月度净增 180。分别报告成功请求 P95、单请求与整批 SQL 峰值、100 ms 以上慢查询和未释放的 QueryRunner。避免跨 UTC 月界运行。结果仅代表本机突发负载。

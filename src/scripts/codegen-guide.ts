@@ -231,7 +231,7 @@ export function registerGuide(server: McpServer) {
     'plan_upgrade',
     {
       description:
-        '只读比较新旧模块规格，可传 versions.from 和 versions.to 正式版本号检查最低增幅，可附 preview_spec 结果检查人工改动。check 要求预览全部 unchanged。',
+        '只读比较新旧模块规格，可传 versions.from 和 versions.to 正式版本号检查最低增幅，可附 preview_spec 结果检查人工改动。check 要求预览全部 unchanged。migrationOrder 仅列预览中的迁移，代码回退与数据恢复须分别复核，不执行迁移。',
       inputSchema: upgradeInput,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },

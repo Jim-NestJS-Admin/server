@@ -15,6 +15,16 @@ const catalog = () =>
       {
         permPrefix: 'demo:customer',
         entity: Demo,
+        children: [
+          {
+            resource: 'line',
+            entity: Demo,
+            foreignKey: 'parentId',
+            fields: ['phone', 'parentId', 'tenantId', 'privateValue'].map(
+              (property) => ({ property }),
+            ),
+          },
+        ],
         fields: [
           { property: 'phone' },
           { property: 'privateValue' },
@@ -24,6 +34,18 @@ const catalog = () =>
     ],
   } as unknown as CrudRuntime);
 describe('字段配置代码边界', () => {
+  it('子表按所属资源校验，外键和系统字段不可配置', () => {
+    const c = catalog();
+    expect(c.find('demo:customer.line', 'phone')?.default).toBe('hidden');
+    for (const field of ['parentId', 'tenantId', 'privateValue'])
+      expect(c.find('demo:customer.line', field)).toBeUndefined();
+    for (const r of [
+      'demo:customer.',
+      'demo:customer.unknown',
+      'demo:customer.line.x',
+    ])
+      expect(c.find(r, 'phone')).toBeUndefined();
+  });
   it('系统字段、未知字段以及禁止配置字段不能进动态配置', () => {
     const c = catalog();
     for (const field of ['tenantId', 'privateValue', 'missing'])

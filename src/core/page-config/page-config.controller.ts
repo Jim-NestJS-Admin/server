@@ -44,6 +44,18 @@ class SaveBody extends ResourceQuery {
 class VersionBody extends ResourceQuery {
   @ApiProperty() @Type(() => Number) @IsInt() @Min(0) version!: number;
 }
+class ConfigHistoryEntry {
+  @ApiProperty() id!: string;
+  @ApiProperty() configVersion!: number;
+  @ApiProperty({ type: String, nullable: true }) createdBy!: string | null;
+  @ApiProperty() createdAt!: Date;
+}
+class ConfigHistoryPage {
+  @ApiProperty({ type: [ConfigHistoryEntry] }) list!: ConfigHistoryEntry[];
+  @ApiProperty() total!: number;
+  @ApiProperty() page!: number;
+  @ApiProperty() size!: number;
+}
 class HistoryBody extends ResourceQuery {
   @ApiPropertyOptional()
   @IsOptional()
@@ -143,7 +155,7 @@ export class PageConfigController {
   @HttpCode(200)
   @Perms('system:page-config:info')
   @ApiOperation({ operationId: 'systemPageConfigHistory', summary: '修改历史' })
-  @ApiResult()
+  @ApiResult(ConfigHistoryPage)
   @ApiErrors(400, 403, 404)
   history(@Body() b: HistoryBody) {
     return this.configs.history(b.resource, b.page ?? 1, b.size ?? 20);
