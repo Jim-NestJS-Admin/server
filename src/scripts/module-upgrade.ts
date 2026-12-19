@@ -169,6 +169,29 @@ export function planUpgrade(input: unknown) {
       .digest('hex'),
     converged: valid && pending === 0,
     databaseChanged: false,
+    ...(migrations.length
+      ? {
+          migrationOrder:
+            preview?.files
+              .filter((f) =>
+                /^server:src\/database\/migrations\/\d{13}-/.test(f.key),
+              )
+              .map((f) => f.key)
+              .sort() ?? [],
+          compatibility: {
+            labels: migrations.map((change) => change.slice(4)),
+            sourceRollback: 'verify_previous_code_with_current_schema',
+            dataRecovery: 'backup_and_verify_restore_before_down',
+            verification: [
+              'old_rows',
+              'old_snapshots',
+              'zh',
+              'en',
+              'repeat_preview',
+            ],
+          },
+        }
+      : {}),
     next:
       valid && pending === 0
         ? ['audit_module', 'run_checks', 'browser']
@@ -177,6 +200,14 @@ export function planUpgrade(input: unknown) {
               'preview_spec',
               'review_diff',
               'write_spec',
+              ...(migrations.length
+                ? [
+                    'review_migration_order',
+                    'sync_modules',
+                    'backup_before_migration',
+                    'verify_migration',
+                  ]
+                : []),
               'preview_spec',
               'audit_module',
               'run_checks',

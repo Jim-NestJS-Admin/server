@@ -9,10 +9,10 @@ import {
   type moduleTarget,
 } from '../../scripts/module-install.js';
 import { existsSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { entry } from '../../core/plugin-contract.js';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import {
   FIELD_CATALOG,
   readSpec,
@@ -73,7 +73,19 @@ export class CodegenService {
       throw crudErrors.badRequest((e as Error).message);
     }
     try {
-      const migrations = await planMigrations(this.dataSource, config, stamp);
+      const folder = dirname(
+        resolveSafe(
+          this.roots().server,
+          'server',
+          'src/database/migrations/preview.ts',
+        ),
+      );
+      const migrations = await planMigrations(
+        this.dataSource,
+        config,
+        stamp,
+        existsSync(folder) ? await readdir(folder) : [],
+      );
       const declaration =
         'src/modules/' + config.module + '/' + config.business + '.jim.json';
       const root = this.roots().server;

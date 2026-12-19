@@ -11,7 +11,11 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { FIELD_MASKS, FIELD_STATES } from '../entity/system-field.entity.js';
+import {
+  FIELD_MASKS,
+  FIELD_RESOURCE,
+  FIELD_STATES,
+} from '../entity/system-field.entity.js';
 import { ID_PATTERN } from '../../../core/crud/crud.dto.js';
 import type {
   FieldState,
@@ -20,7 +24,7 @@ import type {
 
 export class FieldConfigurationChange {
   @ApiProperty()
-  @Matches(/^[a-z][a-z0-9-]*(:[a-z][a-z0-9-]*)+$/)
+  @Matches(FIELD_RESOURCE)
   resource: string;
   @ApiProperty() @Matches(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/) field: string;
   @ApiProperty({

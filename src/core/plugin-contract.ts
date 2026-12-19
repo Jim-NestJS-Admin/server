@@ -52,6 +52,12 @@ const labels = z.record(
   z.string().regex(/^[a-zA-Z]\w*$/),
   z.string().min(1).max(256),
 );
+/** 迁移文件以时间戳开头，TypeORM 的类名以同一时间戳结尾。 */
+export function migrationClass(file: string) {
+  return (
+    file.slice(14).replace(/\.ts$/, '').replace('-', '') + file.slice(0, 13)
+  );
+}
 export const entry = z
   .object({
     id: pair,
@@ -61,7 +67,9 @@ export const entry = z
     optional: list.optional(),
     enabled: z.boolean(),
     archived: z.literal(true).optional(),
-    migrations: z.array(z.string().regex(/^\d{13}-Create\w+$/)).min(1),
+    migrations: z
+      .array(z.string().regex(/^\d{13}-(?:Create\w+|Update\w+-[a-f0-9]{10})$/))
+      .min(1),
     lines: labels.optional(),
     labels,
     resources: resources.optional(),

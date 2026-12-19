@@ -21,6 +21,7 @@ import {
 import { auditModule } from './module-audit.js';
 import {
   entry,
+  migrationClass,
   pair,
   resolvePlugins,
   type Entry,
@@ -65,7 +66,7 @@ export function renderRegistry(items: Entry[]) {
       );
       modules.push(alias);
       for (const file of files) {
-        const cls = file.slice(14) + file.slice(0, 13);
+        const cls = migrationClass(file);
         imports.push(
           '// prettier-ignore\nimport { ' +
             cls +
@@ -199,6 +200,8 @@ function prepare(
     read('server/src/database/migrations/' + file);
     return file.slice(0, -3);
   });
+  if (current?.migrations.some((m) => !migrations.includes(m)))
+    throw Error('已登记迁移缺失，请恢复文件后再同步');
   const child = spec.options?.reviewLines && spec.children?.[0];
   const next =
     options.disable || options.uninstall

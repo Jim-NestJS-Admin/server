@@ -1,3 +1,4 @@
+import { migrationClass } from '../core/plugin-contract.js';
 /** 只接管独立行、无别名的静态登记。条件导入、注释和其他引用保留给开发者核对。 */
 export function adoptLegacy(
   app: string,
@@ -40,7 +41,7 @@ export function adoptLegacy(
   for (const migration of spec.migrations) {
     boot = take(
       boot,
-      migration.slice(14) + migration.slice(0, 13),
+      migrationClass(migration),
       '../database/migrations/' + migration + '.js',
     );
   }

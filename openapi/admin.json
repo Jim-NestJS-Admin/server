@@ -3710,6 +3710,57 @@
         ],
         "type": "object"
       },
+      "ConfigHistoryEntry": {
+        "properties": {
+          "configVersion": {
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdBy": {
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "configVersion",
+          "createdBy",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "ConfigHistoryPage": {
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigHistoryEntry"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "size": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "list",
+          "total",
+          "page",
+          "size"
+        ],
+        "type": "object"
+      },
       "CreateFormBody": {
         "properties": {
           "data": {
@@ -42510,8 +42561,7 @@
                       "type": "integer"
                     },
                     "data": {
-                      "nullable": true,
-                      "type": "object"
+                      "$ref": "#/components/schemas/ConfigHistoryPage"
                     },
                     "message": {
                       "example": "ok",

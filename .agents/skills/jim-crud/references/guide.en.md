@@ -13,3 +13,22 @@ Run project_doctor and audit_module. When audit_module sets isError=true, check 
 For existing modules, compare both specs with plan_upgrade or pnpm jim upgrade before.json after.json. Pass the preview_spec result with --preview preview.json. Stop for skip-modified files, removals, permission changes or backfills. After authorized writes, preview again and add --check to require unchanged files. Follow with audit_module, authorized run_checks and browser testing. Preview and confirm --disable before --uninstall. Review grants separately. Source and data remain.
 
 For the first local bootstrap use a private BOOTSTRAP_PASSWORD or jim init --setup. Check project_doctor bootstrap status. For inspection approval, use JIM_INSPECTION_E2E=1 only in a disposable project with a separate test database.
+
+Copy `.agents/skills/jim-crud/references/inspection.json` to `inspection-v2.json` in server. Keep the original. Append this nullable field to the main `fields` array.
+
+```json
+{"property":"location","column":"location","type":"string","label":"巡检地点","length":80,"nullable":true}
+```
+
+Build server and run the read-only comparison.
+
+```sh
+pnpm jim upgrade .agents/skills/jim-crud/references/inspection.json inspection-v2.json --from 1.0.0 --to 1.1.0
+node dist/scripts/codegen-mcp.js --offline
+```
+
+Call `plan_upgrade` with both JSON objects as `before` and `after` and the same `versions.from` and `versions.to`. Compare the digest, `minimumBump=minor`, `add:equipment_inspection.location` and `databaseChanged=false`.
+
+Use `preview_spec` in the full development MCP to check actual files. Back up and reconcile each `skip-modified` file or move custom logic to an extension. Review the SQL, `migrationOrder` and `compatibility`. Both Create migrations must precede Update. Review the new `pnpm jim sync` plan after writing, then use its digest to confirm registration. The generator never executes migrations. An unchanged preview still requires checking migration records and old data.
+
+**Rollback** requires a separate check that the previous code can use the new schema. Keep applied migrations and compatible columns when reverting code. Test backup restoration and reconcile subsequent writes before recovering data. A down migration can discard new values.

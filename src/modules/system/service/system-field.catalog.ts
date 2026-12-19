@@ -110,9 +110,16 @@ export class SystemFieldCatalog {
       : code.delegable;
   }
   find(resource: string, field: string) {
-    const meta = this.runtime
+    const [prefix, child, ...extra] = resource.split('.');
+    if (extra.length || child === '') return;
+    const parent = this.runtime
       .list()
-      .find((item) => item.permPrefix === resource);
+      .find((item) => item.permPrefix === prefix);
+    const meta =
+      child === undefined
+        ? parent
+        : parent?.children.find((item) => item.resource === child);
+    if (meta && 'foreignKey' in meta && field === meta.foreignKey) return;
     if (
       !meta ||
       SYSTEM.has(field) ||

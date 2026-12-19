@@ -54,9 +54,16 @@ function renderIncremental(
   actions: Action[],
   stamp: number,
   snapshot: unknown,
+  prior: string[],
 ): GeneratedFile | undefined {
   if (!actions.length) return undefined;
   const suffix = hash([snapshot, actions]).slice(0, 10);
+  // 同一结构、同一增量复用原文件。未执行的迁移再次预览不能生成第二份。
+  const ending = '-Update' + pascal(table) + '-' + suffix + '.ts';
+  const match = prior.find((file) => file.endsWith(ending));
+  if (match) stamp = Number(match.slice(0, 13));
+  if (!Number.isSafeInteger(stamp) || String(stamp).length !== 13)
+    throw crudErrors.badRequest('迁移时间戳无效');
   const name = `Update${pascal(table)}${suffix}${stamp}`;
   const quoted = JSON.stringify(table);
   const statement = (action: Action, down: boolean) =>
@@ -103,6 +110,7 @@ export async function planMigrations(
   ds: DataSource,
   config: CodegenConfig,
   stamp: number,
+  files: string[] = [],
 ): Promise<TableMigrationPlan[]> {
   const definitions = [
     tableDefinition(
@@ -115,6 +123,11 @@ export async function planMigrations(
         tableDefinition({ table: ch.table, fields: ch.fields }, ch.foreignKey),
     ),
   ];
+  const prior = files.filter((f) => /^\d{13}-[\w-]+\.ts$/.test(f));
+  const next = prior.reduce(
+    (n, file) => Math.max(n, Number(file.slice(0, 13)) + 1),
+    stamp + definitions.length,
+  );
   const result: TableMigrationPlan[] = [];
   for (let i = 0; i < definitions.length; i++) {
     const definition = definitions[i],
@@ -282,8 +295,9 @@ export async function planMigrations(
               file: renderIncremental(
                 wanted.name,
                 actions,
-                stamp + i,
+                next + i,
                 snapshot,
+                prior,
               ),
             }
           : {}),

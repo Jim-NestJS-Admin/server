@@ -13,3 +13,20 @@
 升级存量模块。用 plan_upgrade 或 pnpm jim upgrade before.json after.json 比较主子表和权限。附 preview_spec 的结果文件 --preview preview.json，遇到 skip-modified、删除、权限或回填冲突先暂停。获准写入后重新预览，加 --check 验证全部 unchanged，再做 audit_module、授权后的 run_checks 及实际页面验收。先 --disable 再 --uninstall，每次重新预览并核对摘要。保留源码和业务数据，单独检查权限。
 
 本机完整初始化使用独立 BOOTSTRAP_PASSWORD 或 jim init --setup。先核对 project_doctor 的 bootstrap 状态。仅在使用专用测试库的一次性项目启用 JIM_INSPECTION_E2E=1 验证巡检审批。
+
+从 `.agents/skills/jim-crud/references/inspection.json` 复制一份 `inspection-v2.json`。仅在主表 `fields` 末尾追加下列字段，保留旧版规格。
+
+```json
+{"property":"location","column":"location","type":"string","label":"巡检地点","length":80,"nullable":true}
+```
+
+在 server 构建后执行以下只读对照。离线开发 MCP 的 `plan_upgrade` 接收两份 JSON 对象作为 `before`、`after`，并传入 `versions` 的 `from` 和 `to`。两端应返回相同的摘要、`minimumBump=minor`、`add:equipment_inspection.location` 和 `databaseChanged=false`。
+
+```sh
+pnpm jim upgrade .agents/skills/jim-crud/references/inspection.json inspection-v2.json --from 1.0.0 --to 1.1.0
+node dist/scripts/codegen-mcp.js --offline
+```
+
+完整开发 MCP 再用 `preview_spec` 核对实际文件。出现 `skip-modified` 先备份、人工合并或将定制移到扩展文件。不要批量覆盖。核对 `migrationOrder`、SQL 和 `compatibility`，主、子表的 Create 必须早于 Update。写入后重新预览并审查 `pnpm jim sync` 的登记差异，再用当次摘要确认。生成器不执行迁移。文件全部 unchanged 仍须单独查迁移记录和旧数据。
+
+**回退前**先验证旧代码能否在新表结构上运行。代码可以单独回退时保留已生效的迁移和新增列。恢复数据前要有已验证可还原的备份，处理迁移后的新增数据。不要直接执行会丢失新列数据的 down。

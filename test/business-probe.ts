@@ -15,6 +15,7 @@ export async function measure(
   db: DataSource,
   request: () => Promise<unknown>,
   requests = 10,
+  runners?: Set<ReturnType<DataSource['createQueryRunner']>>,
 ) {
   const elapsed: number[] = [];
   let maxQueries = 0,
@@ -23,6 +24,7 @@ export async function measure(
   const create = db.createQueryRunner.bind(db);
   const spy = vi.spyOn(db, 'createQueryRunner').mockImplementation((mode) => {
     const runner = create(mode);
+    runners?.add(runner);
     const query = runner.query.bind(runner);
     runner.query = (async (...args: Parameters<typeof query>) => {
       queries++;
@@ -132,4 +134,59 @@ export async function measureLevels(
     }
   }
   return levels;
+}
+
+/** 每轮连续 13 批，保留原有 Redis 限流。仅在专用测试实例运行。 */
+export async function measureWindows(
+  db: DataSource,
+  request: () => Promise<'limited' | 'denied' | 'failed' | 'success'>,
+) {
+  const windows = [];
+  for (let i = 0; i < 3; i++) {
+    if (i) await wait(61000);
+    const totals = { success: 0, limited: 0, denied: 0, failed: 0 };
+    const elapsed: number[] = [];
+    counters = [];
+    const runners = new Set<ReturnType<DataSource['createQueryRunner']>>();
+    try {
+      const batch = await measure(
+        db,
+        async () => {
+          const results = await Promise.allSettled(
+            Array.from({ length: 5 }, async () => {
+              const start = performance.now();
+              const status = await request();
+              if (status === 'success') elapsed.push(performance.now() - start);
+              return status;
+            }),
+          );
+          for (const result of results)
+            totals[result.status === 'fulfilled' ? result.value : 'failed']++;
+        },
+        13,
+        runners,
+      );
+      if (
+        counters.length !== 65 ||
+        counters.some((c) => !c.count) ||
+        !runners.size
+      )
+        throw Error('请求或连接计数不完整');
+      elapsed.sort((a, b) => a - b);
+      windows.push({
+        ...totals,
+        p95Ms: Number(
+          elapsed[Math.ceil(elapsed.length * 0.95) - 1]?.toFixed(2) ?? 0,
+        ),
+        maxQueries: Math.max(...counters.map((c) => c.count)),
+        maxBatchQueries: batch.maxQueries,
+        slowQueries: batch.slowQueries,
+        runners: runners.size,
+        unreleased: [...runners].filter((r) => !r.isReleased).length,
+      });
+    } finally {
+      counters = undefined;
+    }
+  }
+  return windows;
 }
