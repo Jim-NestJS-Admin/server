@@ -123,6 +123,36 @@ it('拒绝不同负载、逐行追加查询和高延迟', () => {
     workflow: x,
   };
   expect(compareBusiness(base, base).valid).toBe(true);
+  const pair = {
+    batches: 5,
+    concurrency: 2,
+    p50Ms: 4,
+    p95Ms: 7,
+    maxBatchQueries: 10,
+    slowQueries: 0,
+  };
+  const paired = {
+    ...base,
+    pairs: { crudPage: pair, workflow: pair, mcp: pair },
+  };
+  expect(compareBusiness(paired, paired).checks).toHaveLength(8);
+  expect(() => compareBusiness(base, paired)).toThrow();
+  for (const change of [{ batches: 6 }, { concurrency: 3 }])
+    expect(() =>
+      compareBusiness(
+        { ...paired, pairs: { ...paired.pairs, mcp: { ...pair, ...change } } },
+        paired,
+      ),
+    ).toThrow();
+  expect(
+    compareBusiness(
+      {
+        ...paired,
+        pairs: { ...paired.pairs, mcp: { ...pair, maxBatchQueries: 13 } },
+      },
+      paired,
+    ).valid,
+  ).toBe(false);
   expect(() =>
     compareBusiness({ ...base, mcp: { ...x, requests: 20 } }, base),
   ).toThrow();
@@ -165,4 +195,36 @@ it('显式类型、动态导入保留影响链，混合导入才形成静态值�
     'value-cycle',
     'module-cycle',
   ]);
+});
+
+it('目录互引列出具体文件，排除两个环之间的单向引用和类型引用', () => {
+  const root = fixture();
+  for (const [name, src] of Object.entries({
+    'a/entry':
+      "import '../b/read.js';import '../c/read.js';import type { T } from '../b/types.js'",
+    'b/read': 'export {}',
+    'b/types': 'export type T = string',
+    'b/entry': "import '../a/read.js'",
+    'a/read': 'export {}',
+    'c/entry': "import '../d/read.js'",
+    'c/read': 'export {}',
+    'd/entry': "import '../c/read.js'",
+    'd/read': 'export {}',
+  })) {
+    const file = join(root, 'server/src/modules', name + '.ts');
+    mkdirSync(join(file, '..'), { recursive: true });
+    writeFileSync(file, src);
+  }
+  const result = boundaries(join(root, 'server'));
+  expect(result.fileCycles).toEqual([]);
+  expect(result.cycleEdges).toHaveLength(4);
+  expect(
+    result.cycleEdges.filter((e) => e.from.endsWith('/a/entry.ts')),
+  ).toEqual([
+    {
+      from: 'server/src/modules/a/entry.ts',
+      to: 'server/src/modules/b/read.ts',
+    },
+  ]);
+  expect(result.cycleEdgesTruncated).toBe(false);
 });

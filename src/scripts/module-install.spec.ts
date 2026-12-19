@@ -38,6 +38,7 @@ it('安装预览不写入，过期摘要不生效，重复安装与停用保留�
   ];
   renderRegistry([]).forEach((s, i) => put(outputs[i], s));
   put('server/src/app.module.ts', '...installedModules');
+  put('server/src/core/fixture.ts', 'export {};');
   put('server/src/scripts/bootstrap-local.ts', '...installedMigrations');
   put('admin/src/platform/navigation.ts', '...installedViews');
   const view = 'admin/src/views/studio/widget/index.vue';
@@ -268,6 +269,31 @@ it('安装预览不写入，过期摘要不生效，重复安装与停用保留�
     expect(syncModules(server).files).toEqual([]);
     expect(runJim(['sync', '--check'], server)).toMatchObject({ valid: true });
     expect(registry().dictionaries.size).toBe(state === 'enabled' ? 1 : 0);
+    expect(registry().allows('studio:widget:page')).toBe(state === 'enabled');
+    expect(readFileSync(join(server, 'src/app.module.ts'), 'utf8')).toBe(
+      '...installedModules',
+    );
+    expect(readFileSync(join(server, 'src/core/fixture.ts'), 'utf8')).toBe(
+      'export {};',
+    );
+    if (state === 'archived') {
+      const snapshot = outputs.map((path) =>
+        readFileSync(join(root, path), 'utf8'),
+      );
+      set('archived');
+      const again = syncModules(server);
+      expect(again.files).toEqual([]);
+      expect(again.events).toMatchObject([
+        { source: 'studio/widget', state: 'archived', event: 'unchanged' },
+      ]);
+      expect(again.affected).toEqual([]);
+      const published = events.length;
+      syncModules(server, again.digest);
+      expect(events).toHaveLength(published);
+      expect(
+        outputs.map((path) => readFileSync(join(root, path), 'utf8')),
+      ).toEqual(snapshot);
+    }
   }
   // 下方单独验证未登记旧项目的静态接管。
   renderRegistry([]).forEach((s, i) => put(outputs[i], s));

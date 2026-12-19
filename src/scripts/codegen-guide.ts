@@ -264,7 +264,7 @@ export function registerGuide(server: McpServer) {
     'preview_profile',
     {
       description:
-        '按完整保留清单预览内置模块裁剪、传递依赖和停用影响。省略 modules 查当前配置，空数组裁剪全部可选模块。只读。',
+        '按完整保留清单预览内置模块裁剪、传递依赖和停用影响。省略 modules 查当前配置，空数组裁剪全部可选模块。fileCenter 单列接口开关与内部存储，运行态仍需重启验收。只读。',
       inputSchema: z
         .object({ modules: z.array(z.string().max(32)).max(16).optional() })
         .strict(),
@@ -421,7 +421,7 @@ export function registerGuide(server: McpServer) {
     'inspect_impact',
     {
       description:
-        '静态追踪 server/src 或 admin/src 变更路径的依赖方、类型、动态加载和值引用，返回文件环及分级修复建议 review.findings。随后 audit_module，经授权才运行 run_checks。',
+        '静态追踪 server/src 或 admin/src 变更路径的依赖方、类型、动态加载和值引用，返回文件环、目录环内的实际引用 cycleEdges 及分级修复建议 review.findings。随后 audit_module，经授权才运行 run_checks。',
       inputSchema: z
         .object({
           files: z
@@ -450,7 +450,7 @@ export function registerGuide(server: McpServer) {
     'compare_business',
     {
       description:
-        '只读对比隔离测试的登录、CRUD、审批和 MCP 基准。仅提供汇总，不传日志或凭证。',
+        '只读对比隔离测试的登录、CRUD、审批和 MCP 基准。双方都带 pairs 时另比双并发整批耗时和 SQL。仅提供汇总，不传日志或凭证。',
       inputSchema: z
         .object({ current: z.unknown(), baseline: z.unknown() })
         .strict(),

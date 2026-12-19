@@ -78,7 +78,7 @@ export function createCodegenMcp(tools?: LocalCodegenTools) {
       {
         description:
           name === 'run_checks'
-            ? '在受信任项目中执行固定前后端和契约检查，需要执行权限。不会执行迁移或端到端测试。'
+            ? '在受信任项目中执行固定前后端和契约检查，需要执行权限。逐项返回 startedAt、durationMs，失败时附 reason 和复查建议，不回传日志，不执行迁移或端到端测试。'
             : name === 'write_spec'
               ? '仅本地开发：携带 preview_spec 指纹写入白名单目录；不执行迁移或提交'
               : `仅本地开发的代码生成工具：${name}`,

@@ -41,3 +41,7 @@ description: 在 Jim NestJS Admin 中从需求或已有表设计、预览、生�
 核对 `server/src/scripts/module-upgrade.ts`。明细检查 documents 下的 lines 翻译，保留项目自定义文案。
 
 用 [巡检规格](references/inspection.json) 预览非金额单据，核对公开必填字段、快照和禁止自审。用 `pnpm jim review` 查看分级建议，再用 inspect_impact 复核实际文件影响。
+
+## 独立项目的复查顺序
+
+先看 `jim review` 的 cycleEdges 与 fileCycles，再检查 `jim profile` 的 fileCenter。停用接口会保留内部附件服务。执行获准的 verify 或 run_checks 后，核对每项 durationMs、reason 和 exitCode。单例超时与子进程超时分开定位，不回传原始日志。静态登记通过后，另验启动、菜单、字典和角色隔离。

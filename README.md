@@ -301,3 +301,11 @@ pnpm jim compare-business current.json baseline.json
 草稿读写和归属校验由 WorkflowDraftsService 负责，提交仍在审批事务中锁草稿。MCP 事件通过 TenantRepository.append 写入，无需回读编号。回归要覆盖首次计数、月度上限、撤权、跨租户拒绝和审计完整性。[审查步骤](https://jim-nestjs-admin.github.io/doc/mcp-development.html#dependency-review)
 
 在没有 Git 历史的导出项目中，`jim doctor` 会把 `git.clean` 标为跳过。非金额示例可运行 `pnpm jim plan .agents/skills/jim-crud/references/inspection.json --approval`，或读取开发 MCP 的 `jim://codegen/examples/inspection`。
+
+### 区分检查失败和运行态问题
+
+`pnpm jim verify` 和开发 MCP 的 `run_checks` 逐项返回命令、项目、开始时间和 `durationMs`。先按失败项的 `project` 切换目录，再单独复跑 `command`。例如后端单测失败时可运行 `pnpm test --reporter=verbose`。只分享诊断字段，不上传原始日志。全仓扫描用例有各自的时限，未启用自动重试。
+
+`jim review` 的 `cycleEdges` 列出目录环内部的实际静态引用。结合 `fileCycles` 和 Nest 模块的 imports、providers、exports 核实。审批记录、查看人、待办锁、实例回写和发件箱由 WorkflowRuntimeStore 在调用方事务中执行。
+
+`jim profile` 的 `fileCenter` 区分文件中心接口和内部附件存储。变更后仍要重建、同步菜单、重启并核对权限。[模块验收](https://jim-nestjs-admin.github.io/doc/modules.html) · [隔离基准与双并发](https://jim-nestjs-admin.github.io/doc/testing.html#paired-business)

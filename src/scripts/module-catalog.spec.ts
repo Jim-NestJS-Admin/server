@@ -14,6 +14,11 @@ it('完整保留清单需要新鲜摘要，会员自动保留 CMS，重复应用
     );
     const preview = profile(dir, ['member']);
     expect(preview.added).toEqual(['cms']);
+    expect(preview).toMatchObject({
+      runtimeVerified: false,
+      fileCenter: { endpoints: false, internalStorage: true },
+    });
+    expect(profile(dir).fileCenter.endpoints).toBe(true);
     expect(preview.disabled).toContain('file');
     expect(() => profile(dir, [], preview.digest)).toThrow(/预览/);
     expect(profile(dir, ['member'], preview.digest).applied).toBe(true);

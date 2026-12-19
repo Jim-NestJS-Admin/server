@@ -1,3 +1,4 @@
+import { WorkflowRuntimeStore } from './workflow-runtime.store.js';
 import { WorkflowDraftsService } from './workflow-drafts.service.js';
 import { attendancePeriod } from './attendance-period.js';
 import { WorkflowDocumentReader } from './workflow-document-reader.js';
@@ -37,7 +38,6 @@ import {
 import {
   WorkflowInstance,
   WorkflowTask,
-  WorkflowRecord,
   WorkflowOutbox,
 } from '../entity/workflow-runtime.entity.js';
 import { WorkflowTimer } from '../entity/workflow-timer.entity.js';
@@ -63,6 +63,7 @@ import { workflowFailure } from './workflow-failure.js';
 @Injectable()
 export class WorkflowRuntimeService {
   constructor(
+    private readonly store: WorkflowRuntimeStore,
     private readonly drafts: WorkflowDraftsService,
     private readonly context: RequestContext,
     private readonly delegations: WorkflowDelegationService,
@@ -283,9 +284,9 @@ export class WorkflowRuntimeService {
     instance.endedAt = advanced.ended ? new Date() : null;
     const id = await this.repos.for(WorkflowInstance).insert(instance, manager);
     instance.id = id;
-    await this.record(instance, 'start', userId, null, '', [], manager);
+    await this.store.record(instance, 'start', userId, null, '', [], manager);
     await this.sync(instance, advanced, manager);
-    await this.save(instance, manager);
+    await this.store.save(instance, manager);
     return this.instances.result(id, manager);
   }
 
@@ -325,7 +326,7 @@ export class WorkflowRuntimeService {
     instanceId: string,
     manager: EntityManager,
   ) {
-    await this.pending(instanceId, manager);
+    await this.store.pending(instanceId, manager);
     const task = await this.tasks.locked(id, manager);
     if (task.instanceId !== instanceId) throw crudErrors.versionConflict();
     return task;
@@ -422,7 +423,7 @@ export class WorkflowRuntimeService {
             manager,
             coordination.mode === 'consult' ? 'reply' : 'sign_ok',
           );
-          await this.save(instance, manager);
+          await this.store.save(instance, manager);
           await completed?.(manager);
           return this.instances.result(instance.id, manager);
         }
@@ -488,8 +489,8 @@ export class WorkflowRuntimeService {
               : 'transfer',
         );
       } else if (action === 'reject') {
-        await this.finishTask(task, 'rejected', manager);
-        await this.record(
+        await this.store.finishTask(task, 'rejected', manager);
+        await this.store.record(
           instance,
           'reject',
           userId,
@@ -498,10 +499,10 @@ export class WorkflowRuntimeService {
           ids,
           manager,
         );
-        await this.cancelPending(instance, manager);
+        await this.store.cancelPending(instance, manager);
         instance.status = 'returned';
         instance.endedAt = null;
-        await this.event(
+        await this.store.event(
           instance,
           'instance.returned',
           null,
@@ -540,8 +541,8 @@ export class WorkflowRuntimeService {
           },
           userId,
         );
-        await this.finishTask(task, 'approved', manager);
-        await this.record(
+        await this.store.finishTask(task, 'approved', manager);
+        await this.store.record(
           instance,
           'approve',
           userId,
@@ -558,7 +559,7 @@ export class WorkflowRuntimeService {
         instance.endedAt = advanced.ended ? new Date() : null;
         await this.sync(instance, advanced, manager);
       }
-      await this.save(instance, manager);
+      await this.store.save(instance, manager);
       if (decision)
         await this.definitions.hooks.run(
           currentNode.hooks!,
@@ -604,8 +605,9 @@ export class WorkflowRuntimeService {
         throw crudErrors.badRequest('请填写收回或退回原因');
       if (!(await this.attachments.owned(ids, userId, manager)))
         throw crudErrors.badRequest('附件必须是本人已上传且仍有效的文件');
-      if (action === 'rework') await this.finishTask(task, 'rejected', manager);
-      await this.record(
+      if (action === 'rework')
+        await this.store.finishTask(task, 'rejected', manager);
+      await this.store.record(
         instance,
         action,
         userId,
@@ -614,7 +616,7 @@ export class WorkflowRuntimeService {
         ids,
         manager,
       );
-      await this.cancelPending(instance, manager);
+      await this.store.cancelPending(instance, manager);
       // 旧轮审批和表单变更保留在历史中。只有直线前缀沿用人员快照，目标及后续节点重新确定办理人。
       instance.round++;
       instance.actors = Object.fromEntries(
@@ -645,7 +647,7 @@ export class WorkflowRuntimeService {
         throw this.conflict('重新派单位置与原审批不一致');
       instance.engineState = advanced.state;
       await this.sync(instance, advanced, manager);
-      await this.save(instance, manager);
+      await this.store.save(instance, manager);
       return this.instances.result(instance.id, manager);
     });
   }
@@ -657,10 +659,10 @@ export class WorkflowRuntimeService {
         throw this.conflict('流程已结束，不能撤回');
       if (instance.status === 'returned' && instance.businessSnapshot)
         throw this.conflict('已退回，请从原单据重新送审');
-      await this.cancelPending(instance, manager);
+      await this.store.cancelPending(instance, manager);
       instance.status = 'withdrawn';
       instance.endedAt = new Date();
-      await this.record(
+      await this.store.record(
         instance,
         'withdraw',
         this.currentUser(),
@@ -671,7 +673,7 @@ export class WorkflowRuntimeService {
       );
       // 仅入发件箱；已办理人和当前办理人都会收到撤回事件，实际投递由T39负责。
       for (const recipient of instance.viewerIds)
-        await this.event(
+        await this.store.event(
           instance,
           'instance.withdrawn',
           null,
@@ -679,7 +681,7 @@ export class WorkflowRuntimeService {
           manager,
           recipient,
         );
-      await this.save(instance, manager);
+      await this.store.save(instance, manager);
       return this.instances.result(instance.id, manager);
     });
   }
@@ -751,7 +753,7 @@ export class WorkflowRuntimeService {
       instance.engineState = advanced.state;
       instance.status = advanced.ended ? 'approved' : 'running';
       instance.endedAt = advanced.ended ? new Date() : null;
-      await this.record(
+      await this.store.record(
         instance,
         'resubmit',
         this.currentUser(),
@@ -764,7 +766,7 @@ export class WorkflowRuntimeService {
         body.values ?? {},
       );
       await this.sync(instance, advanced, manager);
-      await this.save(instance, manager);
+      await this.store.save(instance, manager);
       return this.instances.result(instance.id, manager);
     });
   }
@@ -774,7 +776,7 @@ export class WorkflowRuntimeService {
       const instance = await this.lockApplicant(body, manager);
       if (instance.status !== 'running')
         throw this.conflict('当前申请没有可催办的待办');
-      const pending = await this.pending(instance.id, manager);
+      const pending = await this.store.pending(instance.id, manager);
       if (!pending.length) throw this.conflict('当前申请没有可催办的待办');
       if (
         pending.some(
@@ -787,7 +789,7 @@ export class WorkflowRuntimeService {
         await this.repos
           .for(WorkflowTask)
           .update([task.id], { lastUrgedAt: new Date() }, manager);
-        await this.event(
+        await this.store.event(
           instance,
           'task.reminder',
           task.id,
@@ -796,7 +798,7 @@ export class WorkflowRuntimeService {
           `urge:${Date.now()}`,
         );
       }
-      await this.record(
+      await this.store.record(
         instance,
         'urge',
         this.currentUser(),
@@ -805,7 +807,7 @@ export class WorkflowRuntimeService {
         [],
         manager,
       );
-      await this.save(instance, manager);
+      await this.store.save(instance, manager);
       return this.instances.result(instance.id, manager);
     });
   }
@@ -827,7 +829,7 @@ export class WorkflowRuntimeService {
         .andWhere('t.id=:id', { id: body.id })
         .getOne();
       if (!ref) throw crudErrors.notFound();
-      const task = (await this.pending(ref.instanceId, manager)).find(
+      const task = (await this.store.pending(ref.instanceId, manager)).find(
         (t) => t.id === body.id,
       );
       if (!task || task.kind !== 'approve' || task.version !== body.version)
@@ -878,7 +880,7 @@ export class WorkflowRuntimeService {
             manager,
           );
         instance.actors[task.nodeId]![task.actorIndex] = target;
-        await this.record(
+        await this.store.record(
           instance,
           'transfer',
           operator.userId,
@@ -889,7 +891,13 @@ export class WorkflowRuntimeService {
           undefined,
           target,
         );
-        await this.event(instance, 'task.created', task.id, target, manager);
+        await this.store.event(
+          instance,
+          'task.created',
+          task.id,
+          target,
+          manager,
+        );
       } else {
         if (!request) throw crudErrors.versionConflict();
         await this.reassign(
@@ -902,7 +910,7 @@ export class WorkflowRuntimeService {
           manager,
         );
       }
-      await this.updateViewers(instance, manager);
+      await this.store.updateViewers(instance, manager);
       // 这里只变更受托人，不能让尚非参与者的管理员读取或回写单据。
       await this.repos
         .for(WorkflowInstance)
@@ -966,7 +974,7 @@ export class WorkflowRuntimeService {
             [],
             manager,
           );
-          await this.save(instance, manager);
+          await this.store.save(instance, manager);
         } else {
           for (const admin of await this.directory.workflowActors(
             'administrator',
@@ -985,7 +993,7 @@ export class WorkflowRuntimeService {
               })
               .getOne();
             if (!existing)
-              await this.event(
+              await this.store.event(
                 instance,
                 'task.reminder',
                 task.id,
@@ -1019,7 +1027,7 @@ export class WorkflowRuntimeService {
         .setLock('pessimistic_write')
         .getOne();
       if (!task) {
-        await this.cancelOrphanTimer(timerId, claimToken, manager);
+        await this.store.cancelOrphanTimer(timerId, claimToken, manager);
         return;
       }
       const instance = await this.instances.lockedIfPresent(
@@ -1027,7 +1035,7 @@ export class WorkflowRuntimeService {
         manager,
       );
       if (!instance) {
-        await this.cancelOrphanTimer(timerId, claimToken, manager);
+        await this.store.cancelOrphanTimer(timerId, claimToken, manager);
         return;
       }
       const timer = await this.repos
@@ -1059,7 +1067,7 @@ export class WorkflowRuntimeService {
         if (now < deadline) {
           outcome = '截止前提醒';
           next = new Date(deadline);
-          await this.event(
+          await this.store.event(
             instance,
             'task.reminder',
             task.id,
@@ -1108,7 +1116,7 @@ export class WorkflowRuntimeService {
               manager,
             );
           else
-            await this.event(
+            await this.store.event(
               instance,
               'task.reminder',
               task.id,
@@ -1118,7 +1126,7 @@ export class WorkflowRuntimeService {
             );
         } else {
           if (node?.timeout) next = nextReminder(node.timeout, deadline, now);
-          await this.event(
+          await this.store.event(
             instance,
             'task.reminder',
             task.id,
@@ -1127,7 +1135,7 @@ export class WorkflowRuntimeService {
             'timer:' + timer.id + ':' + timer.dueAt.getTime(),
           );
         }
-        await this.record(
+        await this.store.record(
           instance,
           'timeout',
           null,
@@ -1136,7 +1144,7 @@ export class WorkflowRuntimeService {
           [],
           manager,
         );
-        await this.save(instance, manager);
+        await this.store.save(instance, manager);
       }
       await this.repos.for(WorkflowTimer).update(
         [timer.id],
@@ -1276,8 +1284,8 @@ export class WorkflowRuntimeService {
     );
     for (const task of tasks)
       if (task.status === 'pending' && !waitKeys.has(task.executionId)) {
-        await this.finishTask(task, 'cancelled', manager);
-        await this.event(
+        await this.store.finishTask(task, 'cancelled', manager);
+        await this.store.event(
           instance,
           'task.cancelled',
           task.id,
@@ -1314,7 +1322,7 @@ export class WorkflowRuntimeService {
         manager,
       );
       if (delegate)
-        await this.record(
+        await this.store.record(
           instance,
           'delegate',
           owner,
@@ -1338,7 +1346,7 @@ export class WorkflowRuntimeService {
           'approved',
           manager,
         );
-      await this.record(
+      await this.store.record(
         instance,
         automatic.reason,
         automatic.actorId,
@@ -1366,7 +1374,7 @@ export class WorkflowRuntimeService {
       }
     }
     if (advanced.ended) {
-      await this.event(
+      await this.store.event(
         instance,
         'instance.approved',
         null,
@@ -1375,7 +1383,7 @@ export class WorkflowRuntimeService {
         '',
         advanced.attendance,
       );
-      await this.event(
+      await this.store.event(
         instance,
         'instance.approved',
         null,
@@ -1442,7 +1450,7 @@ export class WorkflowRuntimeService {
     if (userId === '0') return task;
     if (!instance.viewerIds.includes(userId)) instance.viewerIds.push(userId);
     if (status === 'pending') {
-      await this.event(instance, 'task.created', id, userId, manager);
+      await this.store.event(instance, 'task.created', id, userId, manager);
       if (node.timeout && deadline)
         await this.repos.for(WorkflowTimer).insert(
           {
@@ -1461,7 +1469,7 @@ export class WorkflowRuntimeService {
           manager,
         );
     } else if (status === 'copied')
-      await this.event(instance, 'task.copied', id, userId, manager);
+      await this.store.event(instance, 'task.copied', id, userId, manager);
     return task;
   }
 
@@ -1483,7 +1491,7 @@ export class WorkflowRuntimeService {
       throw crudErrors.badRequest('不能转交给本人或当前节点已有的办理人');
     if (!(await this.directory.workflowEnabledUsers([target], manager)).length)
       throw crudErrors.badRequest('接收人不存在、已停用或不在当前租户');
-    await this.finishTask(task, 'transferred', manager);
+    await this.store.finishTask(task, 'transferred', manager);
     // 旧任务保留历史，释放同一引擎执行编号给新待办；节点参与人顺序只替换这一项。
     await this.repos
       .for(WorkflowTask)
@@ -1502,7 +1510,7 @@ export class WorkflowRuntimeService {
       'pending',
       manager,
     );
-    await this.record(
+    await this.store.record(
       instance,
       kind,
       actor,
@@ -1513,7 +1521,7 @@ export class WorkflowRuntimeService {
       undefined,
       target,
     );
-    await this.event(
+    await this.store.event(
       instance,
       'task.cancelled',
       task.id,
@@ -1546,175 +1554,12 @@ export class WorkflowRuntimeService {
     manager: EntityManager,
   ) {
     await this.instances.available(body.id, manager);
-    await this.pending(body.id, manager);
+    await this.store.pending(body.id, manager);
     const instance = await this.instances.locked(body.id, manager);
     if (instance.applicantId !== this.currentUser())
       throw crudErrors.notFound();
     if (instance.version !== body.version) throw crudErrors.versionConflict();
     return instance;
-  }
-  private pending(instanceId: string, manager: EntityManager) {
-    return this.repos
-      .for(WorkflowTask)
-      .query('t', manager)
-      .andWhere('t.instanceId = :instanceId AND t.status = :status', {
-        instanceId,
-        status: 'pending',
-      })
-      .orderBy('t.id', 'ASC')
-      .setLock('pessimistic_write')
-      .getMany();
-  }
-  private async cancelPending(
-    instance: WorkflowInstance,
-    manager: EntityManager,
-  ) {
-    for (const task of await this.pending(instance.id, manager)) {
-      await this.finishTask(task, 'cancelled', manager);
-      await this.event(
-        instance,
-        'task.cancelled',
-        task.id,
-        task.assigneeId,
-        manager,
-      );
-    }
-  }
-  private async finishTask(
-    task: WorkflowTask,
-    status: WorkflowTask['status'],
-    manager: EntityManager,
-  ) {
-    await this.repos
-      .for(WorkflowTask)
-      .update([task.id], { status, completedAt: new Date() }, manager);
-    const timers = await this.repos
-      .for(WorkflowTimer)
-      .query('r', manager)
-      .andWhere('r.taskId = :id AND r.status IN (:...states)', {
-        id: task.id,
-        states: ['pending', 'claimed'],
-      })
-      .setLock('pessimistic_write')
-      .getMany();
-    for (const timer of timers)
-      await this.repos
-        .for(WorkflowTimer)
-        .update(
-          [timer.id],
-          { status: 'cancelled', claimToken: null, claimedUntil: null },
-          manager,
-        );
-  }
-  private async record(
-    instance: WorkflowInstance,
-    action: WorkflowRecord['action'],
-    actorId: string | null,
-    task: WorkflowTask | null,
-    comment: string,
-    attachmentIds: string[],
-    manager: EntityManager,
-    nodeId?: string,
-    targetUserId: string | null = null,
-    formPatch: Record<string, unknown> = {},
-  ) {
-    return this.repos.for(WorkflowRecord).insert(
-      {
-        instanceId: instance.id,
-        round: instance.round,
-        taskId: task?.id ?? null,
-        nodeId: nodeId ?? task?.nodeId ?? null,
-        action,
-        targetUserId,
-        formPatch,
-        actorId,
-        comment,
-        attachmentIds,
-        submissionId: instance.submissionId,
-        viewerIds: [...instance.viewerIds],
-      },
-      manager,
-    );
-  }
-  private event(
-    instance: WorkflowInstance,
-    event: WorkflowOutbox['event'],
-    taskId: string | null,
-    recipientId: string | null,
-    manager: EntityManager,
-    suffix = '',
-    attendance: WorkflowOutbox['attendance'] = null,
-  ) {
-    if (recipientId === '0') return;
-    return this.repos.for(WorkflowOutbox).insert(
-      {
-        attendance,
-        eventKey: `${event}:${taskId ?? instance.id}:r${instance.round}:${suffix}`,
-        event,
-        instanceId: instance.id,
-        taskId,
-        recipientId,
-        status: 'pending',
-      },
-      manager,
-    );
-  }
-  private async updateViewers(
-    instance: WorkflowInstance,
-    manager: EntityManager,
-  ) {
-    const tasks = await this.repos
-      .for(WorkflowTask)
-      .query('t', manager)
-      .andWhere('t.instanceId = :id AND t.status IN (:...states)', {
-        id: instance.id,
-        states: ['pending', 'approved', 'rejected', 'transferred', 'copied'],
-      })
-      .getMany();
-    instance.viewerIds = [
-      ...new Set([
-        instance.applicantId,
-        ...tasks.map((t) => t.assigneeId).filter((id) => id !== '0'),
-      ]),
-    ];
-    const records = await this.repos
-      .for(WorkflowRecord)
-      .query('r', manager)
-      .andWhere('r.instanceId = :id', { id: instance.id })
-      .getMany();
-    if (records.length)
-      await this.repos.for(WorkflowRecord).update(
-        records.map((r) => r.id),
-        { viewerIds: [...instance.viewerIds] },
-        manager,
-      );
-  }
-  private async save(instance: WorkflowInstance, manager: EntityManager) {
-    if (
-      instance.version !== undefined &&
-      (await this.instances.locked(instance.id, manager)).version !==
-        instance.version
-    )
-      throw crudErrors.versionConflict();
-    await this.definitions.sources.writeBack(instance, manager);
-    await this.updateViewers(instance, manager);
-    return this.repos.for(WorkflowInstance).update(
-      [instance.id],
-      {
-        status: instance.status,
-        endedAt: instance.endedAt,
-        engineState: instance.engineState,
-        actors: instance.actors,
-        decisions: instance.decisions,
-        formChanges: instance.formChanges,
-        viewerIds: instance.viewerIds,
-        submissionId: instance.submissionId,
-        round: instance.round,
-        applicantRoles: instance.applicantRoles,
-        selections: instance.selections,
-      },
-      manager,
-    );
   }
   private taskKey(instance: WorkflowInstance, executionId: string) {
     return `r${instance.round}:${executionId}`;
@@ -1726,29 +1571,6 @@ export class WorkflowRuntimeService {
     fn: (manager: EntityManager) => Promise<R>,
   ): Promise<R> {
     return this.ledger.transaction(fn).catch(workflowFailure);
-  }
-  private async cancelOrphanTimer(
-    id: string,
-    claimToken: string,
-    manager: EntityManager,
-  ) {
-    const row = await this.repos
-      .for(WorkflowTimer)
-      .query('r', manager)
-      .andWhere('r.id = :id', { id })
-      .setLock('pessimistic_write')
-      .getOne();
-    if (row?.status === 'claimed' && row.claimToken === claimToken)
-      await this.repos.for(WorkflowTimer).update(
-        [id],
-        {
-          status: 'cancelled',
-          claimToken: null,
-          claimedUntil: null,
-          lastError: '关联实例或待办已不存在，计时器已取消',
-        },
-        manager,
-      );
   }
   private currentUser() {
     const ctx = this.context.current();

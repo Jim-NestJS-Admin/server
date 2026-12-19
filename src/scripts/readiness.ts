@@ -147,6 +147,22 @@ export function boundaries(server: string, changes: string[] = []) {
   const cyclic = cyclicAreas(edges),
     valueCycles = cyclicAreas(values),
     paths = fileCycles(files);
+  // 两个目录都参与循环并不代表它们之间的每条边都在环上，必须存在返回路径。
+  const back = new Map(
+    valueCycles.map((module) => [module, incoming([module], values)]),
+  );
+  const cycleEdges: { from: string; to: string }[] = [];
+  for (const [from, targets] of files) {
+    const a = area(from);
+    if (!a || !back.has(a)) continue;
+    for (const to of targets) {
+      const b = area(to);
+      if (b && a !== b && back.get(b)?.has(a)) cycleEdges.push({ from, to });
+    }
+  }
+  cycleEdges.sort(
+    (a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to),
+  );
   const missing = changes.filter((k) => !imports.has(k));
   const affected = [
     ...incoming(
@@ -169,6 +185,8 @@ export function boundaries(server: string, changes: string[] = []) {
       affected,
     }),
     valueCycles,
+    cycleEdges: cycleEdges.slice(0, 50),
+    cycleEdgesTruncated: cycleEdges.length > 50,
     fileCycles: paths.slice(0, 20),
     fileCyclesTruncated: paths.length > 20,
     duplicateGroups: duplicates.length,

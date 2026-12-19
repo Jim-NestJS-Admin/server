@@ -163,8 +163,8 @@ export function runJim(argv: string[], server = process.cwd()) {
     return upgradePair(server, rest[0], rest[1]);
   if (cmd === 'compare-business' && rest.length === 2)
     return compareBusiness(
-      JSON.parse(readFileSync(rest[0], 'utf8')),
-      JSON.parse(readFileSync(rest[1], 'utf8')),
+      JSON.parse(readFileSync(rest[0], 'utf8').replace(/^\uFEFF/, '')),
+      JSON.parse(readFileSync(rest[1], 'utf8').replace(/^\uFEFF/, '')),
     );
   if (cmd === 'delivery') {
     const { values } = parseArgs({
