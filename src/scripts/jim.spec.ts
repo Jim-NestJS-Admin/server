@@ -128,6 +128,11 @@ it('初始化只导出两个仓库的已跟踪源码，预览、目录保护和�
   );
   const demo = join(root, 'configured');
   const setup = runJim(['init', demo, '--setup', '--apply'], server);
+  for (const dir of [target, demo]) {
+    const instructions = readFileSync(join(dir, 'START.md'), 'utf8');
+    expect(instructions).toMatch(/pnpm build[\s\S]+pnpm jim doctor/);
+    expect(instructions).toContain('Skip documentation checks');
+  }
   const vars = readFileSync(join(demo, 'server/.env'), 'utf8');
   const creds = bootstrapCredentials(parseEnv(vars));
   expect(creds.password.length).toBeGreaterThanOrEqual(32);
