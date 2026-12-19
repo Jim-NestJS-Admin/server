@@ -131,10 +131,13 @@ export class McpService {
         );
     }
   }
+  private billingMonth() {
+    return new Date().toISOString().slice(0, 7);
+  }
   async budget(identity: OAuthDelegation) {
     await this.db.transaction(async (manager) => {
       const limit = await this.quota.mcpCallLimit(identity.tenantId, manager),
-        month = new Date().toISOString().slice(0, 7);
+        month = this.billingMonth();
       const usage = await this.repos
         .for(McpUsage)
         .query('u', manager)

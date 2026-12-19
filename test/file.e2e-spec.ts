@@ -13,6 +13,7 @@ import { AllowAllPermissionSource } from './support/test-auth.js';
 import { FileModule } from '../src/modules/file/file.module.js';
 import type { FilePrincipal } from '../src/modules/file/file.ports.js';
 import { BlobStore } from '../src/modules/file/storage/blob-store.js';
+import { FileStorageQuota } from '../src/modules/file/file.ports.js';
 import { TenantQuotaService } from '../src/modules/tenant/service/tenant-quota.service.js';
 
 /** 只在独立测试库执行；身份头只供测试认证，不进入生产模块。 */
@@ -79,6 +80,7 @@ describe('T09 数据库目录与上传下载', () => {
     app = mod.createNestApplication();
     configureApp(app);
     await app.init();
+    expect(app.get(FileStorageQuota)).toBe(app.get(TenantQuotaService));
     ds = app.get(DataSource);
     const [{ db }] = await ds.query('SELECT DATABASE() db');
     expect(db).toMatch(/_test$/);

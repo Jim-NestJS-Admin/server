@@ -4,9 +4,90 @@ import { migrationClass } from '../core/plugin-contract.js';
 import { stableStringify } from '../core/swagger/swagger.js';
 import {
   validateSpec,
+  specToConfig,
   type ModuleSpec,
   type SpecField,
 } from '../modules/codegen/module-spec.js';
+
+import { tableDefinition } from '../modules/codegen/table-definition.js';
+
+// 仅比较本次新增列。actual 来自隔离库元数据，null 表示列尚不存在。
+const observation = z
+  .object({
+    migration: z.string().min(1).max(255),
+    table: z.string().min(1).max(64),
+    column: z.string().min(1).max(64),
+    actual: z
+      .object({ type: z.string().min(1).max(80), nullable: z.boolean() })
+      .strict()
+      .nullable(),
+  })
+  .strict();
+
+function inspectColumns(
+  spec: ModuleSpec,
+  additions: string[],
+  registered: string[],
+  applied: string[],
+  rows: z.infer<typeof observation>[],
+  conflicts: string[],
+) {
+  const config = specToConfig(spec);
+  const observed = new Set<string>();
+  const byTable = [config, ...(config.children ?? [])];
+  for (const row of rows) {
+    const table = byTable.find((t) => t.table === row.table);
+    const field = table?.fields.find((f) => f.column === row.column);
+    const key = row.table + '.' + row.column;
+    const index = registered.indexOf(row.migration);
+    const stem = row.table.replace(/(^|_)([a-z0-9])/g, (_m, _p, c: string) =>
+      c.toUpperCase(),
+    );
+    if (index < 0) conflicts.push('audit:registration');
+    if (
+      !table ||
+      !field ||
+      observed.has(key) ||
+      !additions.includes('add:' + row.table + '.' + field.name) ||
+      index < 0 ||
+      !row.migration.slice(14).startsWith('Update' + stem + '-')
+    ) {
+      conflicts.push('schema:evidence');
+      continue;
+    }
+    observed.add(key);
+    const done = applied.includes(migrationClass(row.migration));
+    if (!row.actual) {
+      if (done) conflicts.push('schema:missing:' + key);
+      continue;
+    }
+    if (!done) conflicts.push('schema:unrecorded:' + key);
+    const col = tableDefinition(
+      { ...table, options: config.options },
+      'foreignKey' in table ? table.foreignKey : undefined,
+      table === config ? config.tree?.parentField : undefined,
+    ).columns!.find((c) => c.name === row.column)!;
+    const type =
+      col.type === 'boolean'
+        ? 'tinyint(1)'
+        : String(col.type) +
+          (col.length
+            ? '(' + col.length + ')'
+            : col.precision != null
+              ? '(' +
+                col.precision +
+                (col.scale != null ? ',' + col.scale : '') +
+                ')'
+              : '') +
+          (col.unsigned ? ' unsigned' : '');
+    if (
+      row.actual.type.toLowerCase() !== type ||
+      row.actual.nullable !== !!col.isNullable
+    )
+      conflicts.push('schema:mismatch:' + key);
+  }
+  if (observed.size !== additions.length) conflicts.push('schema:incomplete');
+}
 
 const release = z
   .string()
@@ -34,6 +115,15 @@ export const upgradeInput = z
           .min(1),
       })
       .optional(),
+    audit: z
+      .object({
+        component: z.string(),
+        checks: z.object({
+          migrations: z.boolean(),
+          package: z.boolean().nullable(),
+        }),
+      })
+      .optional(),
     history: z
       .object({
         registered: z
@@ -44,8 +134,8 @@ export const upgradeInput = z
                 /^\d{13}-(?:Create[A-Za-z0-9]+|Update[A-Za-z0-9]+-[0-9a-f]{10})\.ts$/,
               ),
           )
-          .min(1)
           .max(500),
+        observed: z.array(observation).max(500).optional(),
         applied: z
           .array(z.string().regex(/^(?:Create|Update)[A-Za-z0-9]+\d{13}$/))
           .max(500),
@@ -58,7 +148,7 @@ export const upgradeInput = z
 
 /** 只读比较。文件状态取自现有生成器预览，绝不签发写令牌或执行迁移。 */
 export function planUpgrade(input: unknown) {
-  const { before, after, preview, check, versions, history } =
+  const { before, after, preview, check, versions, history, audit } =
     upgradeInput.parse(input);
   for (const spec of [before, after]) {
     if (validateSpec(spec).length) throw Error('请先校验新旧规格');
@@ -194,10 +284,45 @@ export function planUpgrade(input: unknown) {
     remaining = registered.slice(applied.length);
     if (check && remaining.length) conflicts.push('history:pending');
   }
+  const issues: string[] = [];
+  if (audit && audit.component !== to.moduleName + '/' + to.businessName)
+    throw Error('审计与目标模块不符');
+  if (audit?.checks.package !== true)
+    issues.push(
+      audit?.checks.package === false ? 'grants_missing' : 'grants_unknown',
+    );
+  if (audit?.checks.package === false) conflicts.push('audit:grants');
+  if (audit?.checks.migrations === false || history?.registered.length === 0)
+    conflicts.push('audit:registration');
+  if (history?.observed)
+    inspectColumns(
+      to,
+      migrations,
+      history.registered,
+      history.applied,
+      history.observed,
+      conflicts,
+    );
+  if (!history) issues.push('history_unknown');
+  if (!history?.observed && migrations.length) issues.push('schema_unknown');
+  if (
+    conflicts.some((c) => c === 'audit:registration' || c === 'history:tables')
+  )
+    issues.push('registration');
+  if (conflicts.some((c) => ['history:order', 'history:diverged'].includes(c)))
+    issues.push('diverged');
+  if (conflicts.some((c) => c.startsWith('schema:'))) issues.push('schema');
+  if (remaining?.length) issues.push('pending');
+  if (conflicts.length) issues.push('blocked');
   const valid = !conflicts.length;
   return {
     valid,
     minimumBump,
+    diagnostics: {
+      scope: 'offline',
+      module: to.moduleName + '/' + to.businessName,
+      issues,
+    },
     versions,
     rollback:
       migrations.length || minimumBump === 'major'
@@ -215,6 +340,7 @@ export function planUpgrade(input: unknown) {
           ...(versions ? { versions } : {}),
           files: preview?.files,
           ...(history ? { history } : {}),
+          ...(audit ? { audit } : {}),
         }),
       )
       .digest('hex'),

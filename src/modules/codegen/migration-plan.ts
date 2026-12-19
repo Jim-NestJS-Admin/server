@@ -76,6 +76,16 @@ function renderIncremental(
         : (action.kind === 'createIndex') !== down
           ? `await q.createIndex(${quoted}, new TableIndex(${JSON.stringify(action.index)}));`
           : `await q.dropIndex(${quoted}, ${JSON.stringify(action.index.name)});`;
+  const addedColumns = actions.flatMap((action) =>
+    action.kind === 'addColumn' ? [action.column.name] : [],
+  );
+  const guard = addedColumns.length
+    ? `const table = await q.getTable(${quoted});
+    if (!table) throw new Error('导入表不存在，请重新预览迁移');
+    for (const name of ${JSON.stringify(addedColumns)}) {
+      if (table.findColumnByName(name)) throw new Error('新增列已存在，请先核对迁移记录和备份：' + name);
+    }`
+    : `if (!(await q.hasTable(${quoted}))) throw new Error('导入表不存在，请重新预览迁移');`;
   const imports = [
     ...(actions.some((a) => a.kind === 'addColumn' || a.kind === 'changeColumn')
       ? ['TableColumn']
@@ -91,7 +101,7 @@ function renderIncremental(
 import { ${imports.join(', ')}, type MigrationInterface, type QueryRunner } from 'typeorm';
 export class ${name} implements MigrationInterface {
   async up(q: QueryRunner): Promise<void> {
-    if (!(await q.hasTable(${quoted}))) throw new Error('导入表不存在，请重新预览迁移');
+    ${guard}
 ${actions.map((a) => `    ${statement(a, false)}`).join('\n')}
   }
   async down(q: QueryRunner): Promise<void> {

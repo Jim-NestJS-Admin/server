@@ -53,3 +53,5 @@ description: 在 Jim NestJS Admin 中从需求或已有表设计、预览、生�
 升级已登记巡检时，对照 `jim upgrade` 和 `plan_upgrade` 的摘要与迁移顺序，保留手改。用 `jim sync` 预览 Create 与 Update 登记，迁移单独确认。核对双语标题、旧数据、旧快照和重复预览。代码回退与数据恢复分开决策。
 
 从 V2 升级到 V3，跟随双语指南核对 `--history` 与 `plan_upgrade.history`。模块状态往返后验证声明字节不变，真实手改仍须停下复核。
+
+参照双语指南，核对 `history.observed` 与 `--audit`。列已存在而未记账时停止重放，从独立备份恢复。将报告的 `diagnostics` 与向导预览步骤对照，离线检查不授予权限。

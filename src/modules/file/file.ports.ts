@@ -1,6 +1,15 @@
 import { BusinessException } from '../../core/exceptions/business.exception.js';
 import { ErrorCode } from '../../core/exceptions/error-code.js';
 
+/** 文件写入仅依赖事务内的存储配额检查，由租户模块提供实现。 */
+export abstract class FileStorageQuota {
+  abstract assertStorage(
+    tenantId: string,
+    addBytes: number,
+    manager: import('typeorm').EntityManager,
+  ): Promise<void>;
+}
+
 export type FileAction = 'upload' | 'read';
 export interface FilePrincipal {
   tenantId: string;

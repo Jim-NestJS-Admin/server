@@ -57,3 +57,9 @@ description: 在 Jim NestJS Admin 中给已有 CRUD 单据接入审批或审查�
 复验重启投递时，先执行 `pnpm build`，再跑完整浏览器专项。专项进程退出后保留原本机 MySQL、Redis 地址、独立端口、凭据和 `DB_TEST_NAME`，不要重新初始化数据。在 `server` 设置 `JIM_INSPECTION_RECOVERY=1`，依次执行 `node test/inspection-recovery.mjs resume` 和 `node test/inspection-recovery.mjs repeat`。两个进程都禁用自动同步表结构和外部投递。核对首次消费 4 条待发事件，再次启动不重复生成回执或站内信。结束后清除开关。
 
 巡检专项同时检查人工审批与过期计时器认领竞争、重复办理、重新创建通知工作器后的发件箱消费及站内信去重。另在已用临时凭据初始化的本机导出项目中，保留 `BOOTSTRAP_PASSWORD`，显式设置独立端口和 `JIM_INSPECTION_SESSION=1`，按模块启停步骤执行 `node test/inspection-state.mjs STATE`。检查当前账号的菜单、九个权限及实际路由。跨重启对照改用 `node test/inspection-session.mjs`，保持该进程运行。另一终端逐轮构建和同步菜单，每轮完成后在首个终端依次输入 enabled、disabled、archived、archived、enabled。父进程只在内存保留首次登录会话。若出现 expired，只能说明会话过期，应重新登录复验。
+
+### 并行通知与授权边界
+
+在仅本机可访问的导出项目，先构建并跑完整双语巡检。保留同一专用测试库、Redis 和 `JIM_INSPECTION_RECOVERY=1`。要复验进程中断，直接执行 `node test/inspection-recovery.mjs race`，随后执行 `node test/inspection-recovery.mjs repeat`。race 替代首次 resume，已消费过的夹具需重新生成。子进程在站内信写入但未提交时退出，再模拟投递租约提交后退出。主进程验证回滚、跨租户不可见、过期接管、两次认领和一次本机接收。测试替身不会发出外部消息。结束后移除开关并关闭专用服务。
+
+巡检专项输出 T243。切换组织后，已有 PKCE 授权仍按签发组织和当前字段权限读取。仅替换计费月份，令牌时钟保持真实。两个月分别并发争取最后一次额度，核对重试、资源权限收回和 MCP 资格撤销后的拒绝与用量。核对请求 SQL 计数和 QueryRunner 释放。独立界面回归可在配置好 Playwright 的 admin 中执行 `node test/upgrade.browser.mjs`。

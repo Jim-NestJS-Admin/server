@@ -95,3 +95,72 @@ it('按模块对照迁移历史，识别缺口、乱序、跨模块文件和待�
   );
   expect(compare(applied).digest).not.toBe(pending.digest);
 });
+it('逐列对照登记、执行与结构，已生效但未记账的 DDL 不得重放', () => {
+  const after = structuredClone(before);
+  after.fields.push({
+    property: 'alias',
+    column: 'alias',
+    type: 'string',
+    label: '别名',
+    length: 30,
+    nullable: true,
+  });
+  const migration = '1866886546294-UpdatePurchasingSupplier-abc1234567.ts';
+  const registered = ['1866886546292-CreatePurchasingSupplier.ts', migration];
+  const applied = [
+    'CreatePurchasingSupplier1866886546292',
+    'UpdatePurchasingSupplierabc12345671866886546294',
+  ];
+  const column = {
+    migration,
+    table: after.tableName,
+    column: 'alias',
+    actual: { type: 'varchar(30)', nullable: true },
+  };
+  const audit = {
+    component: after.moduleName + '/' + after.businessName,
+    checks: { migrations: true, package: null },
+  };
+  const run = (actual: typeof column.actual | null, done = true) =>
+    planUpgrade({
+      before,
+      after,
+      audit,
+      history: {
+        registered,
+        applied: applied.slice(0, done ? 2 : 1),
+        observed: [{ ...column, actual }],
+      },
+    });
+  const partial = run(column.actual, false);
+  expect(partial.valid).toBe(false);
+  expect(partial.diagnostics.issues).toEqual([
+    'grants_unknown',
+    'schema',
+    'pending',
+    'blocked',
+  ]);
+  expect(partial.next).not.toContain('verify_migration');
+  expect(run(null, false).valid).toBe(true);
+  expect(run(null).valid).toBe(false);
+  expect(run({ ...column.actual, type: 'varchar(10)' }).valid).toBe(false);
+  expect(run({ ...column.actual, nullable: false }).valid).toBe(false);
+  expect(run(column.actual).valid).toBe(true);
+  expect(
+    planUpgrade({
+      before,
+      after,
+      history: { registered, applied, observed: [] },
+    }).valid,
+  ).toBe(false);
+  expect(
+    planUpgrade({
+      before,
+      after,
+      audit: { ...audit, checks: { migrations: false, package: false } },
+    }).diagnostics.issues,
+  ).toEqual(expect.arrayContaining(['grants_missing', 'registration']));
+  expect(() =>
+    planUpgrade({ before, after, audit: { ...audit, component: 'other/key' } }),
+  ).toThrow();
+});

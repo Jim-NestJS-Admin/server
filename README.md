@@ -374,3 +374,37 @@ pnpm jim upgrade v2.json v3.json --from 1.1.0 --to 1.2.0 --preview preview.json 
 巡检专项同时检查人工审批与过期计时器认领竞争、重复办理、重新创建通知工作器后的发件箱消费及站内信去重。另在已用临时凭据初始化的本机导出项目中，保留 `BOOTSTRAP_PASSWORD`，显式设置独立端口和 `JIM_INSPECTION_SESSION=1`，按模块启停步骤执行 `node test/inspection-state.mjs STATE`。检查当前账号的菜单、九个权限及实际路由。跨重启对照改用 `node test/inspection-session.mjs`，保持该进程运行。另一终端逐轮构建和同步菜单，每轮完成后在首个终端依次输入 enabled、disabled、archived、archived、enabled。父进程只在内存保留首次登录会话。若出现 expired，只能说明会话过期，应重新登录复验。
 
 独立库中临时设置 `JIM_BUSINESS_BOUNDARY=1` 后执行 `pnpm test:e2e test/stage6-smoke.e2e-spec.ts -t T236 --disableConsoleIntercept`。仅在已授权的计费回调内控制日期。核对跨 UTC 月界两个窗口各消费最后一个额度，重试不超额，其他租户计数不变。撤权竞争中区分在途请求和撤权完成后的新请求。报告仅代表两批计费操作的观测值。
+
+### 核对新增列与迁移记录
+
+在导出项目的 server 中构建后执行。第一条命令未传 `--grants`，可能返回 1。继续前核实生成了当前模块的有效审计 JSON，逐项检查 `checks`。
+
+```sh
+node dist/scripts/jim.js audit v3.json --approval > audit.json
+node dist/scripts/jim.js upgrade v2.json v3.json --history history.json --audit audit.json > report.json
+```
+
+在 `history.json` 的 `registered`、`applied` 旁可增加 `observed` 数组。每个新增列写一项，迁移文件名以本次登记为准。例中从 V2 到 V3 只新增明细备注。
+
+```json
+{
+  "table": "equipment_line",
+  "column": "remark",
+  "migration": "1866886546296-UpdateEquipmentLine-48378d3b48.ts",
+  "actual": { "type": "varchar(120)", "nullable": true }
+}
+```
+
+仅在专用副本核对 `information_schema.columns` 的 `COLUMN_TYPE` 和 `IS_NULLABLE`。确定表存在而列不存在时传 `actual: null`。未查库时省略整个 `observed`。同时跨两版比较还要列出主表 location。开发 MCP 的 `plan_upgrade` 接收相同的 `history`、`audit` 对象。在向导的预览步骤展开“核对升级报告”，粘贴 CLI 的 JSON 或 MCP 的结构化报告，不含凭据和写入令牌。
+
+- `grants_unknown` 表示缺少套餐授权材料。用授权清单重新审计，另验角色及字段权限。
+- `registration`、`diverged` 分别提示登记或顺序异常。先核对真实文件、模块登记及数据库历史。
+- `pending` 提示尚未记账。若同时出现 `schema` 或 `blocked`，停止重放。列已存在但没有执行记录时会出现 `schema:unrecorded`。保留现场，在另一空副本恢复上个版本的备份，用版本化迁移续跑，重复执行应无新增。用旧版构建读取原单据、明细和审批快照并比对。
+- 新生成的增量迁移在第一条变更前核对所有待新增列。发现任一列已存在就停止，先核对备份和记账情况。旧迁移仍按原有逻辑执行。
+- 离线比较仅检查提供的材料。即使 `valid` 为真也不代表可发布。工具不会改库、补写迁移记录或授予权限。
+
+### 并行通知与授权边界
+
+在仅本机可访问的导出项目，先构建并跑完整双语巡检。保留同一专用测试库、Redis 和 `JIM_INSPECTION_RECOVERY=1`。要复验进程中断，直接执行 `node test/inspection-recovery.mjs race`，随后执行 `node test/inspection-recovery.mjs repeat`。race 替代首次 resume，已消费过的夹具需重新生成。子进程在站内信写入但未提交时退出，再模拟投递租约提交后退出。主进程验证回滚、跨租户不可见、过期接管、两次认领和一次本机接收。测试替身不会发出外部消息。结束后移除开关并关闭专用服务。
+
+巡检专项输出 T243。切换组织后，已有 PKCE 授权仍按签发组织和当前字段权限读取。仅替换计费月份，令牌时钟保持真实。两个月分别并发争取最后一次额度，核对重试、资源权限收回和 MCP 资格撤销后的拒绝与用量。核对请求 SQL 计数和 QueryRunner 释放。独立界面回归可在配置好 Playwright 的 admin 中执行 `node test/upgrade.browser.mjs`。
