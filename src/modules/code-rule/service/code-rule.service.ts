@@ -102,12 +102,13 @@ export class CodeRuleService
     this.db.subscribers.push(this.subscriber);
     this.runtime.codes = this;
   }
+  private startupCheck?: Promise<void>;
   onApplicationBootstrap() {
     if (this.config.openApiExport || !this.db.isInitialized) return;
     // 启动检查只读，放到初始化完成后的队列；不阻塞监听，不修改其他租户配置。
-    setImmediate(() => {
-      void this.auditStartup();
-    });
+    this.startupCheck = new Promise<void>((resolve) =>
+      setImmediate(resolve),
+    ).then(() => this.auditStartup());
   }
   private async auditStartup() {
     const start = Date.now();
@@ -164,7 +165,9 @@ export class CodeRuleService
       force,
     );
   }
-  onModuleDestroy() {
+  async onModuleDestroy() {
+    // 短生命周期进程可能刚启动就退出，先等只读审计结束，再释放订阅和数据库。
+    await this.startupCheck;
     const i = this.db.subscribers.indexOf(this.subscriber);
     if (i >= 0) this.db.subscribers.splice(i, 1);
   }

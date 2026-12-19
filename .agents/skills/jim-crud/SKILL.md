@@ -51,3 +51,5 @@ description: 在 Jim NestJS Admin 中从需求或已有表设计、预览、生�
 完整初始化前设置本机 `BOOTSTRAP_PASSWORD`，至少 8 位、最多 72 字节，含字母和数字，与账号不同。`BOOTSTRAP_USERNAME` 省略时为 `admin`。`jim init --setup` 在新项目生成随机密码。`jim doctor` 和 `project_doctor` 的 `bootstrap` 项只检查本机 `.env`，不会显示密码。已有账号不会被重置。初始化后可移除密码，单独迁移和菜单同步无须提供。 巡检示例的登记、菜单同步、授权和双账号审批分别验证。
 
 升级已登记巡检时，对照 `jim upgrade` 和 `plan_upgrade` 的摘要与迁移顺序，保留手改。用 `jim sync` 预览 Create 与 Update 登记，迁移单独确认。核对双语标题、旧数据、旧快照和重复预览。代码回退与数据恢复分开决策。
+
+从 V2 升级到 V3，跟随双语指南核对 `--history` 与 `plan_upgrade.history`。模块状态往返后验证声明字节不变，真实手改仍须停下复核。

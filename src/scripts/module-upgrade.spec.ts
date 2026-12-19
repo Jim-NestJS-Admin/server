@@ -48,3 +48,50 @@ it('增量规划阻断破坏性修改和手改冲突，复检必须无差异', (
   after.fields[0].unique = true;
   expect(planUpgrade(input).valid).toBe(false);
 });
+
+it('按模块对照迁移历史，识别缺口、乱序、跨模块文件和待执行增量', () => {
+  const registered = [
+    '1866886546292-CreatePurchasingSupplier.ts',
+    '1866886546294-UpdatePurchasingSupplier-abc1234567.ts',
+  ];
+  const applied = [
+    'CreatePurchasingSupplier1866886546292',
+    'UpdatePurchasingSupplierabc12345671866886546294',
+  ];
+  const input = {
+    before,
+    after: before,
+    preview: {
+      spec: before,
+      files: [{ key: 'server:entity', action: 'unchanged' }],
+    },
+  };
+  const compare = (done: string[], files = registered, check = true) =>
+    planUpgrade({
+      ...input,
+      history: { registered: files, applied: done },
+      check,
+    });
+  expect(compare(applied)).toMatchObject({
+    valid: true,
+    converged: true,
+    remainingMigrations: [],
+    databaseChanged: false,
+  });
+  const pending = compare(applied.slice(0, 1), registered, false);
+  expect(pending).toMatchObject({
+    valid: true,
+    converged: false,
+    remainingMigrations: registered.slice(1),
+  });
+  expect(pending.next).not.toContain('write_spec');
+  expect(compare([]).conflicts).toContain('history:pending');
+  expect(compare(applied.slice(1)).conflicts).toContain('history:diverged');
+  expect(
+    compare([], [registered[0], registered[1], registered[1]]).conflicts,
+  ).toContain('history:order');
+  expect(compare([], ['1866886546292-CreateOther.ts']).conflicts).toContain(
+    'history:tables',
+  );
+  expect(compare(applied).digest).not.toBe(pending.digest);
+});

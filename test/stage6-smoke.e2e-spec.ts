@@ -706,18 +706,38 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
             permission.code.startsWith('system:menu:')
           )
             continue;
+          const page =
+            process.env.JIM_INSPECTION_UI === '1'
+              ? (
+                  {
+                    'equipment:inspection:page': {
+                      title: '设备巡检单',
+                      path: '/equipment/inspection',
+                      component: 'equipment/inspection',
+                    },
+                    'workflow:instance:page': {
+                      title: '审批工作台',
+                      path: '/workflow/instance',
+                      component: 'workflow/workbench',
+                    },
+                  } as Record<
+                    string,
+                    { title: string; path: string; component: string }
+                  >
+                )[permission.code]
+              : undefined;
           menuIds.push(
             await repos.for(SystemMenu).insert(
               {
-                type: 'button',
+                type: page ? 'page' : 'button',
                 scope: 'tenant',
-                title: permission.code,
-                path: '',
-                component: null,
+                title: page?.title ?? permission.code,
+                path: page?.path ?? '',
+                component: page?.component ?? null,
                 permission: permission.code,
                 parentId: null,
                 rank: 0,
-                hidden: true,
+                hidden: !page,
                 keepAlive: false,
               },
               manager,
@@ -6389,7 +6409,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
   }, 20000);
   // 仅在按内置 inspection.json 生成并登记的独立项目运行，使用套件的隔离租户和登录会话。
   it.runIf(process.env.JIM_INSPECTION_E2E === '1')(
-    'T218 T224 T225 生成巡检单的双账号审批、组织权限与撤权',
+    'T218 T224 T225 T231 T232 巡检双账号审批、超时竞争与通知恢复',
     async () => {
       const token = tokens[0],
         source = 'equipment/inspection';
@@ -6428,6 +6448,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
                   empty: 'stop',
                   skipRepeated: false,
                   rejectTo: 'applicant',
+                  timeout: { minutes: 60, action: 'remind' },
                 },
               ],
             },
@@ -6494,8 +6515,99 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       expect(await snapshot(before)).toEqual(saved);
       expect((await snapshot(after)).inspector).toBe('复检');
       const review = await task(after);
-      await post('workflow/task/approve', peerToken, review).expect(200);
+      // T232 模拟调度实例认领后退出。过期租约由下一轮扫描接管，与人工办理并发。
+      const within = <T>(fn: () => Promise<T>) =>
+        context.run({ tenantId: tenants[0] }, fn);
+      const expired = new Date(Date.now() - 60000);
+      const timerForReview = () =>
+        repos
+          .for(WorkflowTimer)
+          .query('r')
+          .andWhere('r.taskId=:id', { id: review.id })
+          .getOneOrFail();
+      await within(async () => {
+        const timer = await timerForReview();
+        await repos
+          .for(WorkflowTask)
+          .update([review.id], { deadline: expired });
+        await repos.for(WorkflowTimer).update([timer.id], {
+          dueAt: expired,
+          status: 'claimed',
+          claimedUntil: expired,
+          claimToken: randomUUID(),
+        });
+      });
+      const scan = () =>
+        within(() => app.get(WorkflowTimerService)['scanTenant'](tenants[0]));
+      const latest = await task(after);
+      const [outcome] = await Promise.all([
+        post('workflow/task/approve', peerToken, latest),
+        scan(),
+        scan(),
+      ]);
+      expect([200, 409]).toContain(outcome.status);
+      if (outcome.status === 409) {
+        expect((await info()).approvalStatus).toBe('running');
+        await post(
+          'workflow/task/approve',
+          peerToken,
+          await task(after),
+        ).expect(200);
+      }
+      await post('workflow/task/approve', peerToken, latest).expect(409);
+      await scan();
       expect((await info()).approvalStatus).toBe('approved');
+      const events = () =>
+        repos
+          .for(WorkflowOutbox)
+          .query('o')
+          .andWhere('o.instanceId=:id', { id: after })
+          .getMany();
+      await within(async () => {
+        const timer = await timerForReview();
+        expect(['done', 'cancelled']).toContain(timer.status);
+        expect(timer.claimToken).toBeNull();
+        expect(
+          await repos
+            .for(WorkflowTask)
+            .query('t')
+            .andWhere("t.instanceId=:id AND t.status='pending'", { id: after })
+            .getCount(),
+        ).toBe(0);
+        const rows = await events();
+        expect(
+          rows.filter((r) => r.event === 'task.reminder').length,
+        ).toBeLessThanOrEqual(1);
+        expect(
+          rows.filter(
+            (r) => r.event === 'instance.approved' && r.status === 'pending',
+          ),
+        ).toHaveLength(2);
+        // 重新创建消费工作器，只保留数据库中已提交的事件。外部渠道关闭。
+        const { ModuleRef } = await import('@nestjs/core');
+        const { NotifyModule } =
+          await import('../src/modules/notify/notify.module.js');
+        const ref = app.select(NotifyModule).get(ModuleRef, { strict: true });
+        const worker = await ref.create(NotifyWorkerService);
+        try {
+          for (let i = 0; i < 3; i++) await worker['consume']();
+          const done = (await events()).filter(
+            (r) => r.event === 'instance.approved',
+          );
+          expect(done).toHaveLength(2);
+          expect(done.every((e) => e.status === 'sent')).toBe(true);
+          const applicant = done.find((e) => e.recipientId === users[0])!;
+          expect(
+            await repos
+              .for(NotifyMessage)
+              .query('m')
+              .andWhere('m.eventKey=:key', { key: applicant.eventKey })
+              .getCount(),
+          ).toBe(1);
+        } finally {
+          await worker.onModuleDestroy();
+        }
+      });
       await app.get(SessionService).revokeUser(tenants[0], peerId);
       await post(source + '/info', peerToken, { id }).expect(401);
       peerToken = await login(0, 'peer');
@@ -6984,6 +7096,142 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       expect(billed).toBe(windows.reduce((sum, w) => sum + w.success, 0));
     },
     210000,
+  );
+  it.runIf(process.env.JIM_BUSINESS_BOUNDARY === '1')(
+    'T236 MCP跨月末次额度、重试和撤权竞争',
+    async () => {
+      const { measure } = await import('./business-probe.js');
+      await setupMcpQuery();
+      const month = '2099-12',
+        next = '2100-01';
+      const original = await context.run({ tenantId: '0' }, () =>
+        repos
+          .for(TenantPackage)
+          .query('p')
+          .andWhere('p.id=:id', { id: packageId })
+          .getOneOrFail(),
+      );
+      const usage = (tenantId: string, targetMonth = month) =>
+        context.run(
+          { tenantId },
+          async () =>
+            (
+              await repos
+                .for(McpUsage)
+                .query('u')
+                .andWhere('u.month=:month', { month: targetMonth })
+                .getOne()
+            )?.calls ?? 0,
+        );
+      const setLimit = (limit: number | null) =>
+        context.run({ tenantId: '0' }, () =>
+          repos.for(TenantPackage).update([packageId], {
+            quotas: Object.assign(new TenantQuotas(), original.quotas, {
+              mcpCallsMonthly: limit,
+            }),
+          }),
+        );
+
+      const runners = new Set<ReturnType<DataSource['createQueryRunner']>>();
+      const old = await usage(tenants[0]),
+        fresh = await usage(tenants[0], next);
+      expect([old, fresh]).toEqual([0, 0]);
+      try {
+        await setLimit(1);
+        // 仅在受权回调内部控制 Date，避免伪造或延长令牌有效期。
+        const sample = await app
+          .get(OAuthRuntimeService)
+          .withDelegation(mcpToken, audience, async (identity) => {
+            const budget = () => app.get(McpService).budget(identity);
+            let index = 0;
+            vi.useFakeTimers({ toFake: ['Date'] });
+            try {
+              return await measure(
+                db,
+                async () => {
+                  vi.setSystemTime(
+                    new Date(
+                      index++ === 0
+                        ? '2099-12-31T23:59:59.999Z'
+                        : '2100-01-01T00:00:00.000Z',
+                    ),
+                  );
+                  const result = await Promise.allSettled([budget(), budget()]);
+                  expect(
+                    result.filter((r) => r.status === 'fulfilled'),
+                  ).toHaveLength(1);
+                  const error = result.find((r) => r.status === 'rejected');
+                  expect(error?.reason.message).toContain('MCP月度调用上限');
+                  await expect(budget()).rejects.toThrow('MCP月度调用上限');
+                },
+                2,
+                runners,
+              );
+            } finally {
+              vi.useRealTimers();
+            }
+          });
+        expect(runners.size).toBeGreaterThan(0);
+        expect([...runners].every((r) => r.isReleased)).toBe(true);
+        for (const bucket of [month, next]) {
+          expect(await usage(tenants[0], bucket)).toBe(1);
+          expect(await usage(tenants[1], bucket)).toBe(0);
+        }
+        await setLimit(null);
+        const grants = await http()
+          .get('/admin/oauth/grant/mine')
+          .set('Authorization', 'Bearer ' + tokens[0])
+          .expect(200);
+        const grant = grants.body.data.list.find(
+          (g: { clientId: string }) => g.clientId === oauthClientId,
+        );
+
+        const query = async () => {
+          const r = await http()
+            .post('/mcp')
+            .set('Authorization', 'Bearer ' + mcpToken)
+            .set('Accept', 'application/json, text/event-stream')
+            .send({
+              jsonrpc: '2.0',
+              id: randomUUID(),
+              method: 'tools/call',
+              params: { name: 'list_resources', arguments: {} },
+            });
+          if (r.status === 401) {
+            expect(r.body.error).toBe('invalid_token');
+            return 'denied';
+          }
+          expect(r.status).toBe(200);
+          const line = r.text
+            .split('\n')
+            .findLast((s) => s.startsWith('data: '));
+          const reply = line ? JSON.parse(line.slice(6)) : r.body;
+          expect(reply.result).toBeDefined();
+          expect(reply.result.isError).not.toBe(true);
+          return 'success';
+        };
+        const [raced] = await Promise.all([
+          Promise.all([query(), query()]),
+          post('oauth/grant/revoke-mine', tokens[0], { id: grant.id }).expect(
+            200,
+          ),
+        ]);
+        const after = await Promise.all([query(), query()]);
+        expect(after).toEqual(['denied', 'denied']);
+        process.stdout.write(
+          'JIM_BOUNDARY ' +
+            JSON.stringify({ sample, runners: runners.size, raced, after }) +
+            '\n',
+        );
+      } finally {
+        await context.run({ tenantId: '0' }, () =>
+          repos
+            .for(TenantPackage)
+            .update([packageId], { quotas: original.quotas }),
+        );
+      }
+    },
+    30000,
   );
   async function setupMcpQuery() {
     const challenge = await http().post('/mcp').send({}).expect(401);
