@@ -30,7 +30,7 @@ description: 在 Jim NestJS Admin 中从需求或已有表设计、预览、生�
 
 ## 从规划到验收
 
-先在 server 构建，运行 `node dist/scripts/codegen-mcp.js --offline`。用 module_dependencies 展开依赖，search_guide 和 read_guide 查询[本地中文指南](references/guide.zh.md)或[英文指南](references/guide.en.md)。区分 version（指南摘要）和 contract（本地 OpenAPI 摘要），缺契约先报告。inspect_module 与 CLI 的 `jim plan` 共用 installation.steps。离线模式不提供 preview_spec、write_spec 或命令执行。写入后先调用 preview_install，再从 server 运行 pnpm jim install spec.json。核对摘要及三个登记文件后，才用相同参数加 --apply <digest>。--requires area/item 声明其他已安装组件，--disable 停用且保留数据。重建前后端再重启。数据库迁移、菜单同步和授权独立确认。
+先在 server 构建，运行 `node dist/scripts/codegen-mcp.js --offline`。用 module_dependencies 展开依赖，search_guide 和 read_guide 查询[本地中文指南](references/guide.zh.md)或[英文指南](references/guide.en.md)。区分 version（指南摘要）和 contract（本地 OpenAPI 摘要），缺契约先报告。inspect_module 与 CLI 的 `jim plan` 共用 installation.steps。离线模式不提供 validate_spec、preview_spec、write_spec 或命令执行。核对本机开发库与生成目录，在 NODE_ENV=development、CODEGEN_ENABLED=true 下去掉 --offline 并重连。写入后核对生成的 .jim.json，通过 preview_module_sync 和 pnpm jim sync 检查整批影响，确认后使用 pnpm jim sync --apply DIGEST。没有声明的旧模块才先调用 preview_install，再从 server 运行 pnpm jim install spec.json。核对摘要及三个登记文件后，才用相同参数加 --apply <digest>。--requires area/item 声明其他已安装组件，--disable 停用且保留数据。重建前后端再重启。数据库迁移、菜单同步和授权独立确认。
 
 在可信开发项目中再用完整 stdio，核对 preview_spec 冲突、指纹和授权后才能 write_spec。run_checks 执行前后端固定脚本，失败时本地复查。跳过、缺少证据、未运行端到端或浏览器时不要宣称已全部验收。
 
@@ -41,3 +41,7 @@ description: 在 Jim NestJS Admin 中从需求或已有表设计、预览、生�
 核对 `server/src/scripts/module-upgrade.ts`。明细检查 documents 下的 lines 翻译，保留项目自定义文案。
 
 用 [巡检规格](references/inspection.json) 预览非金额单据，核对公开必填字段、快照和禁止自审。用 `pnpm jim review` 查看分级建议，再用 inspect_impact 复核实际文件影响。
+
+## 独立项目的复查顺序
+
+先看 `jim review` 的 cycleEdges 与 fileCycles，再检查 `jim profile` 的 fileCenter。停用接口会保留内部附件服务。执行获准的 verify 或 run_checks 后，核对每项 durationMs、reason 和 exitCode。单例超时与子进程超时分开定位，不回传原始日志。静态登记通过后，另验启动、菜单、字典和角色隔离。

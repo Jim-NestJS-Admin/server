@@ -6405,6 +6405,12 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       const { measure } = await import('./business-probe.js');
       const { compareBusiness } =
         await import('../src/scripts/business-metrics.js');
+      // 并发时共用稳定的本机监听端口，避免 Supertest 单个请求结束时关闭临时监听。
+      if (
+        process.env.JIM_BUSINESS_PAIRS === '1' &&
+        !app.getHttpServer().listening
+      )
+        await app.listen(0, '127.0.0.1');
       await setupMcpQuery();
       for (let i = 0; i < 20; i++) await parameter();
       const page = (path: string, size: number) => async () => {
@@ -6416,38 +6422,49 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         if (path === 'system/parameter')
           expect(res.body.data.list).toHaveLength(size);
       };
+      const queryMcp = async () => {
+        const res = await http()
+          .post('/mcp')
+          .set('Authorization', 'Bearer ' + mcpToken)
+          .set('Accept', 'application/json, text/event-stream')
+          .send({
+            jsonrpc: '2.0',
+            id: randomUUID(),
+            method: 'tools/call',
+            params: {
+              name: 'query',
+              arguments: {
+                resource: 'system.parameter',
+                input: { page: 1, size: 5 },
+              },
+            },
+          })
+          .expect(200);
+        const event = res.text
+          .split('\n')
+          .findLast((line) => line.startsWith('data: '));
+        const message = event ? JSON.parse(event.slice(6)) : res.body;
+        expect(JSON.parse(message.result.content[0].text).list).toHaveLength(5);
+      };
+      const list = page('system/parameter', 20);
+      const tasks = page('workflow/task', 20);
+      const { measurePairs } = await import('./business-probe.js');
       const stats = {
         scope: 'isolated-business-v1',
         crudOne: await measure(db, page('system/parameter', 1)),
-        crudPage: await measure(db, page('system/parameter', 20)),
-        workflow: await measure(db, page('workflow/task', 20)),
-        mcp: await measure(db, async () => {
-          const res = await http()
-            .post('/mcp')
-            .set('Authorization', 'Bearer ' + mcpToken)
-            .set('Accept', 'application/json, text/event-stream')
-            .send({
-              jsonrpc: '2.0',
-              id: randomUUID(),
-              method: 'tools/call',
-              params: {
-                name: 'query',
-                arguments: {
-                  resource: 'system.parameter',
-                  input: { page: 1, size: 5 },
-                },
-              },
-            })
-            .expect(200);
-          const event = res.text
-            .split('\n')
-            .findLast((line) => line.startsWith('data: '));
-          const message = event ? JSON.parse(event.slice(6)) : res.body;
-          expect(JSON.parse(message.result.content[0].text).list).toHaveLength(
-            5,
-          );
-        }),
+        crudPage: await measure(db, list),
+        workflow: await measure(db, tasks),
+        mcp: await measure(db, queryMcp),
         login: await measure(db, () => login(0, 'peer'), 3),
+        ...(process.env.JIM_BUSINESS_PAIRS === '1'
+          ? {
+              pairs: {
+                crudPage: await measurePairs(db, list),
+                workflow: await measurePairs(db, tasks),
+                mcp: await measurePairs(db, queryMcp),
+              },
+            }
+          : {}),
       };
       process.stdout.write('JIM_BUSINESS ' + JSON.stringify(stats) + '\n');
       expect(compareBusiness(stats, stats).valid).toBe(true);

@@ -62,6 +62,12 @@ export function profile(server: string, requested?: string[], apply?: string) {
       digest,
       applied: apply !== undefined,
       requiresRestart: true,
+      runtimeVerified: false,
+      // file 仅控制三个对外控制器，不删除附件服务或历史文件。
+      fileCenter: {
+        endpoints: plan.order.includes('file'),
+        internalStorage: true,
+      },
     };
   } finally {
     if (apply !== undefined) unlinkSync(lock);

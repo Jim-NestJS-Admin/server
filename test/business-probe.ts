@@ -47,3 +47,25 @@ export async function measure(
     slowQueries,
   };
 }
+
+/** 按整批测量，两个请求都结束后才重置查询计数，失败也要等待另一请求释放。 */
+export async function measurePairs(
+  db: DataSource,
+  request: () => Promise<unknown>,
+) {
+  const { requests, maxQueries, ...timings } = await measure(
+    db,
+    async () => {
+      const results = await Promise.allSettled([request(), request()]);
+      for (const item of results)
+        if (item.status === 'rejected') throw item.reason;
+    },
+    5,
+  );
+  return {
+    concurrency: 2,
+    batches: requests,
+    maxBatchQueries: maxQueries,
+    ...timings,
+  };
+}
