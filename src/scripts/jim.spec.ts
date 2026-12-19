@@ -1,3 +1,6 @@
+import { bootstrapCredentials } from './bootstrap-credentials.js';
+import { projectDoctor } from './project-doctor.js';
+import { parseEnv } from 'node:util';
 import { auditModule } from './module-audit.js';
 import { supplier } from './codegen-guide.js';
 import { modulePlan } from './module-plan.js';
@@ -125,7 +128,17 @@ it('初始化只导出两个仓库的已跟踪源码，预览、目录保护和�
   );
   const demo = join(root, 'configured');
   const setup = runJim(['init', demo, '--setup', '--apply'], server);
+  for (const dir of [target, demo]) {
+    const instructions = readFileSync(join(dir, 'START.md'), 'utf8');
+    expect(instructions).toMatch(/pnpm build[\s\S]+pnpm jim doctor/);
+    expect(instructions).toContain('Skip documentation checks');
+  }
   const vars = readFileSync(join(demo, 'server/.env'), 'utf8');
+  const creds = bootstrapCredentials(parseEnv(vars));
+  expect(creds.password.length).toBeGreaterThanOrEqual(32);
+  const doctor = projectDoctor(join(demo, 'server'));
+  expect(doctor.bootstrap.status).toBe('pass');
+  expect(JSON.stringify([setup, doctor])).not.toContain(creds.password);
   const key = vars.match(/^AUTH_TOTP_KEY=([0-9a-f]{64})$/m)?.[1];
   expect(key).toBeTruthy();
   expect(JSON.stringify(setup)).not.toContain(key!);
@@ -361,4 +374,24 @@ it('无 Git 历史不能通过工作区检查', () => {
       }),
     ]),
   });
+});
+
+it('完整初始化拒绝缺失、弱口令、同名和超长凭据，错误不带配置值', () => {
+  for (const password of [
+    undefined,
+    '',
+    'weak',
+    'lettersOnly',
+    'operator7',
+    'A1' + '界'.repeat(24),
+  ]) {
+    const run = () =>
+      bootstrapCredentials({
+        BOOTSTRAP_USERNAME: 'Operator7',
+        BOOTSTRAP_PASSWORD: password,
+      });
+    expect(run).toThrow('BOOTSTRAP_PASSWORD');
+    if (password) expect(run).not.toThrow(password);
+  }
+  expect(projectDoctor('missing-server').bootstrap.status).toBe('fail');
 });

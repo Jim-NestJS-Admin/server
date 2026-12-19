@@ -1,3 +1,4 @@
+import { bootstrapCredentials } from './bootstrap-credentials.js';
 import 'reflect-metadata';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -123,6 +124,17 @@ export function projectDoctor(server: string, audit?: Audit) {
   }
   return {
     node: process.version,
+    // 独立提示。已初始化的环境可移除凭据，不影响运行就绪判断。
+    bootstrap: check(
+      'bootstrap.credentials',
+      safe(
+        () =>
+          !!bootstrapCredentials(
+            parseEnv(readFileSync(join(server, '.env'), 'utf8')),
+          ),
+      ),
+      '仅完整初始化需要本机 BOOTSTRAP_PASSWORD，请使用 jim init --setup 或自行设置。勿发送凭据。',
+    ),
     assembly,
     checks,
     ...(audit ? { audit } : {}),

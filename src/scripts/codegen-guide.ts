@@ -58,6 +58,7 @@ export const supplier: ModuleSpec = {
 };
 import { delivery } from './module-delivery.js';
 const guide = [
+  'project_doctor 的 bootstrap 只检查本机 .env 中的初始化凭据，不返回值。完整 bootstrap:local 需要合规密码，迁移或菜单同步无需保留初始化密码。',
   '离线模式（--offline）用 inspect_module 规划，不能查库、预览文件或写入。确认本机数据库及生成目录，设置 NODE_ENV=development、CODEGEN_ENABLED=true，去掉 --offline 并重连后才能调用 list_tables、validate_spec、preview_spec、write_spec 等完整开发工具。',
   '需要导入时用 inspect_import 检查单表或主子表规格、列和新增权限。不要把工作簿交给 MCP。发布前用 compare_benchmark 只读对照本机健康检查样本。',
   '生成列表复用 CrudPage，审批业务沿用 ReviewCrudPage。用 extraRowActions 追加、rowActions 替换，每行返回带 key、label、onClick 的配置。权限使用生成权限码，placement 为 primary 或 more，danger 进更多并在处理函数确认。不要自行设宽度。普通表和虚拟表都要测宽窄列、只读和状态变化。',
@@ -451,7 +452,7 @@ export function registerGuide(server: McpServer) {
     'compare_business',
     {
       description:
-        '只读对比隔离测试的登录、CRUD、审批和 MCP 基准。双方都带 pairs 时另比双并发整批耗时和 SQL。仅提供汇总，不传日志或凭证。',
+        '只读对比隔离测试的登录、CRUD、审批和 MCP 基准。双方都带 pairs 时另比双并发整批耗时和 SQL。levels 对照 1、2、5、10 并发单请求与整批指标，存在失败请求则不通过。仅提供汇总，不传日志或凭证。',
       inputSchema: z
         .object({ current: z.unknown(), baseline: z.unknown() })
         .strict(),
@@ -486,7 +487,7 @@ export function registerGuide(server: McpServer) {
     'project_doctor',
     {
       description:
-        '离线检查本机项目、环境配置、接口契约及可选模块证据，不连接数据库，不输出配置值',
+        '离线检查本机项目、初始化凭据状态、环境配置、接口契约及可选模块证据，不连接数据库，不输出配置值',
       inputSchema: z
         .object({
           spec: z.unknown().optional(),

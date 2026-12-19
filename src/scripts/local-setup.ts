@@ -16,7 +16,8 @@ export function localSetup(root: string) {
     REDIS_KEY_PREFIX: 'jna-' + secret().slice(0, 10) + ':',
     AUTH_JWT_SECRET: secret(),
     AUTH_TOTP_KEY: secret(),
-    BOOTSTRAP_PASSWORD: 'Jim!' + secret().slice(0, 20),
+    BOOTSTRAP_USERNAME: 'admin',
+    BOOTSTRAP_PASSWORD: 'A1' + secret(),
     AUTH_ADMIN_ORIGINS: 'http://localhost:8851,http://127.0.0.1:8851',
   };
   const template = readFileSync(join(root, 'server/.env.example'), 'utf8');
