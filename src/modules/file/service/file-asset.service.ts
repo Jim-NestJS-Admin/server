@@ -1,14 +1,13 @@
 import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.js';
 import type { EntityManager } from 'typeorm';
 import type { CrudAction } from '../../../core/crud/crud.types.js';
-import { Injectable, Inject, Optional } from '@nestjs/common';
-import { TenantQuotaService } from '../../tenant/service/tenant-quota.service.js';
+import { Injectable, Inject } from '@nestjs/common';
 import { BaseService } from '../../../core/crud/index.js';
 import { BusinessException } from '../../../core/exceptions/business.exception.js';
 import { ErrorCode } from '../../../core/exceptions/error-code.js';
 import { FileAssetEntity } from '../entity/file-asset.entity.js';
 import type { FileCatalog, StoredFile } from '../file.ports.js';
-import { FileMetadataWriteFailure } from '../file.ports.js';
+import { FileMetadataWriteFailure, FileStorageQuota } from '../file.ports.js';
 import { assertBlobKey } from '../storage/blob-store.js';
 
 /** 文件目录的数据库实现：读写统一复用 core 的上下文、租户范围和事务。 */
@@ -17,9 +16,8 @@ export class FileAssetService
   extends BaseService<FileAssetEntity>
   implements FileCatalog
 {
-  @Optional()
-  @Inject(TenantQuotaService)
-  private readonly quota?: TenantQuotaService;
+  @Inject(FileStorageQuota)
+  private readonly quota!: FileStorageQuota;
   async ownedUpload(id: string, m: EntityManager) {
     const uid = this.crud.context.current().userId;
     if (!uid) return null;
@@ -79,11 +77,7 @@ export class FileAssetService
     let receipt: { id: string; name: string; mime: string; bytes: number };
     try {
       receipt = await this.transaction(async (tx) => {
-        await this.quota?.assertStorage(
-          tx.ctx.tenantId,
-          file.bytes,
-          tx.manager,
-        );
+        await this.quota.assertStorage(tx.ctx.tenantId, file.bytes, tx.manager);
         const id = await this.insertRow(tx, values);
         // 账本在这个事务中记录公开回执，崩溃重放不返回内部key/hash或单独的id。
         const result = {

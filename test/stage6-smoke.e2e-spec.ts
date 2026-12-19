@@ -674,6 +674,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       .compile();
     app = module.createNestApplication();
     if (
+      process.env.JIM_INSPECTION_E2E === '1' ||
       process.env.JIM_BUSINESS_LEVELS === '1' ||
       process.env.JIM_BUSINESS_WINDOWS === '1'
     )
@@ -6800,10 +6801,116 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       });
       expect([200, 403, 404]).toContain(past.status);
       expect(past.body.data?.businessSnapshot).toBeUndefined();
-      await within(() =>
-        repos.for(SystemRole).update([roleId], { permissions: [] }),
+      // T243 同一 PKCE 授权仍绑定签发组织。只替换计费月份，不延长令牌或修改认证时钟。
+      const { measureRequests } = await import('./business-probe.js');
+      const original = await context.run({ tenantId: '0' }, () =>
+        repos
+          .for(TenantPackage)
+          .query('p')
+          .andWhere('p.id=:id', { id: packageId })
+          .getOneOrFail(),
       );
-      await bump();
+      const setQuota = (limit: number | null | undefined) =>
+        context.run({ tenantId: '0' }, () =>
+          repos.for(TenantPackage).update([packageId], {
+            quotas:
+              limit === undefined
+                ? original.quotas
+                : Object.assign(new TenantQuotas(), original.quotas, {
+                    mcpCallsMonthly: limit,
+                  }),
+          }),
+        );
+      const clock = vi.spyOn(
+        app.get(McpService) as unknown as { billingMonth: () => string },
+        'billingMonth',
+      );
+      const usage = (tenantId: string, month: string) =>
+        context.run(
+          { tenantId },
+          async () =>
+            (
+              await repos
+                .for(McpUsage)
+                .query('u')
+                .andWhere('u.month=:month', { month })
+                .getOne()
+            )?.calls ?? 0,
+        );
+      const query = async () => {
+        const response = await http()
+          .post('/mcp')
+          .set('Authorization', 'Bearer ' + token)
+          .set('Accept', 'application/json, text/event-stream')
+          .send({
+            jsonrpc: '2.0',
+            id: randomUUID(),
+            method: 'tools/call',
+            params: {
+              name: 'get',
+              arguments: { resource: 'equipment.inspection', input: { id } },
+            },
+          });
+        if ([401, 403].includes(response.status)) return 'denied';
+        expect(response.status).toBe(200);
+        const line = response.text
+          .split('\n')
+          .findLast((s) => s.startsWith('data: '));
+        const reply = line ? JSON.parse(line.slice(6)) : response.body;
+        if (reply.error) {
+          expect(reply.result).toBeUndefined();
+          expect(reply.error.code).toBe(-32602);
+          return 'hidden';
+        }
+        const result = reply.result;
+        expect(result).toBeDefined();
+        if (result.isError) {
+          expect(result.structuredContent?.data).toBeUndefined();
+          return result.content[0].text.includes('MCP月度调用上限')
+            ? 'limited'
+            : 'forbidden';
+        }
+        const row = JSON.parse(result.content[0].text);
+        expect(row.id).toBe(id);
+        expect(row).not.toHaveProperty('inspector');
+        expect(row).not.toHaveProperty('children.line.0.result');
+        return 'ok';
+      };
+      if (!app.getHttpServer().listening) await app.listen(0, '127.0.0.1');
+      try {
+        await setQuota(1);
+        const samples = [];
+        for (const month of ['2098-12', '2099-01']) {
+          clock.mockReturnValue(month);
+          const batch = await measureRequests(db, query, 2);
+          expect(batch.results.slice().sort()).toEqual(['limited', 'ok']);
+          const retry = await measureRequests(db, query, 1);
+          expect(retry.results).toEqual(['limited']);
+          expect(await usage(tenantId, month)).toBe(1);
+          expect(await usage(tenants[1], month)).toBe(0);
+          samples.push({ month, batch, retry });
+        }
+        await setQuota(3);
+        await within(() =>
+          repos.for(SystemRole).update([roleId], { permissions: ['mcp:use'] }),
+        );
+        await bump();
+        const forbidden = await measureRequests(db, query, 1);
+        expect(forbidden.results).toEqual(['hidden']);
+        // 角色失去该资源后工具不再可见，无法进入计费回调。
+        expect(await usage(tenantId, '2099-01')).toBe(1);
+        await within(() =>
+          repos.for(SystemRole).update([roleId], { permissions: [] }),
+        );
+        await bump();
+        const denied = await measureRequests(db, query, 1);
+        expect(denied.results).toEqual(['denied']);
+        expect(await usage(tenantId, '2099-01')).toBe(1);
+        console.log('T243', JSON.stringify({ samples, forbidden, denied }));
+      } finally {
+        clock.mockRestore();
+        await setQuota(undefined);
+      }
       await post(source + '/page', other, {}).expect(403);
       await expect(viaMcp()).rejects.toThrow();
     } finally {

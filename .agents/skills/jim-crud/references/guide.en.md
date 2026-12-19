@@ -52,3 +52,31 @@ pnpm jim upgrade v2.json v3.json --from 1.1.0 --to 1.2.0 --preview preview.json 
 Pass the same `before`, `after`, `versions`, `preview`, `history` and `check: true` to development MCP `plan_upgrade`. Compare the digests. Offline checks rely on the supplied lists. Without history, a clean preview cannot verify database state. Resolve diverging history against the actual schema and migration records. Review `remainingMigrations` for pending files. Check for partially applied DDL before retrying. Never fabricate records or overwrite manual edits. Disabling and re-enabling should preserve manifest formatting.
 
 On an isolated copy, verify repeatability, old records and approval snapshots, null defaults and new writes. Restore a backup into a second empty copy. Compare parents, details, snapshots and migration records, then read the old fields. Check compatibility separately before a code rollback.
+
+### Check new columns against migration records
+
+Build in the exported server first. The audit can return exit code 1 without `--grants`. Confirm that the JSON belongs to this module and inspect each check before continuing.
+
+```sh
+node dist/scripts/jim.js audit v3.json --approval > audit.json
+node dist/scripts/jim.js upgrade v2.json v3.json --history history.json --audit audit.json > report.json
+```
+
+Optionally add an `observed` array alongside `registered` and `applied` in `history.json`. Include one entry per new column using your actual migration filename. V2 to V3 adds only the line remark.
+
+```json
+{
+  "table": "equipment_line",
+  "column": "remark",
+  "migration": "1866886546296-UpdateEquipmentLine-48378d3b48.ts",
+  "actual": { "type": "varchar(120)", "nullable": true }
+}
+```
+
+Read `COLUMN_TYPE` and `IS_NULLABLE` from `information_schema.columns` on the disposable copy. Set `actual: null` only after confirming the table exists and the column is absent. Omit `observed` when there is no inspection. Include location when comparing V1 with V3. Pass the same `history` and `audit` objects to MCP `plan_upgrade`. In the preview step, open “Review upgrade report” and paste the CLI JSON or the structured MCP report. Exclude credentials and write tokens.
+
+- For `grants_unknown`, audit again with a package grant list and check roles and field access separately.
+- For `registration` or `diverged`, compare files, module registration and database history in execution order.
+- `pending` identifies unrecorded migrations. Stop replay if `schema` or `blocked` is present. An existing column without its migration record produces `schema:unrecorded`. Preserve the affected copy. Restore the previous backup into another empty database, run versioned migrations and repeat to verify no new changes. Compare documents, lines and approval snapshots using the previous build.
+- Newly generated incremental migrations check every column to be added before the first change. If a column already exists, inspect the backup and migration records before retrying. Previously generated files keep their original behavior.
+- Offline checks only compare supplied evidence. A valid plan cannot establish release readiness. The tool never edits the database, inserts migration records or grants access.

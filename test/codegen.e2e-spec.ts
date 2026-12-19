@@ -415,7 +415,15 @@ describe('T28 规格到代码完整链路', () => {
     const runner = ds.createQueryRunner();
     await runner.connect();
     try {
+      // 模拟最后一列已生效但未记账。应在写入第一列前拒绝重放。
+      await runner.query(
+        'ALTER TABLE cgimport_customer ADD note varchar(30) NULL',
+      );
+      await expect(new Migration().up(runner)).rejects.toThrow('新增列已存在');
+      expect(await hasTenantColumn()).toBe(false);
+      await runner.dropColumn('cgimport_customer', 'note');
       await new Migration().up(runner);
+      await expect(new Migration().up(runner)).rejects.toThrow('新增列已存在');
       expect(await runner.hasColumn('cgimport_customer', 'tenant_id')).toBe(
         true,
       );

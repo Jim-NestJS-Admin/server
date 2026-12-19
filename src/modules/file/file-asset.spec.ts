@@ -54,6 +54,9 @@ beforeAll(async () => {
   // 只构建列/索引元数据，永远不 initialize、不建立连接。
   Object.defineProperty(ds, 'isInitialized', { value: true, writable: true });
   service = new FileAssetService();
+  Object.assign(service, {
+    quota: { assertStorage: vi.fn().mockResolvedValue(undefined) },
+  });
   service.bindCrud({
     dataSource: ds,
     context: new CrudContextProvider(context),

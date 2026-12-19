@@ -50,3 +50,31 @@ pnpm jim upgrade v2.json v3.json --from 1.1.0 --to 1.2.0 --preview preview.json 
 开发 MCP 的 `plan_upgrade` 传入相同的 `before`、`after`、`versions`、`preview`、`history` 和 `check: true`。两端应返回同一摘要。离线检查只核对所传清单。缺少历史时不能证明数据库已升级。若历史顺序分叉，先核实实际表结构和迁移记录。待执行文件见 `remainingMigrations`。重跑前确认没有部分生效的 DDL，禁止直接补写记录或覆盖手改文件。停用后再恢复应保留声明格式。
 
 在专用副本上验证重复执行无变化、旧单据和审批快照不变、新列默认空和新值可写。备份后在另一空副本恢复，对照主表、明细、快照和迁移记录，并用旧版字段读取。代码回退前单独核对兼容性。
+
+### 核对新增列与迁移记录
+
+在导出项目的 server 中构建后执行。第一条命令未传 `--grants`，可能返回 1。继续前核实生成了当前模块的有效审计 JSON，逐项检查 `checks`。
+
+```sh
+node dist/scripts/jim.js audit v3.json --approval > audit.json
+node dist/scripts/jim.js upgrade v2.json v3.json --history history.json --audit audit.json > report.json
+```
+
+在 `history.json` 的 `registered`、`applied` 旁可增加 `observed` 数组。每个新增列写一项，迁移文件名以本次登记为准。例中从 V2 到 V3 只新增明细备注。
+
+```json
+{
+  "table": "equipment_line",
+  "column": "remark",
+  "migration": "1866886546296-UpdateEquipmentLine-48378d3b48.ts",
+  "actual": { "type": "varchar(120)", "nullable": true }
+}
+```
+
+仅在专用副本核对 `information_schema.columns` 的 `COLUMN_TYPE` 和 `IS_NULLABLE`。确定表存在而列不存在时传 `actual: null`。未查库时省略整个 `observed`。同时跨两版比较还要列出主表 location。开发 MCP 的 `plan_upgrade` 接收相同的 `history`、`audit` 对象。在向导的预览步骤展开“核对升级报告”，粘贴 CLI 的 JSON 或 MCP 的结构化报告，不含凭据和写入令牌。
+
+- `grants_unknown` 表示缺少套餐授权材料。用授权清单重新审计，另验角色及字段权限。
+- `registration`、`diverged` 分别提示登记或顺序异常。先核对真实文件、模块登记及数据库历史。
+- `pending` 提示尚未记账。若同时出现 `schema` 或 `blocked`，停止重放。列已存在但没有执行记录时会出现 `schema:unrecorded`。保留现场，在另一空副本恢复上个版本的备份，用版本化迁移续跑，重复执行应无新增。用旧版构建读取原单据、明细和审批快照并比对。
+- 新生成的增量迁移在第一条变更前核对所有待新增列。发现任一列已存在就停止，先核对备份和记账情况。旧迁移仍按原有逻辑执行。
+- 离线比较仅检查提供的材料。即使 `valid` 为真也不代表可发布。工具不会改库、补写迁移记录或授予权限。

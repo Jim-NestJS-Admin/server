@@ -1,3 +1,4 @@
+import type { FileStorageQuota } from '../../file/file.ports.js';
 import { Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
 import { RequestContext } from '../../../core/tenant/request-context.js';
@@ -12,7 +13,7 @@ import { SystemTenant, TenantPackage } from '../entity/tenant.entity.js';
 
 /** 所有写入口在同一业务事务内先锁租户行、再读最新用量，避免并发穿透。 */
 @Injectable()
-export class TenantQuotaService {
+export class TenantQuotaService implements FileStorageQuota {
   constructor(
     private readonly source: DataSource,
     private readonly context: RequestContext,

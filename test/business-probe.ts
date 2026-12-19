@@ -10,6 +10,49 @@ export function countQueries(_req: unknown, _res: unknown, next: () => void) {
   counters?.push(counter);
   queryScope.run(counter, next);
 }
+/** 读取完整 HTTP 请求的独立 SQL 计数，不保存请求数据。 */
+export async function measureRequests(
+  db: DataSource,
+  request: () => Promise<string>,
+  size: number,
+) {
+  if (counters) throw Error('计数器已占用');
+  const observed: { count: number }[] = [];
+  const runners = new Set<ReturnType<DataSource['createQueryRunner']>>();
+  let results: string[] = [];
+  counters = observed;
+  try {
+    const batch = await measure(
+      db,
+      async () => {
+        const settled = await Promise.allSettled(
+          Array.from({ length: size }, request),
+        );
+        results = settled.map((item) => {
+          if (item.status === 'rejected') throw item.reason;
+          return item.value;
+        });
+      },
+      1,
+      runners,
+    );
+    if (
+      !runners.size ||
+      [...runners].some((r) => !r.isReleased) ||
+      observed.length !== size ||
+      observed.some((c) => c.count < 1)
+    )
+      throw Error('请求计数或连接释放不完整');
+    return {
+      results,
+      queries: observed.map((c) => c.count),
+      elapsedMs: batch.p95Ms,
+      runners: runners.size,
+    };
+  } finally {
+    counters = undefined;
+  }
+}
 // 只采集耗时和次数，不保留参数、SQL、账号或响应。
 export async function measure(
   db: DataSource,
