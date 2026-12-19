@@ -45,3 +45,7 @@ description: 在 Jim NestJS Admin 中从需求或已有表设计、预览、生�
 ## 独立项目的复查顺序
 
 先看 `jim review` 的 cycleEdges 与 fileCycles，再检查 `jim profile` 的 fileCenter。停用接口会保留内部附件服务。执行获准的 verify 或 run_checks 后，核对每项 durationMs、reason 和 exitCode。单例超时与子进程超时分开定位，不回传原始日志。静态登记通过后，另验启动、菜单、字典和角色隔离。
+
+## 本机初始化
+
+完整初始化前设置本机 `BOOTSTRAP_PASSWORD`，至少 8 位、最多 72 字节，含字母和数字，与账号不同。`BOOTSTRAP_USERNAME` 省略时为 `admin`。`jim init --setup` 在新项目生成随机密码。`jim doctor` 和 `project_doctor` 的 `bootstrap` 项只检查本机 `.env`，不会显示密码。已有账号不会被重置。初始化后可移除密码，单独迁移和菜单同步无须提供。 巡检示例的登记、菜单同步、授权和双账号审批分别验证。

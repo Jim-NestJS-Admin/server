@@ -68,7 +68,7 @@ cp .env.example .env
 编辑 `.env`：
 
 - `DB_NAME` 改为 `jim_admin_local`（本地初始化脚本只允许这个库名）
-- 首次初始化前在本机设置 `BOOTSTRAP_USERNAME` 和 `BOOTSTRAP_PASSWORD`，使用独立的开发凭据。
+- 完整初始化前设置本机 `BOOTSTRAP_PASSWORD`，至少 8 位、最多 72 字节，含字母和数字，与账号不同。`BOOTSTRAP_USERNAME` 省略时为 `admin`。`jim init --setup` 在新项目生成随机密码。`jim doctor` 和 `project_doctor` 的 `bootstrap` 项只检查本机 `.env`，不会显示密码。已有账号不会被重置。初始化后可移除密码，单独迁移和菜单同步无须提供。
 - 修改 `DB_PASSWORD`、`MYSQL_ROOT_PASSWORD`、`REDIS_PASSWORD`
 - `AUTH_JWT_SECRET` 换成随机串：`node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`
 - `AUTH_ADMIN_ORIGINS` 填前端地址，默认前端为 `http://127.0.0.1:8851`
@@ -85,7 +85,7 @@ pnpm start:dev          # 开发模式启动，默认端口 3000
 - 接口文档：http://localhost:3000/docs （仅开发环境）
 - 登录前端时租户编码填 `default`，使用首次初始化时设置的账号和密码。重新执行初始化不会更改已有密码。
 
-> ⚠️ 默认账号只用于本机开发库。`bootstrap:local` 只允许在 development 环境、本机地址和 `jim_admin_local` 库上运行，**请勿用于生产环境**；生产部署前务必修改密码和所有密钥。
+> ⚠️ 完整初始化没有固定密码回退。`bootstrap:local` 只允许在 development 环境、本机地址和 `jim_admin_local` 库上运行，**请勿用于生产环境**；生产部署前务必修改密码和所有密钥。
 
 ## 常用命令
 
@@ -309,3 +309,11 @@ pnpm jim compare-business current.json baseline.json
 `jim review` 的 `cycleEdges` 列出目录环内部的实际静态引用。结合 `fileCycles` 和 Nest 模块的 imports、providers、exports 核实。审批记录、查看人、待办锁、实例回写和发件箱由 WorkflowRuntimeStore 在调用方事务中执行。
 
 `jim profile` 的 `fileCenter` 区分文件中心接口和内部附件存储。变更后仍要重建、同步菜单、重启并核对权限。[模块验收](https://jim-nestjs-admin.github.io/doc/modules.html) · [隔离基准与双并发](https://jim-nestjs-admin.github.io/doc/testing.html#paired-business)
+
+### 隔离验收
+
+在一次性项目按内置 `inspection.json` 生成并登记巡检模块。确认使用空的专用 `_test` 库、独立 Redis，禁用外发通知。在 server 临时设置 `JIM_INSPECTION_E2E=1`，运行 `pnpm test:e2e test/stage6-smoke.e2e-spec.ts -t T218`，随后移除开关。测试会创建模拟租户与账号，登录后验证自审拦截、越权拒绝、驳回修改、重提通过、历史快照和会话撤销。
+
+在隔离测试库的 T198 命令中同时设置 `JIM_BUSINESS_BENCH=1`、`JIM_BUSINESS_LEVELS=1`，结束后清除两个变量。`levels` 按 1、2、5、10 并发各采集 5 批 MCP 查询。最后一档前等待 61 秒，让用户限流窗口自然到期，等待不计入延迟。分别查看 `p95Ms`、`maxQueries` 和整批 `batchP95Ms`、`maxBatchQueries`。两份报告须同档同批，`failures` 非零则对比失败。另验证跨租户撤权被拒和本人撤权后 10 个并发请求均返回 401。
+
+`WorkflowAssignmentService` 在调用方事务中处理派单、委托和转交。用 [模块验收步骤](https://jim-nestjs-admin.github.io/doc/modules.html#inspection-state) 复测归档与恢复。冷启动失败时检查 `reason`、`durationMs` 与可选的 `suites`，后者仅列出可识别的内置测试套件。

@@ -672,6 +672,8 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       })
       .compile();
     app = module.createNestApplication();
+    if (process.env.JIM_BUSINESS_LEVELS === '1')
+      app.use((await import('./business-probe.js')).countQueries);
     configureApp(app);
     await app.init();
     db = app.get(DataSource);
@@ -6381,6 +6383,116 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         ),
     ).rejects.toThrow();
   }, 20000);
+  // 仅在按内置 inspection.json 生成并登记的独立项目运行，使用套件的隔离租户和登录会话。
+  it.runIf(process.env.JIM_INSPECTION_E2E === '1')(
+    'T218 生成巡检单的双账号审批与撤权',
+    async () => {
+      const token = tokens[0],
+        source = 'equipment/inspection';
+      await context.run({ tenantId: tenants[0] }, () =>
+        app.get(CodeRuleService).ensureDocumentDefaults(),
+      );
+      const added = await post(source + '/add', token, {
+        data: { inspectionNo: randomUUID(), inspector: '初检', enabled: true },
+        children: {
+          line: {
+            added: [{ clientId: 'line-1', item: '设备外壳', result: '待复核' }],
+          },
+        },
+      }).expect(200);
+      const id = added.body.data.id;
+      const info = async () =>
+        (await post(source + '/info', token, { id }).expect(200)).body.data;
+      await post(source + '/info', tokens[1], { id }).expect(404);
+      await post(source + '/info', limitedToken, { id }).expect(403);
+      const definition = (
+        await post('workflow/definition/add', token, {
+          data: {
+            name: '设备巡检复核',
+            category: '巡检',
+            description: '复核巡检记录',
+            businessType: source,
+            designer: {
+              schemaVersion: 1,
+              nodes: [
+                {
+                  id: 'check',
+                  name: '复核',
+                  type: 'approve',
+                  actor: { type: 'users', ids: [peerId] },
+                  mode: 'all',
+                  empty: 'stop',
+                  skipRepeated: false,
+                  rejectTo: 'applicant',
+                },
+              ],
+            },
+          },
+        }).expect(200)
+      ).body.data;
+      await post('workflow/definition/publish', token, {
+        id: definition.id,
+        version: definition.version,
+      }).expect(200);
+      const submit = async (auth: string, version: number) =>
+        post(source + '/submit', auth, {
+          id,
+          version,
+          definitionId: definition.id,
+        });
+      const task = async (instanceId: string) => {
+        const row = (
+          await post('workflow/task/page', peerToken, {
+            eq: { instanceId, status: 'pending' },
+          }).expect(200)
+        ).body.data.list[0];
+        return { id: row.id, version: row.version };
+      };
+      const snapshot = async (instanceId: string) =>
+        (
+          await post('workflow/instance/document', token, {
+            id: instanceId,
+          }).expect(200)
+        ).body.data.businessSnapshot;
+      const version = (await info()).version;
+      const self = await submit(peerToken, version);
+      expect(self.status).toBe(400);
+      expect(self.body.message).toContain('申请人不能审批自己的申请');
+      expect((await info()).version).toBe(version);
+      const first = await submit(token, version);
+      expect(first.status).toBe(200);
+      const before = first.body.data.instanceId;
+      const saved = await snapshot(before);
+      expect(saved.inspector).toBe('初检');
+      expect(JSON.parse(saved._reviewLines)).toEqual([
+        { item: '设备外壳', result: '待复核' },
+      ]);
+      await post('workflow/task/reject', peerToken, {
+        ...(await task(before)),
+        comment: '补充巡检人',
+      }).expect(200);
+      const returned = await info();
+      expect(returned.approvalStatus).toBe('returned');
+      await post(source + '/update', token, {
+        id,
+        version: returned.version,
+        data: { inspector: '复检' },
+      }).expect(200);
+      const second = await submit(token, (await info()).version);
+      expect(second.status).toBe(200);
+      const after = second.body.data.instanceId;
+      expect(after).not.toBe(before);
+      expect(await snapshot(before)).toEqual(saved);
+      expect((await snapshot(after)).inspector).toBe('复检');
+      const review = await task(after);
+      await post('workflow/task/approve', peerToken, review).expect(200);
+      expect((await info()).approvalStatus).toBe('approved');
+      await app.get(SessionService).revokeUser(tenants[0], peerId);
+      await post(source + '/info', peerToken, { id }).expect(401);
+      peerToken = await login(0, 'peer');
+    },
+    30000,
+  );
   let mcpToken = '';
   const mcpCall = (
     resource: string,
@@ -6407,7 +6519,8 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         await import('../src/scripts/business-metrics.js');
       // 并发时共用稳定的本机监听端口，避免 Supertest 单个请求结束时关闭临时监听。
       if (
-        process.env.JIM_BUSINESS_PAIRS === '1' &&
+        (process.env.JIM_BUSINESS_PAIRS === '1' ||
+          process.env.JIM_BUSINESS_LEVELS === '1') &&
         !app.getHttpServer().listening
       )
         await app.listen(0, '127.0.0.1');
@@ -6448,7 +6561,8 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       };
       const list = page('system/parameter', 20);
       const tasks = page('workflow/task', 20);
-      const { measurePairs } = await import('./business-probe.js');
+      const { measurePairs, measureLevels } =
+        await import('./business-probe.js');
       const stats = {
         scope: 'isolated-business-v1',
         crudOne: await measure(db, page('system/parameter', 1)),
@@ -6456,6 +6570,9 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         workflow: await measure(db, tasks),
         mcp: await measure(db, queryMcp),
         login: await measure(db, () => login(0, 'peer'), 3),
+        ...(process.env.JIM_BUSINESS_LEVELS === '1'
+          ? { levels: await measureLevels(db, queryMcp) }
+          : {}),
         ...(process.env.JIM_BUSINESS_PAIRS === '1'
           ? {
               pairs: {
@@ -6470,8 +6587,33 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       expect(compareBusiness(stats, stats).valid).toBe(true);
       // 此夹具涵盖新月份首次记账，审计事件不能逐条回读。
       expect(stats.mcp.maxQueries).toBeLessThanOrEqual(24);
+      if (stats.levels) {
+        const grants = await http()
+          .get('/admin/oauth/grant/mine')
+          .set('Authorization', 'Bearer ' + tokens[0])
+          .expect(200);
+        const grant = grants.body.data.list.find(
+          (g: { clientId: string }) => g.clientId === oauthClientId,
+        );
+        await post('oauth/grant/revoke-mine', tokens[1], {
+          id: grant.id,
+        }).expect(404);
+        await post('oauth/grant/revoke-mine', tokens[0], {
+          id: grant.id,
+        }).expect(200);
+        await Promise.all(
+          Array.from({ length: 10 }, () =>
+            http()
+              .post('/mcp')
+              .set('Authorization', 'Bearer ' + mcpToken)
+              .set('Accept', 'application/json, text/event-stream')
+              .send({ jsonrpc: '2.0', id: randomUUID(), method: 'tools/list' })
+              .expect(401),
+          ),
+        );
+      }
     },
-    60000,
+    process.env.JIM_BUSINESS_LEVELS === '1' ? 150000 : 60000,
   );
   async function setupMcpQuery() {
     const challenge = await http().post('/mcp').send({}).expect(401);

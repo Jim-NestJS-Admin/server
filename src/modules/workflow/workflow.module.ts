@@ -1,3 +1,4 @@
+import { WorkflowAssignmentService } from './service/workflow-assignment.service.js';
 import { WorkflowRuntimeStore } from './service/workflow-runtime.store.js';
 import { WorkflowDraftsService } from './service/workflow-drafts.service.js';
 import { WorkflowDocumentReader } from './service/workflow-document-reader.js';
@@ -56,6 +57,7 @@ import {
     WorkflowDelegationService,
     WorkflowTimerService,
     WorkflowDraftsService,
+    WorkflowAssignmentService,
     WorkflowRuntimeStore,
     WorkflowRuntimeService,
     WorkflowDocumentReader,

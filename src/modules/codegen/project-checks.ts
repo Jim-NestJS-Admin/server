@@ -24,14 +24,44 @@ export function checkFailure(error: unknown, command?: string) {
     return { reason: 'signal', hint: '进程被中断，请检查可用内存和执行环境' };
   if (command === 'pnpm test' && typeof code === 'number') {
     const failure = error as { stdout?: unknown; stderr?: unknown };
+    // 仅识别内置套件。不得回显来自子进程的任意文件名、用例标题或路径。
+    const output = [failure.stdout, failure.stderr]
+      .filter((s): s is string => typeof s === 'string')
+      .join('\n');
+    const suites = [
+      'codegen-guide',
+      'project-doctor',
+      'jim',
+      'module-install',
+      'platform-upgrade',
+    ].filter((name) =>
+      output
+        .split(/\r?\n/)
+        .some(
+          (line) =>
+            line.includes('FAIL') &&
+            line
+              .replaceAll('\\', '/')
+              .includes('src/scripts/' + name + '.spec.ts'),
+        ),
+    );
+    const details = suites.length ? { suites } : {};
     const timedOut = [failure.stdout, failure.stderr].some(
       (s) => typeof s === 'string' && /Test timed out in \d+ms/.test(s),
     );
     if (timedOut)
       return {
+        ...details,
         reason: 'test-timeout',
         exitCode: code,
         hint: '单个测试超时，请在本地用 pnpm test --reporter=verbose 核对冷启动耗时',
+      };
+    if (suites.length)
+      return {
+        ...details,
+        reason: 'exit',
+        exitCode: code,
+        hint: '在本机单独复跑对应内置测试，检查首个失败项',
       };
   }
   if (typeof code === 'number')

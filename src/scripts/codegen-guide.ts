@@ -452,7 +452,7 @@ export function registerGuide(server: McpServer) {
     'compare_business',
     {
       description:
-        '只读对比隔离测试的登录、CRUD、审批和 MCP 基准。双方都带 pairs 时另比双并发整批耗时和 SQL。仅提供汇总，不传日志或凭证。',
+        '只读对比隔离测试的登录、CRUD、审批和 MCP 基准。双方都带 pairs 时另比双并发整批耗时和 SQL。levels 对照 1、2、5、10 并发单请求与整批指标，存在失败请求则不通过。仅提供汇总，不传日志或凭证。',
       inputSchema: z
         .object({ current: z.unknown(), baseline: z.unknown() })
         .strict(),
@@ -487,7 +487,7 @@ export function registerGuide(server: McpServer) {
     'project_doctor',
     {
       description:
-        '离线检查本机项目、环境配置、接口契约及可选模块证据，不连接数据库，不输出配置值',
+        '离线检查本机项目、初始化凭据状态、环境配置、接口契约及可选模块证据，不连接数据库，不输出配置值',
       inputSchema: z
         .object({
           spec: z.unknown().optional(),
