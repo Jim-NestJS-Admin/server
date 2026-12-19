@@ -36,3 +36,17 @@ it('区分命令总时限和单例超时，不把用户日志带入诊断', () =
   expect(JSON.stringify(result)).not.toContain('sensitive');
   expect(checkFailure(error, 'pnpm lint').reason).toBe('exit');
 });
+
+it('冷启动诊断仅列出已知套件，过滤路径及原始失败消息', () => {
+  const stderr =
+    ' FAIL C:\\sensitive\\src\\scripts\\codegen-guide.spec.ts > sensitive\n FAIL src/scripts/sensitive.spec.ts > name';
+  const info = checkFailure({ code: 1, stderr }, 'pnpm test');
+  expect(info).toMatchObject({ suites: ['codegen-guide'], reason: 'exit' });
+  expect(JSON.stringify(info)).not.toContain('sensitive');
+  expect(
+    checkFailure(
+      { code: 1, stderr: stderr + ' Test timed out in 30000ms' },
+      'pnpm test',
+    ),
+  ).toMatchObject({ reason: 'test-timeout', suites: ['codegen-guide'] });
+});

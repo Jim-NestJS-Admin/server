@@ -11,3 +11,5 @@ After generation review the .jim.json file and use preview_module_sync plus pnpm
 Run project_doctor and audit_module. When audit_module sets isError=true, check ready and any missing items. Only pass permission codes in grants. run_checks executes fixed scripts from a trusted checkout. Check rollback, concurrent decisions, revocation, desktop and narrow screens. Missing evidence is not a pass. Keep developer tools separate from business tokens.
 
 For existing modules, compare both specs with plan_upgrade or pnpm jim upgrade before.json after.json. Pass the preview_spec result with --preview preview.json. Stop for skip-modified files, removals, permission changes or backfills. After authorized writes, preview again and add --check to require unchanged files. Follow with audit_module, authorized run_checks and browser testing. Preview and confirm --disable before --uninstall. Review grants separately. Source and data remain.
+
+For the first local bootstrap use a private BOOTSTRAP_PASSWORD or jim init --setup. Check project_doctor bootstrap status. For inspection approval, use JIM_INSPECTION_E2E=1 only in a disposable project with a separate test database.

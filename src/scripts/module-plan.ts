@@ -262,7 +262,13 @@ export function modulePlan(input: unknown, approval = false) {
     checks: [
       'server: lint,typecheck,test,test:e2e,build,format:check',
       'admin: gen:api,gen:crud-schema:check,lint,typecheck,test,build',
-      'doc: sync:api,build',
+    ],
+    optionalChecks: [
+      {
+        project: 'doc',
+        requires: '../doc/package.json',
+        commands: ['sync:api', 'build'],
+      },
     ],
   };
 }

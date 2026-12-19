@@ -196,6 +196,16 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
     if (!plan.valid) throw Error('随附审批规格不合法');
     expect(plan.document.checks.includes('totals')).toBe(priced);
     expect(plan.document.preventSelfReview).toBe(true);
+    expect(plan.checks.some((command) => command.startsWith('doc:'))).toBe(
+      false,
+    );
+    expect(plan.optionalChecks).toEqual([
+      {
+        project: 'doc',
+        requires: '../doc/package.json',
+        commands: ['sync:api', 'build'],
+      },
+    ]);
   }
   const diagnosis = JSON.parse(
     await request('tools/call', { name: 'diagnose_delivery', arguments: {} }),

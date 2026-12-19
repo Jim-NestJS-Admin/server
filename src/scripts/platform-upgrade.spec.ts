@@ -131,6 +131,40 @@ it('拒绝不同负载、逐行追加查询和高延迟', () => {
     maxBatchQueries: 10,
     slowQueries: 0,
   };
+  const levels = [1, 2, 5, 10].map((concurrency) => ({
+    batches: 5,
+    slowQueries: 0,
+    maxBatchQueries: 5 * concurrency,
+    p95Ms: 7,
+    concurrency,
+    requests: 5 * concurrency,
+    failures: 0,
+    errorRate: 0,
+    batchP95Ms: 7,
+    maxQueries: 5,
+  }));
+  const graded = {
+    ...base,
+    levels,
+  };
+  expect(compareBusiness(graded, graded).checks).toHaveLength(13);
+  expect(() => compareBusiness(graded, base)).toThrow();
+  expect(() =>
+    compareBusiness({ ...graded, levels: graded.levels.toReversed() }, graded),
+  ).toThrow();
+  expect(
+    compareBusiness(
+      {
+        ...graded,
+        levels: graded.levels.map((v) => ({
+          ...v,
+          failures: 1,
+          errorRate: 1 / v.requests,
+        })),
+      },
+      graded,
+    ).valid,
+  ).toBe(false);
   const paired = {
     ...base,
     pairs: { crudPage: pair, workflow: pair, mcp: pair },
