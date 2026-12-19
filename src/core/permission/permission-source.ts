@@ -1,3 +1,4 @@
+import type { EntityManager } from 'typeorm';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { AppConfigService } from '../config/app-config.service.js';
 
@@ -58,9 +59,16 @@ export interface MenuNode {
  */
 export abstract class PermissionSource {
   /** 用户在这个租户里的全部角色分配（全局 + 各组织） */
-  abstract loadGrants(tenantId: string, userId: string): Promise<RoleGrant[]>;
+  abstract loadGrants(
+    tenantId: string,
+    userId: string,
+    manager?: EntityManager,
+  ): Promise<RoleGrant[]>;
   /** 租户的组织树（只要 id 和上级） */
-  abstract loadOrgs(tenantId: string): Promise<OrgNode[]>;
+  abstract loadOrgs(
+    tenantId: string,
+    manager?: EntityManager,
+  ): Promise<OrgNode[]>;
   /** 租户的全部菜单（目录、页面、按钮） */
   abstract loadMenus(tenantId: string): Promise<MenuNode[]>;
 }

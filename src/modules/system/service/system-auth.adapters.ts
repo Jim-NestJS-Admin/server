@@ -127,11 +127,15 @@ export class SystemPermissionSource extends PermissionSource {
   constructor(private readonly directory: SystemDirectory) {
     super();
   }
-  loadGrants(tenantId: string, userId: string) {
-    return this.directory.grants(tenantId, userId);
+  loadGrants(
+    tenantId: string,
+    userId: string,
+    manager?: import('typeorm').EntityManager,
+  ) {
+    return this.directory.grants(tenantId, userId, manager);
   }
-  async loadOrgs(tenantId: string) {
-    return (await this.directory.orgs(tenantId)).map((org) => ({
+  async loadOrgs(tenantId: string, manager?: import('typeorm').EntityManager) {
+    return (await this.directory.orgs(tenantId, manager)).map((org) => ({
       id: org.id,
       parentId: org.parentId,
     }));

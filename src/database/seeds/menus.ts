@@ -174,6 +174,7 @@ export const DEFAULT_MENUS: DirectorySeed[] = [
       {
         ...crud('我的消息', 'notify/message'),
         buttonPermissions: [
+          'notify:message:review',
           'workflow:instance:info',
           'workflow:record:page',
           'workflow:task:info',

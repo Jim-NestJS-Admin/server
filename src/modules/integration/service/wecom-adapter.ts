@@ -1,3 +1,4 @@
+import { DeliveryFailure } from './notification-channel.js';
 import { Injectable } from '@nestjs/common';
 import { request } from 'node:https';
 import { assertPublicUrl } from '../../../core/security/ssrf.js';
@@ -141,9 +142,14 @@ export class WecomAdapter extends IntegrationAdapter {
     allowMissingMember = false,
   ) {
     for (let retry = 0; retry < 2; retry++) {
+      const token = await this.token(app, secret).catch((error: unknown) => {
+        if (path === 'message/send')
+          throw new DeliveryFailure('unsent', '渠道凭据不可用');
+        throw error;
+      });
       const result = await this.http(
         path,
-        { ...params, access_token: await this.token(app, secret) },
+        { ...params, access_token: token },
         body,
       );
       if ([40014, 42001].includes(Number(result.errcode)) && retry === 0) {
@@ -151,8 +157,11 @@ export class WecomAdapter extends IntegrationAdapter {
         continue;
       }
       if (allowMissingMember && result.errcode === 60111) return result;
-      if (result.errcode !== undefined && result.errcode !== 0)
+      if (result.errcode !== undefined && result.errcode !== 0) {
+        if (path === 'message/send' && typeof result.errcode === 'number')
+          throw new DeliveryFailure('rejected', '企业微信接口拒绝请求');
         throw new Error('企业微信接口拒绝请求');
+      }
       return result;
     }
     throw new Error('企业微信凭据已失效');

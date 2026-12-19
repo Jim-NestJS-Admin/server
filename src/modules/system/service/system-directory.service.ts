@@ -465,25 +465,42 @@ export class SystemDirectory {
       .getOne();
   }
 
-  async grants(tenantId: string, userId: string): Promise<RoleGrant[]> {
+  async grants(
+    tenantId: string,
+    userId: string,
+    manager?: EntityManager,
+  ): Promise<RoleGrant[]> {
     this.check(tenantId);
-    if (!(await this.profile(tenantId, userId))?.enabled) return [];
-    const assignments = await this.repos
+    // 送审时使用当前读，锁与业务写入共用连接，普通查询仍沿用原路径。
+    if (manager) {
+      if (
+        !(await this.workflowReferences(
+          { users: [userId], roles: [], orgs: [] },
+          manager,
+        ))
+      )
+        return [];
+    } else if (!(await this.profile(tenantId, userId))?.enabled) return [];
+    const query = this.repos
       .for(SystemUserRole)
-      .query('g')
-      .where('g.userId = :userId', { userId })
-      .getMany();
+      .query('g', manager)
+      .where('g.userId = :userId', { userId });
+    if (manager) query.setLock('pessimistic_read');
+    const assignments = await query.getMany();
     if (!assignments.length) return [];
-    const roles = await this.repos
+    const roleQuery = this.repos
       .for(SystemRole)
-      .query('r')
+      .query('r', manager)
       .where('r.id IN (:...ids)', { ids: assignments.map((g) => g.roleId) })
-      .andWhere('r.enabled = :enabled', { enabled: true })
-      .getMany();
+      .andWhere('r.enabled = :enabled', { enabled: true });
+    if (manager) roleQuery.setLock('pessimistic_read');
+    const roles = await roleQuery.getMany();
     const map = new Map(roles.map((role) => [role.id, role]));
     const validOrgIds = new Set(
-      (await this.orgs(tenantId)).map((org) => org.id),
+      (await this.orgs(tenantId, manager)).map((org) => org.id),
     );
+    const orgId = this.context.current().orgId;
+    if (manager && orgId && !validOrgIds.has(orgId)) return [];
     return assignments.flatMap((grant) => {
       const role = map.get(grant.roleId);
       return role &&
@@ -502,16 +519,16 @@ export class SystemDirectory {
     });
   }
 
-  async orgs(tenantId: string) {
+  async orgs(tenantId: string, manager?: EntityManager) {
     this.check(tenantId);
-    const rows = await this.repos
+    const query = await this.repos
       .for(SystemOrg)
-      .query('o')
+      .query('o', manager)
       .where('o.enabled = :enabled', { enabled: true })
       .orderBy('o.rank', 'ASC')
-      .addOrderBy('o.id', 'ASC')
-      .getMany();
-    return validOrganizations(rows);
+      .addOrderBy('o.id', 'ASC');
+    if (manager) query.setLock('pessimistic_read');
+    return validOrganizations(await query.getMany());
   }
 
   async userOrgs(tenantId: string, userId: string): Promise<AuthOrg[]> {

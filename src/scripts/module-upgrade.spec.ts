@@ -49,6 +49,56 @@ it('增量规划阻断破坏性修改和手改冲突，复检必须无差异', (
   expect(planUpgrade(input).valid).toBe(false);
 });
 
+it('按操作要求列与唯一索引证据，删除和改列仍需人工审查', () => {
+  const after = structuredClone(before);
+  after.title += '新版';
+  const evidence = () => planUpgrade({ before, after }).diagnostics.evidence;
+  expect(evidence()).toMatchObject({
+    columns: 'not_applicable',
+    indexes: 'not_applicable',
+  });
+  const field = after.fields[0];
+  field.unique = true;
+  expect(evidence()).toMatchObject({
+    columns: 'not_applicable',
+    indexes: 'missing',
+  });
+  const migration = '1866886546294-UpdatePurchasingSupplier-abc1234567.ts';
+  const row = { table: before.tableName, column: field.column, migration };
+  const history = {
+    registered: ['1866886546292-CreatePurchasingSupplier.ts', migration],
+    applied: [
+      'CreatePurchasingSupplier1866886546292',
+      'UpdatePurchasingSupplierabc12345671866886546294',
+    ],
+  };
+  const index = (actual: unknown, drop = false) =>
+    planUpgrade({
+      before: drop ? after : before,
+      after: drop ? before : after,
+      history: { ...history, indexes: [{ ...row, actual }] },
+    }).diagnostics.evidence.indexes;
+  expect(
+    index({
+      unique: true,
+      columns: ['tenant_id', field.column, 'active_guard'],
+    }),
+  ).toBe('verified');
+  expect(index(null)).toBe('conflict');
+  expect(index(null, true)).toBe('verified');
+  expect(index({ unique: true, columns: [field.column] })).toBe('conflict');
+  after.fields.push({
+    property: 'memo',
+    column: 'memo',
+    type: 'string',
+    length: 30,
+    label: '备注',
+    nullable: true,
+  });
+  expect(evidence()).toMatchObject({ columns: 'missing', indexes: 'missing' });
+  field.length = 110;
+  expect(evidence().columns).toBe('conflict');
+});
 it('按模块对照迁移历史，识别缺口、乱序、跨模块文件和待执行增量', () => {
   const registered = [
     '1866886546292-CreatePurchasingSupplier.ts',
@@ -135,9 +185,14 @@ it('逐列对照登记、执行与结构，已生效但未记账的 DDL 不得�
   const partial = run(column.actual, false);
   expect(partial.valid).toBe(false);
   expect(partial.diagnostics).toMatchObject({
-    version: 2,
+    version: 3,
     preview: null,
-    evidence: { history: true, audit: true, columns: true },
+    evidence: {
+      history: true,
+      audit: true,
+      columns: 'conflict',
+      indexes: 'not_applicable',
+    },
   });
   const report = planUpgrade({
     before,

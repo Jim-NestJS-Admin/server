@@ -83,6 +83,10 @@ node dist/scripts/jim.js upgrade v2.json v3.json --history history.json --audit 
 
 用同一份目标规格生成预览，再将完整预览、登记历史与审计结果传给 `jim upgrade before.json after.json --preview preview.json --history history.json --audit audit.json`。开发 MCP 的 `plan_upgrade` 对应参数为 `before`、`after`、`preview`、`history`、`audit`。请在本机保管完整预览，其中包含写入确认值。
 
-`diagnostics.version=2` 的 `target` 与 `preview` 分别为目标规格和预览指纹的摘要。向导仅在安全上下文中计算摘要。模块相同也要核对当前规格与最新预览。旧版报告、预览变化或缺少审计、历史和列观测时，请更新材料。报告不能证明实际库、授权或应用已就绪。
+`diagnostics.version=3` 的 `target` 与 `preview` 分别为目标规格和预览指纹的摘要。向导仅在安全上下文中计算摘要。模块相同也要核对当前规格与最新预览。旧版报告、预览变化或缺少审计、历史和本次必需的观测时，请更新材料。报告不能证明实际库、授权或应用已就绪。
+
+`jim upgrade` 和开发 MCP 的 `plan_upgrade` 共用 v3 报告。分别查看 `evidence.columns` 和 `evidence.indexes`。仅改标题或标签时两项均为 `not_applicable`。新增列使用 `history.observed`。增删唯一索引使用 `history.indexes`，每项填写登记文件名 `migration`、表名 `table`、列名 `column` 和 `actual`。索引不存在填 `null`，存在时提供 `{"unique":true,"columns":["tenant_id","code","active_guard"]}`，将 code 换成实际列名。混合变更同时提供两组材料。`missing` 需补证，`conflict` 停止重放，`verified` 仅说明所交材料一致。改列、增删唯一约束仍需人工审查。
+
+新生成的增量迁移先在同一数据库连接申请表级命名锁，再核对结构和有效记录的重复值。锁仅协调遵守同一约定的执行者。执行前暂停其他写入，单独备份并演练恢复。若 DDL 已生效但未记账，暂停重放，核对审批快照、迁移表和备份。
 
 新生成的增量迁移在第一条 DDL 前读取一次表结构，核对待新增列、待改列原定义、待建索引及待删索引的名称、列顺序和唯一性。发现差异后停止，核实登记与执行顺序，从独立备份恢复并验证旧单据、审批快照后再续跑。不要修改既有迁移或补造执行记录。预检无法回滚 MySQL DDL，也无法排除检查后的并发结构变化。

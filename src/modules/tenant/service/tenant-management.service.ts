@@ -10,7 +10,11 @@ import { ErrorCode } from '../../../core/exceptions/error-code.js';
 import { RequestContext } from '../../../core/tenant/request-context.js';
 import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.js';
 import { PermissionService } from '../../../core/permission/permission.service.js';
-import { SystemTenantService } from '../../system/service/system-tenant.service.js';
+import {
+  TenantMenus,
+  TenantProvisioning,
+} from '../tenant-provisioning.port.js';
+import { TenantUserUsage } from '../user-usage.port.js';
 import { FileUsageService } from '../../file/service/file-usage.service.js';
 import {
   SystemTenant,
@@ -30,7 +34,8 @@ export class TenantManagementService extends BaseService<SystemTenant> {
   @Inject(PlatformContext) private readonly platform!: PlatformContext;
   @Inject(TenantRepositoryFactory)
   private readonly repos!: TenantRepositoryFactory;
-  @Inject(SystemTenantService) private readonly system!: SystemTenantService;
+  @Inject(TenantProvisioning) private readonly system!: TenantProvisioning;
+  @Inject(TenantUserUsage) private readonly userUsage!: TenantUserUsage;
   @Inject(FileUsageService) private readonly files!: FileUsageService;
   @Inject(RequestContext) private readonly context!: RequestContext;
   @Inject(PermissionService) private readonly permission!: PermissionService;
@@ -204,7 +209,7 @@ export class TenantManagementService extends BaseService<SystemTenant> {
     }
     return this.context.run({ tenantId: id }, async () => ({
       tenantId: id,
-      users: await this.system.userCount(),
+      users: await this.userUsage.userCount(),
       storageBytes: String(await this.files.bytes()),
       quotas: pack.quotas,
     }));
@@ -216,7 +221,7 @@ export class TenantPackageService extends BaseService<TenantPackage> {
   @Inject(PlatformContext) private readonly platform!: PlatformContext;
   @Inject(TenantRepositoryFactory)
   private readonly repos!: TenantRepositoryFactory;
-  @Inject(SystemTenantService) private readonly system!: SystemTenantService;
+  @Inject(TenantMenus) private readonly system!: TenantMenus;
   @Inject(PermissionService) private readonly permission!: PermissionService;
   protected override async transaction<R>(
     fn: (tx: CrudTx) => Promise<R>,

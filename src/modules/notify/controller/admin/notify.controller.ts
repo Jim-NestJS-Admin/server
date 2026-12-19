@@ -7,6 +7,7 @@ import { NotifyMessage } from '../../entity/notify.entity.js';
 import { NotifyMessageService } from '../../service/notify.service.js';
 import {
   DeliveryPage,
+  DeliveryReviewBody,
   NotifyReadAllResult,
   NotifyReadBody,
   NotifyReadResult,
@@ -41,6 +42,19 @@ export class NotifyMessageController extends BaseController<NotifyMessage> {
   deliveries(@Body() body: NotifyReadBody) {
     return this.messages.deliveries(body.id);
   }
+  @Post('review-delivery')
+  @HttpCode(200)
+  @Perms('notify:message:review', { risk: 'high' })
+  @ApiOperation({
+    operationId: 'notifyMessageReviewDelivery',
+    summary: '核对本人消息的外部投递结果',
+  })
+  @ApiBody({ type: DeliveryReviewBody })
+  @ApiResult(NotifyReadResult)
+  reviewDelivery(@Body() body: DeliveryReviewBody) {
+    return this.messages.review(body);
+  }
+
   @Post('read')
   @HttpCode(200)
   @Perms('notify:message:info')

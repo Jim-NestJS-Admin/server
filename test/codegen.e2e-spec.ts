@@ -383,7 +383,18 @@ describe('T28 规格到代码完整链路', () => {
     const invalid = structuredClone(spec);
     invalid.fields[0].length = 41;
     await post('preview-spec', { spec: invalid }).expect(400);
-    await ds.query('ALTER TABLE cgimport_customer ADD extra varchar(20) NULL');
+    await ds.query(
+      'ALTER TABLE cgimport_customer ADD extra varchar(20) NULL, ADD deleted_at datetime(3) NULL',
+    );
+    spec.fields.push({
+      property: 'extra',
+      column: 'extra',
+      label: '别名',
+      type: 'string',
+      length: 20,
+      nullable: true,
+      unique: true,
+    });
     await post('write-spec', { spec, fingerprint: preview.fingerprint }).expect(
       409,
     );
@@ -457,7 +468,37 @@ describe('T28 规格到代码完整链路', () => {
         '新增索引已存在',
         `DROP INDEX \`${index}\` ON cgimport_customer`,
       );
-      await new Migration().up(runner);
+      await runner.query(
+        "INSERT INTO cgimport_customer(code,extra) VALUES ('second','dup'),('third','dup'),('fourth',NULL)",
+      );
+      await expect(new Migration().up(runner)).rejects.toThrow(
+        '存量数据违反拟建唯一索引',
+      );
+      expect(await hasTenantColumn()).toBe(false);
+      await runner.query(
+        "UPDATE cgimport_customer SET deleted_at=NOW() WHERE code='third'",
+      );
+      const rival = ds.createQueryRunner();
+      await rival.connect();
+      try {
+        const original = runner.getTable.bind(runner);
+        const barrier = vi
+          .spyOn(runner, 'getTable')
+          .mockImplementationOnce(async (name) => {
+            await expect(new Migration().up(rival)).rejects.toThrow(
+              '迁移执行中',
+            );
+            return original(name);
+          });
+        try {
+          await new Migration().up(runner);
+          expect(barrier).toHaveBeenCalled();
+        } finally {
+          barrier.mockRestore();
+        }
+      } finally {
+        await rival.release();
+      }
       await expect(new Migration().up(runner)).rejects.toThrow('新增列已存在');
       expect(await runner.hasColumn('cgimport_customer', 'tenant_id')).toBe(
         true,

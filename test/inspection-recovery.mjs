@@ -91,9 +91,12 @@ const module = await Test.createTestingModule({ imports: [AppModule] })
   .overrideProvider(NotificationChannel)
   .useValue({
     channels: async () => [],
-    supportsIdempotency: (channel) => channel.startsWith('key-'),
+    // lost 渠道只有首个发送进程声明支持去重，接管进程不得降级补发。
+    supportsIdempotency: (channel) =>
+      channel.startsWith('key-') ||
+      (channel.startsWith('lost-') && !!process.send),
     send: async (channel, _message, key) => {
-      if (/^(key|plain)-(received|late)$/.test(channel)) {
+      if (/^(key|plain|lost)-(received|late)$/.test(channel)) {
         const port = Number(env.JIM_LOOP_PORT);
         assert(Number.isInteger(port) && port > 0 && port < 65536);
         const response = await fetch(`http://127.0.0.1:${port}/`, {
@@ -292,7 +295,7 @@ try {
         await once(receiver, 'listening');
         env.JIM_LOOP_PORT = String(receiver.address().port);
         for (const stage of ['received', 'late'])
-          for (const mode of ['key', 'plain']) {
+          for (const mode of ['key', 'plain', 'lost']) {
             requests.length = 0;
             accepted.clear();
             const id = await db.transaction((manager) =>
@@ -327,7 +330,9 @@ try {
             const keyed = mode === 'key';
             assert.deepEqual(
               requests,
-              keyed ? Array(2).fill(`notify:${org.id}:${id}`) : [undefined],
+              mode === 'plain'
+                ? [undefined]
+                : Array(keyed ? 2 : 1).fill(`notify:${org.id}:${id}`),
             );
             assert.equal(row.status, keyed ? 'sent' : 'review');
             assert.equal(accepted.size, 1);

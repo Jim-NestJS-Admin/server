@@ -89,6 +89,53 @@ function inspectColumns(
   if (observed.size !== additions.length) conflicts.push('schema:incomplete');
 }
 
+const indexObservation = observation.extend({
+  actual: z
+    .object({
+      unique: z.boolean(),
+      columns: z.array(z.string().min(1).max(64)).max(16),
+    })
+    .strict()
+    .nullable(),
+});
+
+function inspectIndexes(
+  expected: Map<string, boolean>,
+  registered: string[],
+  applied: string[],
+  rows: z.infer<typeof indexObservation>[],
+  conflicts: string[],
+) {
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const key = row.table + '.' + row.column;
+    const stem = row.table.replace(/(^|_)([a-z0-9])/g, (_m, _p, c: string) =>
+      c.toUpperCase(),
+    );
+    const create = expected.get(key);
+    if (
+      create === undefined ||
+      seen.has(key) ||
+      !registered.includes(row.migration) ||
+      !row.migration.slice(14).startsWith('Update' + stem + '-')
+    ) {
+      conflicts.push('schema:index_evidence');
+      continue;
+    }
+    seen.add(key);
+    const present = applied.includes(migrationClass(row.migration)) === create;
+    if (
+      present !== !!row.actual ||
+      (row.actual &&
+        (!row.actual.unique ||
+          JSON.stringify(row.actual.columns) !==
+            JSON.stringify(['tenant_id', row.column, 'active_guard'])))
+    )
+      conflicts.push('schema:index:' + key);
+  }
+  if (seen.size !== expected.size) conflicts.push('schema:index_incomplete');
+}
+
 const release = z
   .string()
   .regex(/^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/);
@@ -137,6 +184,7 @@ export const upgradeInput = z
           )
           .max(500),
         observed: z.array(observation).max(500).optional(),
+        indexes: z.array(indexObservation).max(500).optional(),
         applied: z
           .array(z.string().regex(/^(?:Create|Update)[A-Za-z0-9]+\d{13}$/))
           .max(500),
@@ -173,33 +221,41 @@ export function planUpgrade(input: unknown) {
     if (!same(from[key], to[key])) conflicts.push('review:' + key);
   }
   if (from.title !== to.title) changes.push('title');
+  const indexes = new Map<string, boolean>();
+  let changedColumn = false;
   const compare = (table: string, old: SpecField[], next: SpecField[]) => {
     const map = new Map(next.map((f) => [f.property, f]));
     for (const prev of old) {
       const key = table + '.' + prev.property;
       const updated = map.get(prev.property);
       if (!updated) {
+        changedColumn = true;
+        if (prev.unique) indexes.set(table + '.' + prev.column, false);
         conflicts.push('removed:' + key);
         continue;
       }
       map.delete(prev.property);
       if (!same(prev, updated)) {
-        if (
-          !same(
-            Object.assign({}, prev, {
-              label: updated.label,
-              comment: updated.comment,
-            }),
-            updated,
-          )
-        )
-          conflicts.push('review:' + key);
+        const indexChanged = !!prev.unique !== !!updated.unique;
+        if (indexChanged)
+          indexes.set(table + '.' + updated.column, !!updated.unique);
+        const otherChange = !same(
+          Object.assign({}, prev, {
+            label: updated.label,
+            comment: updated.comment,
+            unique: updated.unique,
+          }),
+          updated,
+        );
+        if (otherChange) changedColumn = true;
+        if (indexChanged || otherChange) conflicts.push('review:' + key);
         else changes.push('label:' + key);
       }
     }
     for (const f of map.values()) {
       const key = table + '.' + f.property;
       migrations.push('add:' + key);
+      if (f.unique) indexes.set(table + '.' + f.column, true);
       if (f.unique || f.codeCharset || (!f.nullable && f.defaultValue == null))
         conflicts.push('backfill:' + key);
     }
@@ -295,6 +351,7 @@ export function planUpgrade(input: unknown) {
   if (audit?.checks.package === false) conflicts.push('audit:grants');
   if (audit?.checks.migrations === false || history?.registered.length === 0)
     conflicts.push('audit:registration');
+  const beforeColumns = conflicts.length;
   if (history?.observed)
     inspectColumns(
       to,
@@ -304,8 +361,37 @@ export function planUpgrade(input: unknown) {
       history.observed,
       conflicts,
     );
+  const columnConflict =
+    changedColumn ||
+    conflicts.slice(beforeColumns).some((c) => c !== 'schema:incomplete');
+  const columns = columnConflict
+    ? 'conflict'
+    : !migrations.length
+      ? 'not_applicable'
+      : history?.observed?.length === migrations.length
+        ? 'verified'
+        : 'missing';
+  const beforeIndexes = conflicts.length;
+  if (history?.indexes)
+    inspectIndexes(
+      indexes,
+      history.registered,
+      history.applied,
+      history.indexes,
+      conflicts,
+    );
+  const indexState = conflicts
+    .slice(beforeIndexes)
+    .some((c) => c !== 'schema:index_incomplete')
+    ? 'conflict'
+    : !indexes.size
+      ? 'not_applicable'
+      : history?.indexes?.length === indexes.size
+        ? 'verified'
+        : 'missing';
   if (!history) issues.push('history_unknown');
-  if (!history?.observed && migrations.length) issues.push('schema_unknown');
+  if (columns === 'missing' || indexState === 'missing')
+    issues.push('schema_unknown');
   if (
     conflicts.some((c) => c === 'audit:registration' || c === 'history:tables')
   )
@@ -320,7 +406,7 @@ export function planUpgrade(input: unknown) {
     valid,
     minimumBump,
     diagnostics: {
-      version: 2,
+      version: 3,
       scope: 'offline',
       target: createHash('sha256').update(stableStringify(after)).digest('hex'),
       preview: preview?.fingerprint
@@ -331,7 +417,8 @@ export function planUpgrade(input: unknown) {
       evidence: {
         history: !!history,
         audit: !!audit,
-        columns: !!history?.observed?.length,
+        columns,
+        indexes: indexState,
       },
       module: to.moduleName + '/' + to.businessName,
       issues,

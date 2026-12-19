@@ -79,6 +79,44 @@ function renderIncremental(
   const addedColumns = actions.flatMap((action) =>
     action.kind === 'addColumn' ? [action.column.name] : [],
   );
+  // 唯一键按租户和未删除行计算。新增列在 DDL 前还不可引用，按将写入的常量分组。
+  const quote = (value: string) => {
+    if (!/^[A-Za-z0-9_]{1,64}$/.test(value))
+      throw crudErrors.badRequest('索引标识符不受支持');
+    return '\u0060' + value + '\u0060';
+  };
+  const uniqueChecks = actions.flatMap((action) => {
+    if (action.kind !== 'createIndex' || !action.index.isUnique) return [];
+    const groups: string[] = [],
+      filters: string[] = [];
+    for (const name of action.index.columnNames ?? []) {
+      const added = actions.find(
+        (a) => a.kind === 'addColumn' && a.column.name === name,
+      );
+      if (added?.kind === 'addColumn') {
+        if (name === 'active_guard') {
+          if (!addedColumns.includes('deleted_at'))
+            filters.push('deleted_at IS NULL');
+        } else if (
+          added.column.default === 'NULL' ||
+          (added.column.isNullable && added.column.default == null)
+        )
+          return [];
+        continue;
+      }
+      groups.push(quote(name));
+      filters.push(quote(name) + ' IS NOT NULL');
+    }
+    const sql =
+      'SELECT 1 AS duplicate_found FROM ' +
+      quote(table) +
+      (filters.length ? ' WHERE ' + filters.join(' AND ') : '') +
+      (groups.length ? ' GROUP BY ' + groups.join(', ') : '') +
+      ' HAVING COUNT(*) > 1 LIMIT 1';
+    return [
+      `if ((await q.query(${JSON.stringify(sql)})).length) throw new Error('存量数据违反拟建唯一索引，请先核对重复记录');`,
+    ];
+  });
   const checks = actions.flatMap((action) => {
     if (action.kind === 'addColumn') return [];
     if (action.kind === 'changeColumn') {
@@ -125,7 +163,7 @@ function renderIncremental(
     for (const name of ${JSON.stringify(addedColumns)}) {
       if (table.findColumnByName(name)) throw new Error('新增列已存在，请先核对迁移记录和备份：' + name);
     }
-    ${checks.join('\n    ')}`;
+    ${[...checks, ...uniqueChecks].join('\n    ')}`;
   const imports = [
     ...(actions.some((a) => a.kind === 'addColumn' || a.kind === 'changeColumn')
       ? ['TableColumn']
@@ -141,8 +179,15 @@ function renderIncremental(
 import { ${imports.join(', ')}, type MigrationInterface, type QueryRunner } from 'typeorm';
 export class ${name} implements MigrationInterface {
   async up(q: QueryRunner): Promise<void> {
+    const lock = ${JSON.stringify('jna:' + hash(table.toLowerCase()).slice(0, 32))};
+    const [result] = await q.query("SELECT GET_LOCK(CONCAT(LEFT(DATABASE(), 26), ':', ?), 0) AS acquired", [lock]);
+    if (Number(result?.acquired)!==1) throw new Error('本表已有迁移执行中，请等待并复核迁移记录');
+    try {
     ${guard}
 ${actions.map((a) => `    ${statement(a, false)}`).join('\n')}
+    } finally {
+      await q.query("SELECT RELEASE_LOCK(CONCAT(LEFT(DATABASE(), 26), ':', ?))", [lock]);
+    }
   }
   async down(q: QueryRunner): Promise<void> {
 ${[...actions]

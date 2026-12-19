@@ -27,7 +27,7 @@ import { TokenService } from '../../../core/auth/token.service.js';
 import { SessionService } from '../../../core/auth/session.service.js';
 import { IdempotencyLedger } from '../../../core/security/idempotency.ledger.js';
 import { crudErrors } from '../../../core/crud/crud.errors.js';
-import { OAuthGrant, OAuthEvent } from '../entity/oauth.entity.js';
+import { OAuthClient, OAuthGrant, OAuthEvent } from '../entity/oauth.entity.js';
 import { isSsoClient, OAuthClientService } from './oauth-client.service.js';
 import { OAuthScopesService } from './oauth-scopes.service.js';
 import { OAuthAdapterService } from './oauth-adapter.service.js';
@@ -613,6 +613,13 @@ export class OAuthRuntimeService {
   }
   /** 和本人撤权使用同一行锁。锁保持到业务写入与确认回执一起提交。 */
   async lockDelegation(identity: OAuthDelegation, manager: EntityManager) {
+    const client = await this.repos
+      .for(OAuthClient)
+      .query('c', manager)
+      .andWhere('c.clientId=:id', { id: identity.clientId })
+      .setLock('pessimistic_read')
+      .getOne();
+    if (!client?.enabled) return false;
     const grant = await this.repos
       .for(OAuthGrant)
       .query('g', manager)
@@ -621,6 +628,7 @@ export class OAuthRuntimeService {
       .getOne();
     return (
       grant?.active &&
+      grant.clientVersion === client.version &&
       grant.ownerId === identity.userId &&
       grant.orgId === identity.orgId &&
       grant.clientId === identity.clientId &&
