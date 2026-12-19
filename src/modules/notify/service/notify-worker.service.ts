@@ -209,21 +209,45 @@ export class NotifyWorkerService
         .for(NotifyDelivery)
         .query('d', manager)
         .andWhere(
-          '((d.status = :pending AND d.nextAttemptAt <= :now) OR (d.status = :claimed AND d.claimedUntil <= :now))',
-          { pending: 'pending', claimed: 'claimed', now: new Date() },
+          '((d.status = :pending AND d.nextAttemptAt <= :now) OR (d.status IN (:...leased) AND d.claimedUntil <= :now))',
+          {
+            pending: 'pending',
+            leased: ['reserved', 'claimed', 'keyed'],
+            now: new Date(),
+          },
         )
         .orderBy('d.id', 'ASC')
         .limit(10)
         .setLock('pessimistic_write')
         .setOnLocked('skip_locked')
         .getMany();
+      const ready: NotifyDelivery[] = [];
       for (const row of rows) {
+        // 旧版 claimed 也可能已经外发。没有原接收端去重保证时不自动补发。
+        if (
+          row.status === 'claimed' ||
+          (row.status === 'keyed' &&
+            !this.channel?.supportsIdempotency?.(row.channel))
+        ) {
+          await this.repos.for(NotifyDelivery).update(
+            [row.id],
+            {
+              status: 'review',
+              claimToken: null,
+              claimedUntil: null,
+              lastError: '投递结果未知，请核对渠道回执',
+            },
+            manager,
+          );
+          continue;
+        }
+        ready.push(row);
         row.claimToken = randomUUID();
         row.attempts++;
         await this.repos.for(NotifyDelivery).update(
           [row.id],
           {
-            status: 'claimed',
+            status: 'reserved',
             claimToken: row.claimToken,
             claimedUntil: new Date(Date.now() + 60000),
             attempts: row.attempts,
@@ -231,12 +255,13 @@ export class NotifyWorkerService
           manager,
         );
       }
-      return rows;
+      return ready;
     });
     for (const job of jobs) {
       if (this.stopping) break;
       let status: NotifyDelivery['status'] = 'pending';
       let externalId: string | null = null;
+      let phase: NotifyDelivery['status'] = 'reserved';
       try {
         const message = await this.repos
           .for(NotifyMessage)
@@ -245,10 +270,38 @@ export class NotifyWorkerService
           .getOne();
         if (!message || !(await this.allowed(message))) status = 'cancelled';
         else {
-          externalId = await this.channel!.send(job.channel, message);
+          const keyed =
+            this.channel!.supportsIdempotency?.(job.channel) === true;
+          const sending = keyed ? 'keyed' : 'claimed';
+          const started = await this.db.transaction(async (manager) => {
+            const current = await this.repos
+              .for(NotifyDelivery)
+              .query('d', manager)
+              .andWhere('d.id = :id', { id: job.id })
+              .setLock('pessimistic_write')
+              .getOne();
+            if (
+              current?.status !== 'reserved' ||
+              current.claimToken !== job.claimToken ||
+              !current.claimedUntil ||
+              current.claimedUntil.getTime() <= Date.now()
+            )
+              return false;
+            await this.repos
+              .for(NotifyDelivery)
+              .update([job.id], { status: sending }, manager);
+            return true;
+          });
+          if (!started) continue;
+          phase = sending;
+          const key = keyed
+            ? `notify:${this.context.current().tenantId}:${job.id}`
+            : undefined;
+          externalId = await this.channel!.send(job.channel, message, key);
           status = 'sent';
         }
       } catch {
+        if (phase === 'claimed') status = 'review';
         /* 不持久化第三方原始错误，防止错误中包含访问令牌或消息内容。 */
       }
       await this.db.transaction(async (manager) => {
@@ -259,7 +312,7 @@ export class NotifyWorkerService
           .setLock('pessimistic_write')
           .getOne();
         if (
-          current?.status !== 'claimed' ||
+          current?.status !== phase ||
           current.claimToken !== job.claimToken ||
           !current.claimedUntil ||
           current.claimedUntil.getTime() <= Date.now()
@@ -276,7 +329,12 @@ export class NotifyWorkerService
               Date.now() +
                 Math.min(3600000, 1000 * 2 ** Math.min(job.attempts, 12)),
             ),
-            lastError: status === 'pending' ? '投递失败，将按退避间隔重试' : '',
+            lastError:
+              status === 'review'
+                ? '投递结果未知，请核对渠道回执'
+                : status === 'pending'
+                  ? '投递失败，将按退避间隔重试'
+                  : '',
           },
           manager,
         );

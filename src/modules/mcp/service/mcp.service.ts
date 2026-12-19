@@ -700,6 +700,13 @@ export class McpService {
     const row = await this.mine(id),
       actor = this.context.current();
     if (row.approverId !== actor.userId) throw forbidden();
+    if (
+      approve &&
+      row.action === 'submit' &&
+      row.ownerId === actor.userId &&
+      row.orgId !== actor.orgId
+    )
+      throw forbidden();
     if (row.status !== 'pending') return this.receipt(row);
     if (!approve) {
       return this.ledger.transaction(async (manager) => {
@@ -757,6 +764,8 @@ export class McpService {
             {
               before: async (manager) => {
                 await this.quota.mcpCallLimit(identity.tenantId, manager);
+                if (!(await this.oauth.lockDelegation(identity, manager)))
+                  throw forbidden();
                 const current = await this.operation(id, manager, true);
                 if (
                   current.status !== 'pending' ||
@@ -861,7 +870,9 @@ export class McpService {
       );
     } catch (error) {
       // 事务回滚后作废；临时依赖故障仍保留待确认，绝不猜测为执行成功。
-      const status = error instanceof BusinessException ? error.getStatus() : 0;
+      const reason = this.oauth.isDelegationDenied(error) ? forbidden() : error;
+      const status =
+        reason instanceof BusinessException ? reason.getStatus() : 0;
       if ([400, 401, 403, 404, 409].includes(status))
         await this.db.transaction(async (manager) => {
           const current = await this.operation(id, manager, true);
@@ -885,7 +896,7 @@ export class McpService {
             );
           }
         });
-      throw error;
+      throw reason;
     }
   }
   async configuration() {

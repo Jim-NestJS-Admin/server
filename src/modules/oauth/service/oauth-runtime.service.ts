@@ -1,3 +1,4 @@
+import type { EntityManager } from 'typeorm';
 import { Injectable } from '@nestjs/common';
 import Provider, {
   errors,
@@ -609,6 +610,29 @@ export class OAuthRuntimeService {
         expires: payload.exp ?? 0,
       });
     });
+  }
+  /** 和本人撤权使用同一行锁。锁保持到业务写入与确认回执一起提交。 */
+  async lockDelegation(identity: OAuthDelegation, manager: EntityManager) {
+    const grant = await this.repos
+      .for(OAuthGrant)
+      .query('g', manager)
+      .andWhere('g.grantId=:id', { id: identity.grantId })
+      .setLock('pessimistic_write')
+      .getOne();
+    return (
+      grant?.active &&
+      grant.ownerId === identity.userId &&
+      grant.orgId === identity.orgId &&
+      grant.clientId === identity.clientId &&
+      identity.expires > Date.now() / 1000
+    );
+  }
+  isDelegationDenied(error: unknown) {
+    return (
+      error instanceof errors.InvalidToken ||
+      error instanceof errors.InvalidGrant ||
+      error instanceof errors.InsufficientScope
+    );
   }
   async authorizeDelegation<T>(
     identity: OAuthDelegation,

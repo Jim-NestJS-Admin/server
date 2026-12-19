@@ -216,6 +216,16 @@ export class CodegenService {
       }
       const now = await currentFingerprint(abs);
       const next = fingerprint(f.content);
+      // 已交付增量可能来自旧版生成器，不能随模板升级或显式覆盖一起重写。
+      if (
+        now !== null &&
+        now !== next &&
+        f.project === 'server' &&
+        /^src\/database\/migrations\/\d+-Update/.test(f.path)
+      )
+        throw crudErrors.badRequest(
+          '已有增量迁移内容不同，请核对历史文件和执行记录，禁止覆盖',
+        );
       const key = `${f.project}:${f.path}`;
       const action =
         now === null

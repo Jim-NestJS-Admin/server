@@ -7,7 +7,7 @@ import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.
 import { crudErrors } from '../../../core/crud/crud.errors.js';
 import { BusinessException } from '../../../core/exceptions/business.exception.js';
 import { ErrorCode } from '../../../core/exceptions/error-code.js';
-import { SystemTenantService } from '../../system/service/system-tenant.service.js';
+import { TenantUserUsage } from '../user-usage.port.js';
 import { FileUsageService } from '../../file/service/file-usage.service.js';
 import { SystemTenant, TenantPackage } from '../entity/tenant.entity.js';
 
@@ -18,7 +18,7 @@ export class TenantQuotaService implements FileStorageQuota {
     private readonly source: DataSource,
     private readonly context: RequestContext,
     private readonly repos: TenantRepositoryFactory,
-    private readonly system: SystemTenantService,
+    private readonly usage: TenantUserUsage,
     private readonly files: FileUsageService,
   ) {}
   private async quota(tenantId: string, manager: EntityManager) {
@@ -63,7 +63,7 @@ export class TenantQuotaService implements FileStorageQuota {
     if (
       quota.maxUsers !== null &&
       quota.maxUsers !== undefined &&
-      (await this.system.userCount(manager)) >= quota.maxUsers
+      (await this.usage.userCount(manager)) >= quota.maxUsers
     )
       throw crudErrors.badRequest('已达到套餐的用户数上限');
   }

@@ -1,6 +1,7 @@
 // 在浏览器验收进程退出后启动。仅消费独立测试项目的站内消息，禁止外部渠道。
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
+import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
@@ -11,15 +12,21 @@ const env = process.env;
 const originalDatabase = env.DB_NAME;
 const step = process.argv[2];
 assert(
-  ['resume', 'repeat', 'race'].includes(step) ||
-    (process.send && ['after-insert', 'after-claim'].includes(step)),
+  ['resume', 'repeat', 'race', 'delivery'].includes(step) ||
+    (process.send &&
+      ['after-insert', 'after-claim', 'received', 'late'].includes(step)),
 );
 // 两个进程通过 IPC 在实际数据库事务边界会合。子进程直接退出，模拟未执行关闭钩子的中断。
 async function pauseAtBoundary() {
   assert(process.connected);
   const stop = once(process, 'message', { signal: AbortSignal.timeout(30000) });
   process.send('paused');
-  assert.equal((await stop)[0], 'interrupt');
+  const [action] = await stop;
+  if (step === 'late') {
+    assert.equal(action, 'continue');
+    return;
+  }
+  assert.equal(action, 'interrupt');
   process.exit(91);
 }
 async function compete(stage, act) {
@@ -35,8 +42,8 @@ async function compete(stage, act) {
     ]);
     assert.equal(ready[0], 'paused');
     await act();
-    child.send('interrupt');
-    assert.deepEqual(await exit, [91, null]);
+    child.send(stage === 'late' ? 'continue' : 'interrupt');
+    assert.deepEqual(await exit, [stage === 'late' ? 0 : 91, null]);
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
       child.kill();
@@ -84,7 +91,21 @@ const module = await Test.createTestingModule({ imports: [AppModule] })
   .overrideProvider(NotificationChannel)
   .useValue({
     channels: async () => [],
-    send: async (channel) => {
+    supportsIdempotency: (channel) => channel.startsWith('key-'),
+    send: async (channel, _message, key) => {
+      if (/^(key|plain)-(received|late)$/.test(channel)) {
+        const port = Number(env.JIM_LOOP_PORT);
+        assert(Number.isInteger(port) && port > 0 && port < 65536);
+        const response = await fetch(`http://127.0.0.1:${port}/`, {
+          method: 'POST',
+          redirect: 'error',
+          signal: AbortSignal.timeout(5000),
+          headers: key ? { 'Idempotency-Key': key } : {},
+        });
+        const ack = await response.text();
+        if (process.send) await pauseAtBoundary();
+        return ack;
+      }
       assert.equal(channel, 'local-test');
       localSends++;
       return 'local-only';
@@ -128,6 +149,11 @@ try {
     const before = await events();
     assert.equal(before.length, approved.length * 2);
     const worker = module.get(NotifyWorkerService);
+    if (step === 'received' || step === 'late') {
+      await worker.deliver();
+      assert.equal(step, 'late');
+      return;
+    }
     if (step === 'after-insert') {
       const pending = before.find(
         (e) => e.recipientId && e.status === 'pending',
@@ -164,7 +190,7 @@ try {
     }
     assert.equal(
       before.filter((e) => e.status === 'pending').length,
-      step === 'repeat' ? 0 : 4,
+      step === 'repeat' || step === 'delivery' ? 0 : 4,
     );
     if (step === 'race') {
       const pending = before.find(
@@ -228,7 +254,7 @@ try {
       await compete('after-claim', async () => {
         await worker.deliver();
         const claimed = await job();
-        assert.equal(claimed.status, 'claimed');
+        assert.equal(claimed.status, 'reserved');
         assert.equal(claimed.attempts, 1);
         assert.equal(localSends, 0);
       });
@@ -242,6 +268,78 @@ try {
       assert.equal(final.status, 'sent');
       assert.equal(final.claimToken, null);
       assert.equal(localSends, 1);
+    }
+    if (step === 'delivery') {
+      const event = after.find((e) => e.recipientId);
+      const message = await repos
+        .for(NotifyMessage)
+        .query('m')
+        .andWhere('m.eventKey=:key', { key: event.eventKey })
+        .getOneOrFail();
+      const jobs = repos.for(NotifyDelivery);
+      const requests = [];
+      const accepted = new Set();
+      const receiver = createServer((req, res) => {
+        const key = req.headers['idempotency-key'];
+        requests.push(key);
+        // 无键时每个请求都会产生一次效果。有键时只接收第一份，回执编号仍按请求计。
+        if (!key || !accepted.has(key))
+          accepted.add(key ?? randomBytes(12).toString('hex'));
+        res.end('ack-' + requests.length);
+      });
+      try {
+        receiver.listen(0, '127.0.0.1');
+        await once(receiver, 'listening');
+        env.JIM_LOOP_PORT = String(receiver.address().port);
+        for (const stage of ['received', 'late'])
+          for (const mode of ['key', 'plain']) {
+            requests.length = 0;
+            accepted.clear();
+            const id = await db.transaction((manager) =>
+              jobs.insert(
+                {
+                  messageId: message.id,
+                  channel: mode + '-' + stage,
+                  status: 'pending',
+                  attempts: 0,
+                  nextAttemptAt: new Date(0),
+                  claimedUntil: null,
+                  claimToken: null,
+                  externalId: null,
+                  lastError: '',
+                },
+                manager,
+              ),
+            );
+            const job = () =>
+              jobs.query('d').andWhere('d.id=:id', { id }).getOneOrFail();
+            await compete(stage, async () => {
+              assert.equal(requests.length, 1);
+              await worker.deliver();
+              assert.equal((await job()).attempts, 1);
+              await jobs.update([id], {
+                claimedUntil: new Date(Date.now() - 1000),
+              });
+              await worker.deliver();
+            });
+            await worker.deliver();
+            const row = await job();
+            const keyed = mode === 'key';
+            assert.deepEqual(
+              requests,
+              keyed ? Array(2).fill(`notify:${org.id}:${id}`) : [undefined],
+            );
+            assert.equal(row.status, keyed ? 'sent' : 'review');
+            assert.equal(accepted.size, 1);
+            assert.equal(row.externalId, keyed ? 'ack-2' : null);
+            assert.equal(row.attempts, keyed ? 2 : 1);
+            assert.equal(row.claimToken, null);
+          }
+      } finally {
+        delete env.JIM_LOOP_PORT;
+        receiver.closeAllConnections();
+        await new Promise((resolve) => receiver.close(resolve));
+      }
     }
     console.log('PASS', step, {
       approved: approved.length,

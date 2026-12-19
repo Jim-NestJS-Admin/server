@@ -63,3 +63,7 @@ description: 在 Jim NestJS Admin 中给已有 CRUD 单据接入审批或审查�
 在仅本机可访问的导出项目，先构建并跑完整双语巡检。保留同一专用测试库、Redis 和 `JIM_INSPECTION_RECOVERY=1`。要复验进程中断，直接执行 `node test/inspection-recovery.mjs race`，随后执行 `node test/inspection-recovery.mjs repeat`。race 替代首次 resume，已消费过的夹具需重新生成。子进程在站内信写入但未提交时退出，再模拟投递租约提交后退出。主进程验证回滚、跨租户不可见、过期接管、两次认领和一次本机接收。测试替身不会发出外部消息。结束后移除开关并关闭专用服务。
 
 巡检专项输出 T243。切换组织后，已有 PKCE 授权仍按签发组织和当前字段权限读取。仅替换计费月份，令牌时钟保持真实。两个月分别并发争取最后一次额度，核对重试、资源权限收回和 MCP 资格撤销后的拒绝与用量。核对请求 SQL 计数和 QueryRunner 释放。独立界面回归可在配置好 Playwright 的 admin 中执行 `node test/upgrade.browser.mjs`。
+
+送审确认与本人撤权锁定同一授权行。使用 `pnpm test:local inspection` 核对签发组织、权限、版本、重试和审计。
+
+通知已领取但尚未发送时可在租约到期后接管。只有明确支持幂等的接收端可按同一投递键自动补发。其他渠道（含当前企业微信适配器）发送结果未知时在投递记录显示 `review`，暂停重试。人工按收件人、渠道和时间核对回执，先确认未送达再决定是否补发。旧租约回执不得改写新结果。

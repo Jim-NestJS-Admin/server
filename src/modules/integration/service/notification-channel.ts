@@ -10,8 +10,11 @@ export interface NotificationReference {
 /** 渠道只接收已裁剪的固定提示，平台 API 由 integration 实现。 */
 export abstract class NotificationChannel {
   abstract channels(recipientId: string): Promise<string[]>;
+  /** 仅在接收端保证同一投递键去重时声明支持。 */
+  supportsIdempotency?(channel: string): boolean;
   abstract send(
     channel: string,
     message: NotificationReference,
+    deliveryKey?: string,
   ): Promise<string | null>;
 }

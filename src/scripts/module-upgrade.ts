@@ -100,6 +100,7 @@ export const upgradeInput = z
     preview: z
       .object({
         spec: z.unknown(),
+        fingerprint: z.string().min(1).max(256).optional(),
         files: z
           .array(
             z.object({
@@ -319,7 +320,19 @@ export function planUpgrade(input: unknown) {
     valid,
     minimumBump,
     diagnostics: {
+      version: 2,
       scope: 'offline',
+      target: createHash('sha256').update(stableStringify(after)).digest('hex'),
+      preview: preview?.fingerprint
+        ? createHash('sha256')
+            .update(stableStringify(preview.fingerprint))
+            .digest('hex')
+        : null,
+      evidence: {
+        history: !!history,
+        audit: !!audit,
+        columns: !!history?.observed?.length,
+      },
       module: to.moduleName + '/' + to.businessName,
       issues,
     },
@@ -339,6 +352,7 @@ export function planUpgrade(input: unknown) {
           after,
           ...(versions ? { versions } : {}),
           files: preview?.files,
+          previewFingerprint: preview?.fingerprint,
           ...(history ? { history } : {}),
           ...(audit ? { audit } : {}),
         }),

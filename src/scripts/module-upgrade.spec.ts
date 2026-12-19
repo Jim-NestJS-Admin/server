@@ -134,6 +134,26 @@ it('逐列对照登记、执行与结构，已生效但未记账的 DDL 不得�
     });
   const partial = run(column.actual, false);
   expect(partial.valid).toBe(false);
+  expect(partial.diagnostics).toMatchObject({
+    version: 2,
+    preview: null,
+    evidence: { history: true, audit: true, columns: true },
+  });
+  const report = planUpgrade({
+    before,
+    after,
+    preview: {
+      spec: after,
+      fingerprint: 'preview-a',
+      files: [{ key: 'server:a', action: 'unchanged' }],
+    },
+  });
+  expect(report.diagnostics.target).toBe(partial.diagnostics.target);
+  expect(report.diagnostics.preview).toMatch(/^[a-f0-9]{64}$/);
+  expect(JSON.stringify(report)).not.toContain('preview-a');
+  expect(planUpgrade({ before, after: before }).diagnostics.target).not.toBe(
+    report.diagnostics.target,
+  );
   expect(partial.diagnostics.issues).toEqual([
     'grants_unknown',
     'schema',

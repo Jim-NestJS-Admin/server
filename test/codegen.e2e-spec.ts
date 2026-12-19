@@ -408,6 +408,15 @@ describe('T28 规格到代码完整链路', () => {
     expect(migrationFiles).toHaveLength(1);
     expect(migrationFiles[0].path).toContain('-UpdateCgimportCustomer-');
     expect(migrationFiles[0].content).not.toContain('dropTable');
+    const existingPath = join(serverRoot, migrationFiles[0].path);
+    const oldContent = '// 旧版迁移\n' + migrationFiles[0].content;
+    await writeFile(existingPath, oldContent);
+    try {
+      await post('preview-spec', { spec }).expect(400);
+      expect(await readFile(existingPath, 'utf8')).toBe(oldContent);
+    } finally {
+      await writeFile(existingPath, migrationFiles[0].content);
+    }
     const loaded = loadGenerated(migrationFiles);
     const Migration = Object.values(
       [...loaded.values()][0],
@@ -422,6 +431,32 @@ describe('T28 规格到代码完整链路', () => {
       await expect(new Migration().up(runner)).rejects.toThrow('新增列已存在');
       expect(await hasTenantColumn()).toBe(false);
       await runner.dropColumn('cgimport_customer', 'note');
+      const conflict = async (sql: string, error: string, restore: string) => {
+        await runner.query(sql);
+        await expect(new Migration().up(runner)).rejects.toThrow(error);
+        expect(await hasTenantColumn()).toBe(false);
+        await runner.query(restore);
+      };
+      await conflict(
+        "ALTER TABLE cgimport_customer MODIFY code varchar(40) NOT NULL COMMENT '分叉'",
+        '待改列已变化',
+        "ALTER TABLE cgimport_customer MODIFY code varchar(40) NOT NULL COMMENT '编码'",
+      );
+      await conflict(
+        'ALTER TABLE cgimport_customer DROP INDEX code, ADD INDEX code (extra)',
+        '待删索引已变化',
+        'ALTER TABLE cgimport_customer DROP INDEX code, ADD UNIQUE INDEX code (code)',
+      );
+      const index =
+        /createIndex\([\s\S]*?new TableIndex\(\s*\{\s*['"]?name['"]?:\s*['"]([A-Za-z0-9_]+)['"]/.exec(
+          migrationFiles[0].content,
+        )?.[1];
+      expect(index).toBeTruthy();
+      await conflict(
+        `CREATE INDEX \`${index}\` ON cgimport_customer(extra)`,
+        '新增索引已存在',
+        `DROP INDEX \`${index}\` ON cgimport_customer`,
+      );
       await new Migration().up(runner);
       await expect(new Migration().up(runner)).rejects.toThrow('新增列已存在');
       expect(await runner.hasColumn('cgimport_customer', 'tenant_id')).toBe(

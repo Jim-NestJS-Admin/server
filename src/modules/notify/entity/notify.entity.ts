@@ -49,7 +49,13 @@ export class NotifyDelivery extends BaseEntity {
   @Column({ type: 'bigint', unsigned: true }) messageId!: string;
   @Column({ type: 'varchar', length: 16 }) channel!: string;
   @Column({ type: 'varchar', length: 16, default: 'pending' }) status!:
-    'pending' | 'claimed' | 'sent' | 'cancelled';
+    | 'pending'
+    | 'reserved'
+    | 'claimed'
+    | 'keyed'
+    | 'review'
+    | 'sent'
+    | 'cancelled';
   @Column({ type: 'int', unsigned: true, default: 0 }) attempts!: number;
   @Column({ type: 'datetime', precision: 3 }) nextAttemptAt!: Date;
   @Column({ type: 'char', length: 36, nullable: true }) claimToken!:

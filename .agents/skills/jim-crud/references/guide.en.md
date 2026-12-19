@@ -80,3 +80,11 @@ Read `COLUMN_TYPE` and `IS_NULLABLE` from `information_schema.columns` on the di
 - `pending` identifies unrecorded migrations. Stop replay if `schema` or `blocked` is present. An existing column without its migration record produces `schema:unrecorded`. Preserve the affected copy. Restore the previous backup into another empty database, run versioned migrations and repeat to verify no new changes. Compare documents, lines and approval snapshots using the previous build.
 - Newly generated incremental migrations check every column to be added before the first change. If a column already exists, inspect the backup and migration records before retrying. Previously generated files keep their original behavior.
 - Offline checks only compare supplied evidence. A valid plan cannot establish release readiness. The tool never edits the database, inserts migration records or grants access.
+
+### Upgrade reports and schema checks
+
+Create the preview from the exact target spec. Run `jim upgrade before.json after.json --preview preview.json --history history.json --audit audit.json` or pass `before`, `after`, `preview`, `history` and `audit` to the development MCP tool `plan_upgrade`. Keep the full preview local because it carries the write confirmation value.
+
+In `diagnostics.version=2`, `target` and `preview` contain digests of the target spec and preview fingerprint. The wizard needs a secure context to compute them. Check both values even for the same module. Regenerate older reports and supply the current preview, audit, migration history and observed columns. Offline checks cannot establish live readiness or access.
+
+New incremental migrations read the schema before the first DDL statement. They check added columns, previous definitions of changed columns, and index names, column order and uniqueness for index creation and removal. Stop on drift. Check migration order and restore an independent backup. Verify existing documents and approval snapshots before resuming. Preserve delivered migrations and execution records. These checks cannot undo MySQL DDL or prevent concurrent changes after inspection.
