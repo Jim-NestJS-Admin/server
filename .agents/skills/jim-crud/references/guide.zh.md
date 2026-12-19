@@ -41,7 +41,7 @@ node dist/scripts/codegen-mcp.js --offline
 {"property":"remark","column":"remark","type":"string","label":"巡检备注","length":120,"nullable":true}
 ```
 
-分两次执行升级。每次先检查手改和生成差异，获准后再登记、构建和执行版本化迁移。用 `pnpm jim audit v3.json --approval` 核对本模块登记的迁移文件。把已登记的完整文件名按时间戳顺序放入 `history.json` 的 `registered` 数组（含 `.ts`），把数据库迁移表中**仅本模块**的类名按实际执行顺序放入 `applied` 数组。分别保留主表和明细的 Create、主表和明细的 Update。不要把预计执行顺序当成实测历史。
+分两次执行升级。每次先检查手改和生成差异，获准后再登记、构建和执行版本化迁移。用 `pnpm jim audit v3.json --approval` 核对本模块登记的迁移文件。未传 `--grants` 时，`checks.package` 为 `null`，即使登记完整也可能退出 1。单独核对 `checks.migrations` 和每条迁移的 `registered`，再逐项排除其他阻塞项，才能判定模块是否就绪。把已登记的完整文件名按时间戳顺序放入 `history.json` 的 `registered` 数组（含 `.ts`），把数据库迁移表中**仅本模块**的类名按实际执行顺序放入 `applied` 数组。分别保留主表和明细的 Create、主表和明细的 Update。不要把预计执行顺序当成实测历史。
 
 ```sh
 pnpm jim upgrade v2.json v3.json --from 1.1.0 --to 1.2.0 --preview preview.json --history history.json --check

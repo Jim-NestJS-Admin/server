@@ -54,4 +54,6 @@ description: 在 Jim NestJS Admin 中给已有 CRUD 单据接入审批或审查�
 
 在一次性项目运行 `pnpm test:inspection`。按 server README 配置隔离库和浏览器。分别检查隐藏主字段、只隐藏明细、切换组织和撤权后的历史快照。导入模板与 MCP 不得重新提供已隐藏字段。
 
+复验重启投递时，先执行 `pnpm build`，再跑完整浏览器专项。专项进程退出后保留原本机 MySQL、Redis 地址、独立端口、凭据和 `DB_TEST_NAME`，不要重新初始化数据。在 `server` 设置 `JIM_INSPECTION_RECOVERY=1`，依次执行 `node test/inspection-recovery.mjs resume` 和 `node test/inspection-recovery.mjs repeat`。两个进程都禁用自动同步表结构和外部投递。核对首次消费 4 条待发事件，再次启动不重复生成回执或站内信。结束后清除开关。
+
 巡检专项同时检查人工审批与过期计时器认领竞争、重复办理、重新创建通知工作器后的发件箱消费及站内信去重。另在已用临时凭据初始化的本机导出项目中，保留 `BOOTSTRAP_PASSWORD`，显式设置独立端口和 `JIM_INSPECTION_SESSION=1`，按模块启停步骤执行 `node test/inspection-state.mjs STATE`。检查当前账号的菜单、九个权限及实际路由。跨重启对照改用 `node test/inspection-session.mjs`，保持该进程运行。另一终端逐轮构建和同步菜单，每轮完成后在首个终端依次输入 enabled、disabled、archived、archived、enabled。父进程只在内存保留首次登录会话。若出现 expired，只能说明会话过期，应重新登录复验。

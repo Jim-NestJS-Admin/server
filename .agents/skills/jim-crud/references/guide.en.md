@@ -43,7 +43,7 @@ Keep all three specifications. V2 adds a nullable 80-character string named `loc
 {"property":"remark","column":"remark","type":"string","label":"巡检备注","length":120,"nullable":true}
 ```
 
-Upgrade one version at a time. Review local edits and the generated diff before authorizing registration, builds and versioned migrations. Use `pnpm jim audit v3.json --approval` to verify registration. In `history.json`, set `registered` to this module’s registered filenames in timestamp order, including `.ts`. Set `applied` to the class names for this module alone, in execution order from the database migration table. Include both Create files and both Update files. Keep the actual execution order when comparing it with the plan.
+Upgrade one version at a time. Review local edits and the generated diff before authorizing registration, builds and versioned migrations. Use `pnpm jim audit v3.json --approval` to verify registration. Without `--grants`, `checks.package` is `null` and the command can exit with code 1 even when registration is complete. Inspect `checks.migrations` and each migration’s `registered` flag separately. Resolve other blockers before treating the module as ready. In `history.json`, set `registered` to this module’s registered filenames in timestamp order, including `.ts`. Set `applied` to the class names for this module alone, in execution order from the database migration table. Include both Create files and both Update files. Keep the actual execution order when comparing it with the plan.
 
 ```sh
 pnpm jim upgrade v2.json v3.json --from 1.1.0 --to 1.2.0 --preview preview.json --history history.json --check
