@@ -66,12 +66,8 @@ import { applyUtcSessions } from '../core/database/utc-session.js';
 import { RequestContext } from '../core/tenant/request-context.js';
 import { TenantRepositoryFactory } from '../core/tenant/tenant-repository.js';
 import { DEFAULT_TENANT_ID } from '../core/tenant/tenant.constants.js';
-import {
-  PasswordHasher,
-  passwordBytes,
-  PASSWORD_MAX_BYTES,
-  normalizeUsername,
-} from '../core/auth/password.js';
+import { PasswordHasher } from '../core/auth/password.js';
+import { bootstrapCredentials } from './bootstrap-credentials.js';
 import { PermissionService } from '../core/permission/permission.service.js';
 import { InitialSystem1793926800000 } from '../database/migrations/1793926800000-InitialSystem.js';
 import { SystemRelationships1793930400000 } from '../database/migrations/1793930400000-SystemRelationships.js';
@@ -102,8 +98,7 @@ import {
 
 /**
  * 本机开发库初始化（T10）：执行迁移 → 初始化菜单和按钮（可重复执行，只补缺的）→ 基础字典 →
- * 第一次时创建超级管理员。账号密码默认 admin / 123456（Jimmy 要求，只限本机开发库 jim_admin_local，
- * 登录后请修改）；也可以用未提交的 BOOTSTRAP_USERNAME / BOOTSTRAP_PASSWORD 覆盖。
+ * 首次创建管理员时使用本机凭据，重复初始化不重置已有密码。
  * 参数：--migrate-only 只迁移；--menus-only 迁移后只补菜单（新生成了模块时用）。
  * --stage2-only 只执行租户目录与平台菜单两项迁移，可与上述参数组合。
  */
@@ -119,17 +114,11 @@ async function bootstrapLocal(): Promise<void> {
     throw new Error(
       '只允许在本机开发库 jim_admin_local 初始化，不能操作其他数据库',
     );
-  const username = normalizeUsername(process.env.BOOTSTRAP_USERNAME || 'admin');
-  const password = process.env.BOOTSTRAP_PASSWORD || '123456';
-  if (
-    !process.argv.includes('--migrate-only') &&
-    (!/^[a-z][a-z0-9_.-]{2,63}$/.test(username) ||
-      !password ||
-      passwordBytes(password) > PASSWORD_MAX_BYTES)
-  )
-    throw new Error(
-      '初始化账号或密码不合法（BOOTSTRAP_USERNAME / BOOTSTRAP_PASSWORD）',
-    );
+  const menuOnly = process.argv.includes('--menus-only');
+  const credentials =
+    menuOnly || process.argv.includes('--migrate-only')
+      ? null
+      : bootstrapCredentials(process.env);
   const migration = new DataSource({
     type: 'mysql',
     host: env.DB_HOST,
@@ -236,20 +225,21 @@ async function bootstrapLocal(): Promise<void> {
     const generated = await loadGeneratedMenus(
       join(process.cwd(), 'src/modules'),
     );
-    const menuOnly = process.argv.includes('--menus-only');
-    const passwordHash = menuOnly ? '' : await PasswordHasher.hash(password);
+    const passwordHash = credentials
+      ? await PasswordHasher.hash(credentials.password)
+      : '';
     const report = await context.run({ tenantId: PLATFORM_TENANT_ID }, () =>
       source.transaction(async (manager) => {
         const menus = await seedMenus(manager, repos, codes, generated);
         const tenants = await app
           .get(TenantSeedService)
           .seed(manager, passwordHash, !menuOnly);
-        if (menuOnly) return { menus, dicts: 0, admin: '跳过', tenants };
+        if (!credentials) return { menus, dicts: 0, admin: '跳过', tenants };
         const dicts = await context.run({ tenantId: PLATFORM_TENANT_ID }, () =>
           seedDicts(manager, repos),
         );
         const admin = await context.run({ tenantId: DEFAULT_TENANT_ID }, () =>
-          seedAdmin(manager, repos, username, passwordHash),
+          seedAdmin(manager, repos, credentials.username, passwordHash),
         );
         return { menus, dicts, admin, tenants };
       }),
@@ -606,6 +596,6 @@ async function seedAdmin(
   await repos
     .for(SystemUserRole)
     .insert({ userId, roleId, scopeOrgId: orgId }, manager);
-  return `已创建 ${username}（初始密码见说明，登录后请修改）`;
+  return `已创建 ${username}（请使用本机初始化凭据登录）`;
 }
 await bootstrapLocal();
