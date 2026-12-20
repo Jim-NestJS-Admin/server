@@ -3628,7 +3628,9 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
           review(peerToken),
           review(peerToken),
         ]);
-        expect(replies.map((r) => r.status).sort()).toEqual([200, 409]);
+        expect(replies.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+          200, 409,
+        ]);
         await tenant(async () => {
           const log = await repos
             .for(SystemOperationLog)

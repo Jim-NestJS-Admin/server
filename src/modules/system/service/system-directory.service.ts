@@ -521,7 +521,7 @@ export class SystemDirectory {
 
   async orgs(tenantId: string, manager?: EntityManager) {
     this.check(tenantId);
-    const query = await this.repos
+    const query = this.repos
       .for(SystemOrg)
       .query('o', manager)
       .where('o.enabled = :enabled', { enabled: true })
