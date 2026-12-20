@@ -1,4 +1,5 @@
 import { profile } from './profile.js';
+import { inspectRuntime } from './runtime-check.js';
 import { inventory } from './inventory.js';
 import {
   planComposition,
@@ -73,6 +74,22 @@ const guide = [
 ].join('\n');
 export function registerGuide(server: McpServer) {
   registerLocalGuide(server);
+  server.registerTool(
+    'inspect_runtime',
+    {
+      description:
+        '只读检查本地 APP_ROLE、共享文件目录与进程分工。不会返回密钥或路径，不验证跨节点连通性。',
+      inputSchema: z.object({}).strict(),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async () => {
+      const data = inspectRuntime(process.cwd());
+      return {
+        structuredContent: data,
+        content: [{ type: 'text', text: JSON.stringify(data) }],
+      };
+    },
+  );
   server.registerTool(
     'diagnose_delivery',
     {

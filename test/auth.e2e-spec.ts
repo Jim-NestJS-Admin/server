@@ -23,7 +23,11 @@ import { SessionService } from '../src/core/auth/session.service.js';
 import { AppConfigService } from '../src/core/config/app-config.service.js';
 import { PermissionSource } from '../src/core/permission/permission-source.js';
 import { RedisService } from '../src/core/redis/redis.service.js';
-import { clearTestRedis, rawRedis } from './support/test-redis.js';
+import {
+  clearTestRedis,
+  rawRedis,
+  TEST_REDIS_PREFIX,
+} from './support/test-redis.js';
 
 const ORIGIN = 'http://localhost:8848';
 const PASSWORD = 'Passw0rd!';
@@ -104,7 +108,9 @@ describe('后台登录认证（T05）', () => {
   const answerOf = async (tenantId: string, captchaId: string) =>
     (
       JSON.parse(
-        (await raw.get(`jna-test:t:${tenantId}:auth:captcha:${captchaId}`))!,
+        (await raw.get(
+          `${TEST_REDIS_PREFIX}t:${tenantId}:auth:captcha:${captchaId}`,
+        ))!,
       ) as { answer: string }
     ).answer;
   /** 出题并「看图作答」，返回「编号|答案」 */
@@ -153,7 +159,10 @@ describe('后台登录认证（T05）', () => {
       .get('/admin/session/profile')
       .set('Authorization', `Bearer ${token}`);
   const failCount = async (username: string) =>
-    Number((await raw.get(`jna-test:t:1:auth:fail:acct:${username}`)) ?? 0);
+    Number(
+      (await raw.get(`${TEST_REDIS_PREFIX}t:1:auth:fail:acct:${username}`)) ??
+        0,
+    );
 
   const factor = { enabled: false, verify: vi.fn<LoginFactor['verify']>() };
   beforeAll(async () => {
@@ -393,7 +402,7 @@ describe('后台登录认证（T05）', () => {
 
     it('同一 IP 输错太多：换账号也被锁', async () => {
       await login('a1', 'wrong-pass1', await altchaFor('a1')).expect(400);
-      const [ipKey] = await raw.keys('jna-test:t:1:auth:fail:ip:*');
+      const [ipKey] = await raw.keys(TEST_REDIS_PREFIX + 't:1:auth:fail:ip:*');
       await raw.set(ipKey, 20, 'EX', 900);
       await login('admin', PASSWORD, await altchaFor('admin')).expect(429);
     });
@@ -476,7 +485,10 @@ describe('后台登录认证（T05）', () => {
 
     it('题目过期（2 分钟，Redis 里到期就没了）', async () => {
       const a = await altchaFor('admin');
-      await raw.pexpire(`jna-test:t:1:auth:captcha:${a.split('|')[0]}`, 1);
+      await raw.pexpire(
+        `${TEST_REDIS_PREFIX}t:1:auth:captcha:${a.split('|')[0]}`,
+        1,
+      );
       await new Promise((r) => setTimeout(r, 20));
       await rejected(await login('admin', 'wrong-pass1', a));
     });

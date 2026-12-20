@@ -25,6 +25,7 @@ export class CmsPublicationWorker {
   async scan() {
     if (
       this.running ||
+      this.config.role === 'api' ||
       this.config.openApiExport ||
       this.config.nodeEnv === 'test'
     )

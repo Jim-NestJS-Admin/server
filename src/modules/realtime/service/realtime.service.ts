@@ -128,6 +128,7 @@ export class RealtimeService {
   @Interval(15000)
   async reconcile() {
     if (
+      this.env.role === 'worker' ||
       this.env.openApiExport ||
       this.env.nodeEnv === 'test' ||
       !this.host.httpAdapter
@@ -320,7 +321,8 @@ export class RealtimeService {
   }
   // 通知只携带刷新信号，数据仍通过当前用户的 HTTP 权限链读取。
   async publish(tenantId: string, userId: string, topic: Topic) {
-    if (!this.transport) return;
+    // 独立 Worker 没有 WS 监听，仍需通知其他 API 节点上的订阅者。
+    if (!this.transport && this.env.role !== 'worker') return;
     await this.redis
       .call((r) =>
         r.publish(this.channel, JSON.stringify({ tenantId, userId, topic })),

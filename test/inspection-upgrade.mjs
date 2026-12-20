@@ -16,7 +16,9 @@ Object.assign(env, {
   DB_SYNCHRONIZE: 'false',
   AUTH_JWT_SECRET: randomBytes(32).toString('hex'),
   LOG_LEVEL: 'silent',
-  REDIS_KEY_PREFIX: 'jna-test:',
+  APP_ROLE: 'all',
+  SHARED_FILE_ROOT: '',
+  REDIS_KEY_PREFIX: `jna-test:${env.DB_TEST_NAME}:`,
   CODEGEN_ENABLED: 'false',
 });
 const { AppModule } = await import('../dist/app.module.js');

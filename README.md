@@ -448,3 +448,29 @@ node dist/scripts/jim.js upgrade v2.json v3.json --history history.json --audit 
 用同一份规格比对 `pnpm jim import-plan spec.json` 和开发 MCP `inspect_import` 的 `valid`、`enabled`、`previewCounts` 与 `recovery`。计划只检查规格。实际预览有错时按非空数据行和错误数分别展示，全部有效时按将新增的记录数展示，主从单据按组计数。任务失败后先查历史和进度，确认原任务为 `failed` 再按原任务重试并回读，避免重复提交。
 
 只在隔离环境使用合成账号和本机接收器。申请人首次催办后重复提交，检查一小时内只有一条提醒，待办数不变。将结果未知的投递分别处理为补发和停止，检查重复操作、过期版本与任务办结后的投递次数。撤销角色或 OAuth 授权后，用原会话或原令牌重试，并核对实际写入数。
+
+## 单机和多实例部署
+
+同一份后端构建支持三种启动方式。先执行 `pnpm build`，为每个进程设置环境变量，再分别运行 `pnpm jim runtime` 和 `pnpm start:prod`。
+
+| APP_ROLE | HTTP 和 WebSocket | 队列、计时器与后台扫描 |
+| --- | --- | --- |
+| `all`（默认） | 开启 | 开启 |
+| `api` | 开启 | 关闭 |
+| `worker` | 不监听端口 | 开启 |
+
+已有单机项目无需改配置。拆分时先启动一个 Worker、两个不同端口的 API。三个进程共用 MySQL、Redis 数据库和键前缀，以及签名密钥、加密配置和 OAuth 公开地址。负载均衡器转发 HTTP 和 WebSocket 升级请求，入口保持同一来源。不要把 Worker 加入 HTTP 探活列表。监控任务排队时长、执行记录和投递回执，单靠 API 正常无法判断后台消费正常。
+
+拆分模式必须设置 `SHARED_FILE_ROOT`，指向各节点已挂载的同一私有可读写目录。使用绝对路径，不能经过符号链接或指向文件系统根目录。单机默认沿用 `deploy/data/files`。切换前备份并迁移原目录，保持相对对象名不变。租户现有云存储配置仍生效，本地历史文件和回退路径也须可用。检查目录存在无法证明跨机共享，需从 A 上传、B 下载并核对字节。
+
+`pnpm jim runtime` 与开发 MCP `inspect_runtime` 只读核对本地配置。进程环境优先于项目的 `.env`。返回 `valid`、`role`、`http`、`background`、`storage` 和 `issues`，不返回密钥或目录。即使配置通过，`runtimeVerified` 仍为 false。
+
+数据库升级使用独立迁移步骤。API 和 Worker 启动时不运行迁移。本机专库的 `pnpm migration:local` 按库加连接锁，竞争失败时先核对前一个执行者的迁移历史。不要直接重放已部分提交的 DDL。回退时先摘流、等待在途任务结束，保留相同数据源和共享目录，改回单个 `all` 进程并核对登录、文件和任务。
+
+### 隔离验收
+
+仅在一次性开发环境运行。使用专门启动的回环 MySQL、Redis 和随机凭据，禁止连接日常开发或生产资源。为每组 E2E 分配不同的 `DB_TEST_NAME`，Redis 测试前缀按测试库生成。使用同一测试库或固定浏览器端口的脚本仍需串行。
+
+1. 在 server 以开发模式引导临时 `jim_admin_local`，保留本次临时引导凭据。设置 `DB_HOST` 和 `REDIS_HOST` 为 `127.0.0.1`，使用非默认端口。仅向验收进程传入 `JIM_CLUSTER_TEST=1`、独占的 `REDIS_KEY_PREFIX=cluster-local1:` 和已创建的私有 `SHARED_FILE_ROOT`。先停止同库其他消费者。
+2. 构建后运行 `node test/runtime-cluster.mjs`。脚本会在临时库启用实时通信、创建合成文件和健康任务。它先测单机，再启动两个 API 与两个 Worker，检查跨节点票据与注销、文件、重复任务、节点退出和 Redis 短时断连。40 次请求的本地采样仅供比较。清理本次临时环境，切勿保留验证码、凭据或原始日志。
+3. 单独进行浏览器验收时，可给本地测试代理的成功响应加 `X-Jim-Test-Node: a` 或 `b`。按真实菜单验收说明运行 admin 的 `node test/live-menu.mjs`，另传 `JIM_LIVE_NODES=2` 要求每个租户和宽度都访问到两台节点。仅验收代理添加标记，生产服务无需暴露拓扑。

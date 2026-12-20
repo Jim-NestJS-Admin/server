@@ -58,7 +58,7 @@ import 'reflect-metadata';
 import { CodeRules1794528000000 } from '../database/migrations/1794528000000-CodeRules.js';
 import { join } from 'node:path';
 import { NestFactory } from '@nestjs/core';
-import { DataSource } from 'typeorm';
+import { DataSource, MigrationExecutor } from 'typeorm';
 import { AppModule } from '../app.module.js';
 import { validateEnv, NodeEnv } from '../core/config/env.validation.js';
 import { SnakeNamingStrategy } from '../core/database/naming.strategy.js';
@@ -201,7 +201,27 @@ async function bootstrapLocal(): Promise<void> {
   applyUtcSessions(migration);
   await migration.initialize();
   try {
-    await migration.runMigrations();
+    // 锁和迁移共用同一条连接，避免连接释放后另一个执行者并发跑 DDL。
+    const runner = migration.createQueryRunner();
+    try {
+      const [lock] = await runner.query(
+        "SELECT GET_LOCK(CONCAT('jim:migrate:', LEFT(DATABASE(), 50)), 0) AS acquired",
+      );
+      if (Number(lock?.acquired) !== 1)
+        throw new Error('数据库迁移正由其他进程执行或无法取得迁移锁');
+      try {
+        const executor = new MigrationExecutor(migration, runner);
+        executor.transaction =
+          migration.options.migrationsTransactionMode ?? 'all';
+        await executor.executePendingMigrations();
+      } finally {
+        await runner.query(
+          "SELECT RELEASE_LOCK(CONCAT('jim:migrate:', LEFT(DATABASE(), 50)))",
+        );
+      }
+    } finally {
+      await runner.release();
+    }
   } finally {
     await migration.destroy();
   }

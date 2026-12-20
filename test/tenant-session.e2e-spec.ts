@@ -29,7 +29,11 @@ import {
   TenantPackage,
   TenantQuotas,
 } from '../src/modules/tenant/entity/tenant.entity.js';
-import { rawRedis, clearTestRedis } from './support/test-redis.js';
+import {
+  rawRedis,
+  clearTestRedis,
+  TEST_REDIS_PREFIX,
+} from './support/test-redis.js';
 
 @Injectable()
 @AdminController('platform/tenant-test')
@@ -77,7 +81,7 @@ describe('T32 真实多租户认证和权限失效', () => {
       .expect(200);
     const captchaId = res.body.data.captchaId as string;
     const saved = await raw.get(
-      `jna-test:t:${tenant}:auth:captcha:${captchaId}`,
+      `${TEST_REDIS_PREFIX}t:${tenant}:auth:captcha:${captchaId}`,
     );
     expect(saved).not.toBeNull();
     return {
@@ -474,8 +478,12 @@ describe('T32 真实多租户认证和权限失效', () => {
     ).not.toBeNull();
     for (const tenantId of tenants)
       await ctx.run({ tenantId, userId: '999999' }, () => perms.permissions());
-    const aKeys = await raw.keys(`jna-test:t:${tenants[0]}:perm:999999:*`),
-      bKeys = await raw.keys(`jna-test:t:${tenants[1]}:perm:999999:*`);
+    const aKeys = await raw.keys(
+        `${TEST_REDIS_PREFIX}t:${tenants[0]}:perm:999999:*`,
+      ),
+      bKeys = await raw.keys(
+        `${TEST_REDIS_PREFIX}t:${tenants[1]}:perm:999999:*`,
+      );
     expect(aKeys.length).toBe(1);
     expect(bKeys.length).toBe(1);
     expect(aKeys[0]).not.toBe(bKeys[0]);

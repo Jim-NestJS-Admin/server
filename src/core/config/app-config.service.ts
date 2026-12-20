@@ -24,6 +24,13 @@ export interface AuthConfig {
 /** 带类型的配置读取。业务代码不要直接读 process.env */
 @Injectable()
 export class AppConfigService {
+  get role() {
+    return this.config.get('APP_ROLE', { infer: true }) ?? 'all';
+  }
+  get fileRoot() {
+    return this.config.get('SHARED_FILE_ROOT', { infer: true });
+  }
+
   get logoutTargets() {
     return parseLogoutTargets(
       this.config.get('OAUTH_LOGOUT_TARGETS', { infer: true }),

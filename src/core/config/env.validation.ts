@@ -1,4 +1,5 @@
 import { plainToInstance, Transform } from 'class-transformer';
+import { runtimePlan, type AppRole } from './runtime.js';
 import {
   Matches,
   IsBoolean,
@@ -43,6 +44,9 @@ const toBool = ({ value }: { value: unknown }) => {
  * 新增配置项时同步写进 .env.example。
  */
 export class EnvironmentVariables {
+  APP_ROLE: AppRole = 'all';
+  SHARED_FILE_ROOT?: string;
+
   @IsOptional() @IsString() OAUTH_LOGOUT_TARGETS?: string;
   @Transform(({ value }) => (value === '' ? undefined : value))
   @IsOptional()
@@ -338,6 +342,9 @@ export function validateEnv(
       .join('\n');
     throw new Error(`环境变量校验失败，服务不能启动：\n${detail}`);
   }
+  const runtime = runtimePlan(env);
+  if (!runtime.valid)
+    throw new Error('运行配置无效 ' + runtime.issues.join(', '));
   if (env.DB_SYNCHRONIZE && env.NODE_ENV !== NodeEnv.Test) {
     throw new Error(
       '环境变量校验失败，服务不能启动：\nDB_SYNCHRONIZE 只允许在 NODE_ENV=test 时打开，开发和生产环境用迁移管理表结构',

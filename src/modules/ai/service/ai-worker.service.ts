@@ -24,6 +24,7 @@ export class AiWorkerService
   ) {}
   onApplicationBootstrap() {
     if (
+      this.config.role === 'api' ||
       this.config.openApiExport ||
       this.config.nodeEnv === 'test' ||
       !this.config.ai.masterKey
