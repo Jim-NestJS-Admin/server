@@ -3,7 +3,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { validateSpec } from '../modules/codegen/module-spec.js';
 import { LocalCodegenTools } from '../modules/codegen/local-tools.js';
 import { createCodegenMcp, callCodegenTool } from './codegen-mcp.js';
-import { modulePlan } from './module-plan.js';
+import { importPlan, modulePlan } from './module-plan.js';
 import { supplier } from './codegen-guide.js';
 import { existsSync } from 'node:fs';
 import { onTestFinished, vi } from 'vitest';
@@ -128,14 +128,30 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
       arguments: { spec: importSpec },
     }),
   );
+  expect(imported.structuredContent).toEqual(importPlan(importSpec));
   expect(imported.structuredContent).toMatchObject({
+    valid: true,
+    previewCounts: {
+      invalidTotal: 'non_empty_data_rows',
+      validTotal: 'records_to_create',
+      invalid: 'validation_errors',
+    },
+    recovery: { steps: ['history', 'retry', 'status'], retryState: 'failed' },
     enabled: true,
     fields: ['name', 'enabled'],
     candidates: ['name', 'enabled'],
     confirmationRequired: true,
   });
   importSpec.options.importFields = ['contactPhone'];
-  expect(modulePlan(importSpec).valid).toBe(false);
+  const refused = JSON.parse(
+    await request('tools/call', {
+      name: 'inspect_import',
+      arguments: { spec: importSpec },
+    }),
+  );
+  expect(refused.isError).toBe(true);
+  expect(refused.structuredContent).toEqual(importPlan(importSpec));
+  expect(refused.structuredContent.valid).toBe(false);
   expect(await request('resources/list')).toContain('jim://codegen/guide');
   const json = await request('resources/read', {
     uri: 'jim://codegen/examples/supplier',

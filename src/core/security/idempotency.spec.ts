@@ -2,7 +2,7 @@ import { StreamableFile, type CallHandler } from '@nestjs/common';
 import type { Request } from 'express';
 import { ClsServiceManager } from 'nestjs-cls';
 import { of } from 'rxjs';
-import type { DataSource, EntityManager } from 'typeorm';
+import { QueryFailedError, type DataSource, type EntityManager } from 'typeorm';
 import type { RedisService } from '../redis/redis.service.js';
 import type { RequestContext } from '../tenant/request-context.js';
 import {
@@ -23,7 +23,7 @@ const claim = {
 /** 假数据源：transaction 先跑事务体，按 mode 决定提交成功还是提交时出错 */
 const fakeDs = (mode: 'ok' | 'commitFails') => {
   const repo = {
-    delete: vi.fn(async () => undefined),
+    delete: vi.fn(async () => ({ affected: 0 })),
     insert: vi.fn(async () => undefined),
     update: vi.fn(async () => undefined),
     findOne: vi.fn(async () => null),
@@ -41,6 +41,47 @@ const fakeDs = (mode: 'ok' | 'commitFails') => {
 };
 
 describe('幂等账本的提交状态', () => {
+  it('新键补记直接插入，不先锁住不存在的键', async () => {
+    const { ds, repo } = fakeDs('ok');
+    const ledger = new IdempotencyLedger(cls, ds);
+    await cls.run(async () => {
+      ledger.begin(claim);
+      await ledger.complete('done');
+      expect(repo.insert).toHaveBeenCalledTimes(1);
+      expect(repo.delete).not.toHaveBeenCalled();
+      expect(ledger.pending()?.state).toBe('committed');
+    });
+  });
+
+  it.each([0, 1])('重复键只替换已过期记录，删除 %i 条', async (affected) => {
+    const { ds, repo } = fakeDs('ok');
+    const ledger = new IdempotencyLedger(cls, ds);
+    repo.insert.mockRejectedValueOnce(
+      new QueryFailedError(
+        'INSERT',
+        [],
+        Object.assign(new Error('duplicate'), { code: 'ER_DUP_ENTRY' }),
+      ),
+    );
+    repo.delete.mockResolvedValueOnce({ affected });
+    const business = vi.fn(async () => 'done');
+    await cls.run(async () => {
+      ledger.begin(claim);
+      const attempt = ledger.transaction(business);
+      if (affected) await expect(attempt).resolves.toBe('done');
+      else await expect(attempt).rejects.toThrow('请求正在处理');
+      expect(ledger.pending()?.state).toBe(affected ? 'committed' : 'none');
+      expect(business).toHaveBeenCalledTimes(1);
+      expect(repo.insert).toHaveBeenCalledTimes(1 + affected);
+      expect(repo.delete).toHaveBeenCalledWith({
+        tenantId: claim.tenantId,
+        userId: claim.userId,
+        idemKey: claim.key,
+        expiresAt: expect.objectContaining({ type: 'lessThanOrEqual' }),
+      });
+    });
+  });
+
   it('事务提交后才算 committed', async () => {
     const { ds } = fakeDs('ok');
     const ledger = new IdempotencyLedger(cls, ds);

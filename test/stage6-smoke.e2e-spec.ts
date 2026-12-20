@@ -3377,7 +3377,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     );
   });
 
-  it('T142–T145 认领不泄露单据，并发互斥、移交防自审、按实际变更重审', async () => {
+  async function prepareApproval() {
     const token = tokens[0]!;
     await context.run({ tenantId: tenants[0] }, () =>
       app.get(CodeRuleService).ensureDocumentDefaults(),
@@ -3431,6 +3431,69 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         }).expect(200)
       ).body.data.id;
     }
+    return { launch, step, token };
+  }
+
+  it('RC2 申请人手工催办仅对有效待办生效，同一小时并发只发一次', async () => {
+    const { launch, step, token } = await prepareApproval();
+    const id = await launch({ nodes: [step('manualReminder', peerId)] });
+    const current = async () =>
+      (await post('workflow/instance/document', token, { id }).expect(200)).body
+        .data.instance;
+    const tasks = async () =>
+      (
+        await post('workflow/task/page', peerToken, {
+          eq: { instanceId: id, status: 'pending' },
+        }).expect(200)
+      ).body.data.list;
+    const [task] = await tasks();
+    const reminders = () =>
+      db
+        .getRepository(WorkflowOutbox)
+        .countBy({ taskId: task.id, event: 'task.reminder' });
+    const urge = (who: string, version: number) =>
+      post('workflow/instance/urge', who, { id, version, comment: '请复核' });
+    const { version } = await current();
+    await urge(peerToken, version).expect(404);
+    await urge(tokens[1]!, version).expect(404);
+    await urge(limitedToken, version).expect(403);
+    expect(await reminders()).toBe(0);
+    const replies = await Promise.all([
+      urge(token, version),
+      urge(token, version),
+    ]);
+    expect(replies.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+      200, 409,
+    ]);
+    const latest = await current();
+    // 用最新申请版本隔离频率校验与乐观锁冲突。
+    await urge(token, latest.version).expect(409);
+    expect(await reminders()).toBe(1);
+    const age = (minutes: number) =>
+      context.run({ tenantId: tenants[0] }, () =>
+        repos.for(WorkflowTask).update([task.id], {
+          lastUrgedAt: new Date(Date.now() - minutes * 60000),
+        }),
+      );
+    await age(59);
+    await urge(token, latest.version).expect(409);
+    await age(61);
+    await urge(token, latest.version).expect(200);
+    expect(await reminders()).toBe(2);
+    const pending = await tasks();
+    expect(pending).toHaveLength(1);
+    expect(pending[0].id).toBe(task.id);
+    await post('workflow/task/approve', peerToken, {
+      id: task.id,
+      version: pending[0].version,
+      comment: '核实',
+    }).expect(200);
+    await urge(token, (await current()).version).expect(409);
+    expect(await reminders()).toBe(2);
+  });
+
+  it('T142–T145 认领不泄露单据，并发互斥、移交防自审、按实际变更重审', async () => {
+    const { launch, step, token } = await prepareApproval();
     // 先消化同套件旧事件，避免抢占当前测试的 20 条批次。
     const priorWorker = app.get(NotifyWorkerService) as unknown as {
       consume(): Promise<void>;
@@ -3572,6 +3635,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         'unsent',
         'rejected',
         'downgrade',
+        'retry',
       ] as const) {
         id = await launch({
           nodes: [{ ...step('review', peerId), notification: 'configured' }],
@@ -3585,6 +3649,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
           send: async (_: string, m: { instanceId: string }) => {
             if (m.instanceId !== id) return null;
             sends++;
+            if (outcome === 'retry' && sends === 2) return 'local-receipt';
             if (outcome === 'unsent' || outcome === 'rejected')
               throw new DeliveryFailure(outcome, 'private');
             throw Error('no receipt');
@@ -3606,7 +3671,9 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         await tenant(() => worker.deliver());
         const { rows, messageId } = await receipt(id);
         const { version, deliveryId, status } = rows[1];
-        expect(status).toBe(outcome === 'downgrade' ? 'review' : outcome);
+        expect(status).toBe(
+          ['downgrade', 'retry'].includes(outcome) ? 'review' : outcome,
+        );
         expect(sends).toBe(1);
         const resolution =
           outcome === 'downgrade'
@@ -3644,6 +3711,18 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
             expect(data).toContain(field);
           expect(data).not.toContain('private');
         });
+        if (outcome === 'retry') {
+          // 任务仍有效时，人工补发只能产生一次有效回执。
+          await tenant(() => worker.deliver());
+          await tenant(() => worker.deliver());
+          expect((await receipt(id)).rows[1]).toMatchObject({
+            status: 'sent',
+            attempts: 2,
+          });
+          expect(sends).toBe(2);
+          await act(peerToken, 'approve');
+          continue;
+        }
         await act(peerToken, 'approve');
         await tenant(() => worker.deliver());
         expect(sends).toBe(1);
@@ -4899,6 +4978,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         ]),
       }).expect(200)
     ).body.data;
+    expect(bad.total).toBe(3);
     expect(bad.invalid).toBe(2);
     expect(bad.report).toBeTruthy();
     const workbookBase64 = await book([

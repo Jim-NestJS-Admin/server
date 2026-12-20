@@ -12,6 +12,12 @@ import {
   manualSteps,
 } from '../modules/codegen/render-admin.js';
 
+/** CLI 和开发 MCP 只核对规格，不接收工作簿或触发任务。 */
+export function importPlan(input: unknown) {
+  const plan = modulePlan(input);
+  return plan.valid ? { valid: true, ...plan.spreadsheet } : plan;
+}
+
 /** 离线规划只用现有模板与规格校验，不访问源码树、数据库或生成器写入口。 */
 export function modulePlan(input: unknown, approval = false) {
   const errors = validateSpec(input);
@@ -68,6 +74,12 @@ export function modulePlan(input: unknown, approval = false) {
       maxRows: 10000,
       maxKB: 2048,
       steps: ['template', 'preview', 'submit', 'status', 'download'],
+      previewCounts: {
+        invalidTotal: 'non_empty_data_rows',
+        validTotal: 'records_to_create',
+        invalid: 'validation_errors',
+      },
+      recovery: { steps: ['history', 'retry', 'status'], retryState: 'failed' },
       confirmationRequired: true,
     },
     installation: {

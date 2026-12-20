@@ -57,3 +57,7 @@ description: 在 Jim NestJS Admin 中从需求或已有表设计、预览、生�
 参照双语指南，核对 `history.observed` 与 `--audit`。列已存在而未记账时停止重放，从独立备份恢复。将报告的 `diagnostics` 与向导预览步骤对照，离线检查不授予权限。
 
 用当前规格、完整预览、历史和审计生成 v3 升级报告，核对目标与预览摘要。新增和修改列、增删索引先对照实库，冲突时停止并验证独立备份。详见 references/guide.zh.md。 按变更类型核对 history.observed 和 history.indexes，不适用的材料无需提交。
+
+## 导入计划与恢复
+
+用同一份规格比对 `pnpm jim import-plan spec.json` 和开发 MCP `inspect_import` 的 `valid`、`enabled`、`previewCounts` 与 `recovery`。计划只检查规格。实际预览有错时按非空数据行和错误数分别展示，全部有效时按将新增的记录数展示，主从单据按组计数。任务失败后先查历史和进度，确认原任务为 `failed` 再按原任务重试并回读，避免重复提交。

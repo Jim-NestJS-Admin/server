@@ -58,6 +58,7 @@ it('主子表按唯一标题映射、交错分组、拒绝冲突主表和超限�
       ['门', 'A', 'a'],
       ['窗', 'B', 'b'],
       ['灯', 'A', 'a'],
+      [],
       ['X', 'C', 'a'],
       ['Y', 'A', 'a'],
     ]),
@@ -65,6 +66,7 @@ it('主子表按唯一标题映射、交错分组、拒绝冲突主表和超限�
     Object,
     child,
   );
+  expect(parsed.sourceRows).toBe(5);
   expect(parsed.rows).toHaveLength(2);
   expect(parsed.rows[0]).toEqual({
     line: 2,
@@ -72,8 +74,8 @@ it('主子表按唯一标题映射、交错分组、拒绝冲突主表和超限�
     details: [{ item: '门' }, { item: '灯' }],
   });
   expect(parsed.errors.map((e) => [e.line, e.reason])).toEqual([
-    [5, 'mismatch'],
-    [6, 'limit'],
+    [6, 'mismatch'],
+    [7, 'limit'],
   ]);
   await expect(
     readSheet(
