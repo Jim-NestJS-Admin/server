@@ -14,7 +14,10 @@ import { FormDefinition1794470400000 } from '../src/database/migrations/17944704
 import { FormVersionArchive1814906215523 } from '../src/database/migrations/1814906215523-FormVersionArchive.js';
 import { buildOpenApiDocument } from '../src/core/swagger/swagger.js';
 import { createTestModule } from './support/test-auth.js';
-import { assertTestDatabase } from './support/test-database.js';
+import {
+  assertTestDatabase,
+  uniqueIndexColumns,
+} from './support/test-database.js';
 import { clearTestRedis, rawRedis } from './support/test-redis.js';
 
 describe('T35 表单版本、校验与租户边界', () => {
@@ -163,8 +166,11 @@ describe('T35 表单版本、校验与租户边界', () => {
         table?.columns.find((c) => c.name === 'active_guard')?.asExpression,
       ).toBeTruthy();
       expect(
-        table?.indices.find((i) => i.name === 'uk_form_definition_revision')
-          ?.columnNames,
+        await uniqueIndexColumns(
+          runner,
+          'form_definition',
+          'uk_form_definition_revision',
+        ),
       ).toEqual(['tenant_id', 'code', 'revision', 'active_guard']);
       const first = await add();
       expect(first.revision).toBe(1);
