@@ -16,7 +16,10 @@ import {
 import { CodeUsageDiagnostics } from '../src/modules/code-rule/service/usage-diagnostics.js';
 import { fieldUsageKey } from '../src/core/crud/crud-code.js';
 import { createTestModule } from './support/test-auth.js';
-import { assertTestDatabase } from './support/test-database.js';
+import {
+  assertTestDatabase,
+  uniqueIndexColumns,
+} from './support/test-database.js';
 import { clearTestRedis, rawRedis } from './support/test-redis.js';
 import { CodeRules1794528000000 } from '../src/database/migrations/1794528000000-CodeRules.js';
 
@@ -228,9 +231,12 @@ describe('T43真实MySQL编码分配、规则与用途隔离', () => {
       const migration = new CodeRules1794528000000();
       await migration.down(runner);
       await migration.up(runner);
-      const table = await runner.getTable('sys_code_sequence');
       expect(
-        table?.indices.find((i) => i.name === 'uk_code_sequence')?.columnNames,
+        await uniqueIndexColumns(
+          runner,
+          'sys_code_sequence',
+          'uk_code_sequence',
+        ),
       ).toEqual(['tenant_id', 'rule_id', 'period_key']);
       await bound();
       expect((await take())[0]?.codes[0]).toBe('f_000001');

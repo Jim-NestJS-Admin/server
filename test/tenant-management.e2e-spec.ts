@@ -1,4 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, readdir, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { LocalBlobStore } from '../src/modules/file/storage/local.store.js';
 import {
   CompositionRunner,
   RetryStep,
@@ -46,16 +50,31 @@ describe('T31 平台租户管理、初始化与事务配额', () => {
     tenantUser: string,
     allMenus: string[],
     allPackage: string;
-  const blobs = new Map<string, Buffer>();
+  // 每个用例使用全新的私有目录，真实落盘并从另一个适配器回读。
+  let root: string;
+  let writer: LocalBlobStore;
+  let reader: LocalBlobStore;
   const store: BlobStore = {
-    put: async (key, data) => {
-      blobs.set(key, data);
-    },
-    get: async (key) => blobs.get(key)!,
-    discard: async (key) => {
-      blobs.delete(key);
-    },
+    put: (key, data) => writer.put(key, data),
+    get: (key, max) => reader.get(key, max),
+    discard: (key) => writer.discard(key),
   };
+  async function objects() {
+    const entries = await readdir(root, {
+      recursive: true,
+      withFileTypes: true,
+    });
+    return entries
+      .filter((e) => e.isFile())
+      .map((e) =>
+        join(e.parentPath, e.name)
+          .slice(root.length + 1)
+          .replaceAll('\\', '/'),
+      );
+  }
+  afterEach(async () => {
+    if (root) await rm(root, { recursive: true, maxRetries: 3, force: true });
+  });
   const http = (
     path: string,
     body: object = {},
@@ -135,7 +154,9 @@ describe('T31 平台租户管理、初始化与事务配额', () => {
     } finally {
       await redis.quit();
     }
-    blobs.clear();
+    root = await mkdtemp(join(await realpath(tmpdir()), 'jim-quota-'));
+    writer = new LocalBlobStore(root);
+    reader = new LocalBlobStore(root);
     const hash = await system.passwordHash('StrongPassword8');
     await context.run({ tenantId: '0' }, () =>
       ds.transaction(async (manager) => {
@@ -977,7 +998,7 @@ describe('T31 平台租户管理、初始化与事务配额', () => {
       .set('x-test-user', admin.id)
       .attach('file', png, 'probe.png')
       .expect(400);
-    expect(blobs.size).toBe(0);
+    expect(await objects()).toHaveLength(0);
     const [count] = await ds.query(
       'SELECT COUNT(*) count FROM file_asset WHERE tenant_id=?',
       [t.id],
@@ -1048,7 +1069,9 @@ describe('T31 平台租户管理、初始化与事务配额', () => {
     expect(
       responses.map((response) => response.status).sort((a, b) => a - b),
     ).toEqual([200, 400]);
-    expect(blobs.size).toBe(1);
+    const keys = await objects();
+    expect(keys).toHaveLength(1);
+    expect(await reader.get(keys[0]!, png.length)).toEqual(png);
   });
   it('seed可重复执行，保留现有账号密码，登记默认租户与demo及基础配额', async () => {
     const before = await ds.query(

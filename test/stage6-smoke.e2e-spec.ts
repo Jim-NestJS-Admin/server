@@ -53,6 +53,7 @@ import { RealtimeConfig } from '../src/modules/realtime/dto/realtime.dto.js';
 import { nightly } from '../src/modules/task/service/schedule.js';
 import { WebSocket } from 'ws';
 import { once } from 'node:events';
+import { fork, type ChildProcess } from 'node:child_process';
 import type { Server } from 'node:http';
 import { AppConfigService } from '../src/core/config/app-config.service.js';
 import {
@@ -154,6 +155,8 @@ const provider = {
 /** 仅独立_test库；真实出题、认证、会话和权限，不替换正式身份来源。 */
 describe('T48–T50 AI与OAuth真实身份定向验证', () => {
   let app: INestApplication;
+  let peer: ChildProcess | undefined;
+  let peerUrl: string;
   let db: DataSource;
   let context: RequestContext;
   let repos: TenantRepositoryFactory;
@@ -860,12 +863,28 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       }),
     );
     peerToken = await login(0, 'peer');
+    if (process.env.JIM_RECOVERY_E2E === '1') {
+      peer = fork('test/workflow-peer.mjs', [], {
+        execArgv: [],
+        env: { ...process.env, DB_SYNCHRONIZE: 'false' },
+      });
+      const [port] = await once(peer, 'message', {
+        signal: AbortSignal.timeout(30000),
+      });
+      if (typeof port !== 'number') throw Error('审批对端未就绪');
+      peerUrl = 'http://127.0.0.1:' + port;
+    }
     app.get(ConfigService).set('OAUTH_DCR_TENANT_ID', tenants[0]);
   }, 120000);
   it('T89 T90 T95 旧审批数据迁移、租户隔离与回退保护', () =>
     verifyWorkflowMigrations(db));
 
   afterAll(async () => {
+    if (peer?.connected) {
+      const done = once(peer, 'exit', { signal: AbortSignal.timeout(15000) });
+      peer.disconnect();
+      await done;
+    }
     await redis.quit();
     await app?.close();
   });
@@ -3535,7 +3554,18 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     });
     const claim = () => post('workflow/task/claim', peerToken, key(item));
     expect(
-      (await Promise.all([claim(), claim()]))
+      (
+        await Promise.all([
+          claim(),
+          peer
+            ? request(peerUrl)
+                .post('/admin/workflow/task/claim')
+                .set('Authorization', 'Bearer ' + peerToken)
+                .set('Idempotency-Key', randomUUID())
+                .send(key(item))
+            : claim(),
+        ])
+      )
         .map((r) => r.status)
         .sort((a, b) => a - b),
     ).toEqual([200, 409]);
@@ -6721,7 +6751,15 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       const [outcome] = await Promise.all([
         post('workflow/task/approve', peerToken, latest),
         scan(),
-        scan(),
+        peer
+          ? (async () => {
+              const reply = once(peer!, 'message', {
+                signal: AbortSignal.timeout(10000),
+              });
+              peer!.send(tenants[0]);
+              expect((await reply)[0]).toBe('scanned');
+            })()
+          : scan(),
       ]);
       expect([200, 409]).toContain(outcome.status);
       if (outcome.status === 409) {

@@ -46,6 +46,7 @@ const toBool = ({ value }: { value: unknown }) => {
 export class EnvironmentVariables {
   APP_ROLE: AppRole = 'all';
   SHARED_FILE_ROOT?: string;
+  SHARED_VOLUME_ID?: string;
 
   @IsOptional() @IsString() OAUTH_LOGOUT_TARGETS?: string;
   @Transform(({ value }) => (value === '' ? undefined : value))

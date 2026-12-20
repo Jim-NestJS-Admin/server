@@ -49,13 +49,48 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm format:check
       - run: pnpm test
-      - run: pnpm test:e2e
       - run: pnpm build
+      - run: pnpm test:e2e
+        env:
+          JIM_RECOVERY_E2E: '1'
       # 接口文档必须和代码一致：重新导出后不能有差异
       - run: pnpm openapi:export
       - run: git diff --exit-code -- openapi/
       - name: 审计生产依赖
         run: pnpm audit --prod --audit-level=high
+
+  cluster:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: corepack enable && pnpm install --frozen-lockfile && pnpm build
+      - name: 双节点登录、权限撤销与独立消费者
+        env:
+          DB_NAME: jim_admin_local
+          DB_USER: jim_cluster
+          DB_HOST: 127.0.0.1
+          DB_PORT: '13306'
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: '16379'
+          NODE_ENV: development
+          JIM_CLUSTER_TEST: '1'
+          REDIS_KEY_PREFIX: 'cluster-ci:'
+        run: |
+          set -eu
+          export DB_PASSWORD="$(openssl rand -hex 24)"
+          export MYSQL_ROOT_PASSWORD="$(openssl rand -hex 24)"
+          export REDIS_PASSWORD="$(openssl rand -hex 24)"
+          export BOOTSTRAP_PASSWORD="Aa1$(openssl rand -hex 24)"
+          export AUTH_JWT_SECRET="$(openssl rand -hex 32)"
+          export SHARED_FILE_ROOT="$(mktemp -d)"
+          touch .env
+          docker compose -p jim-smoke -f deploy/docker-compose.yml up -d --wait --wait-timeout 120
+          node dist/scripts/bootstrap-local.js
+          node test/runtime-cluster.mjs
 
   secrets:
     runs-on: ubuntu-latest

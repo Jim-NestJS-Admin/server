@@ -6,6 +6,7 @@ import type { Redis } from 'ioredis';
 import type { WebSocket, WebSocketServer } from 'ws';
 import type { WsAdapter } from '@nestjs/platform-ws';
 import { Interval } from '@nestjs/schedule';
+import { HttpDrain } from '../../../core/health/drain.js';
 import { AppConfigService } from '../../../core/config/app-config.service.js';
 import { RedisService } from '../../../core/redis/redis.service.js';
 import { SessionService } from '../../../core/auth/session.service.js';
@@ -44,6 +45,7 @@ export class RealtimeService {
   private stopped = false;
   constructor(
     private host: HttpAdapterHost,
+    private drain: HttpDrain,
     private env: AppConfigService,
     private redis: RedisService,
     private sessions: SessionService,
@@ -193,6 +195,7 @@ export class RealtimeService {
         maxPayload: 512,
         perMessageDeflate: false,
         verifyClient: ({ req }: { req: IncomingMessage }) =>
+          !this.drain.started &&
           !!req.headers.origin &&
           this.env.auth.adminOrigins.includes(req.headers.origin),
       }) as WebSocketServer;

@@ -1,5 +1,12 @@
-import { accessSync, constants, realpathSync, statSync } from 'node:fs';
-import { isAbsolute, parse, resolve } from 'node:path';
+import {
+  accessSync,
+  constants,
+  realpathSync,
+  statSync,
+  readFileSync,
+  lstatSync,
+} from 'node:fs';
+import { isAbsolute, parse, resolve, join } from 'node:path';
 
 export const roles = ['all', 'api', 'worker'] as const;
 export type AppRole = (typeof roles)[number];
@@ -8,13 +15,16 @@ export type AppRole = (typeof roles)[number];
 export function runtimePlan(env: {
   APP_ROLE?: unknown;
   SHARED_FILE_ROOT?: unknown;
+  SHARED_VOLUME_ID?: unknown;
 }) {
   const value = env.APP_ROLE ?? 'all';
   const role = roles.find((r) => r === value);
   const issues: string[] = [];
   if (!role) issues.push('APP_ROLE_INVALID');
   const root = env.SHARED_FILE_ROOT;
+  const volume = env.SHARED_VOLUME_ID;
   if (!root) {
+    if (volume) issues.push('SHARED_VOLUME_MISMATCH');
     if (role && role !== 'all') issues.push('SHARED_FILE_ROOT_REQUIRED');
   } else {
     try {
@@ -27,6 +37,22 @@ export function runtimePlan(env: {
       )
         throw new Error();
       accessSync(root, constants.R_OK | constants.W_OK);
+      if (volume) {
+        const marker = join(root, '.jim-volume');
+        try {
+          const stat = lstatSync(marker);
+          if (
+            typeof volume !== 'string' ||
+            !/^[a-zA-Z0-9_-]{8,80}$/.test(volume) ||
+            !stat.isFile() ||
+            stat.size > 100 ||
+            readFileSync(marker, 'utf8').trim() !== volume
+          )
+            throw new Error();
+        } catch {
+          issues.push('SHARED_VOLUME_MISMATCH');
+        }
+      }
     } catch {
       issues.push('SHARED_FILE_ROOT_UNAVAILABLE');
     }

@@ -18,6 +18,7 @@ import { TenantSource } from '../../src/core/tenant/tenant-source.js';
 import { TenantRepositoryFactory } from '../../src/core/tenant/tenant-repository.js';
 import { RealtimeConfig } from '../../src/modules/realtime/dto/realtime.dto.js';
 import { RealtimeService } from '../../src/modules/realtime/service/realtime.service.js';
+import { HttpDrain } from '../../src/core/health/drain.js';
 import { assertTestDatabase } from './test-database.js';
 import { TEST_REDIS_PREFIX } from './test-redis.js';
 
@@ -50,6 +51,7 @@ export async function verifyRealtimePeers(
   const module = await Test.createTestingModule({
     providers: [
       RealtimeService,
+      HttpDrain,
       RedisService,
       SessionService,
       TokenService,
@@ -153,6 +155,11 @@ export async function verifyRealtimePeers(
         'tasks',
       ]);
     });
+
+    // 第二个节点摘流后，即使已有可用票据也拒绝新的升级请求。
+    const unused = await run(() => a.issue(token));
+    await peer.get(HttpDrain).begin();
+    await expect(open(second, unused.ticket)).rejects.toThrow(/401/);
 
     // 会话在 A 撤销后，两端在下一次分发前都必须重新校验。
     await sessions.revoke('0', sid);

@@ -1,3 +1,5 @@
+import type { QueryRunner } from 'typeorm';
+
 /**
  * 端到端测试会自动建表、清空数据，所以连接前先确认目标库是独立的测试库：
  * - 库名必须以 _test 结尾（只允许字母、数字、下划线）；
@@ -33,4 +35,20 @@ export function assertTestDatabase(
   });
   if (actualDatabase !== expected)
     throw new Error('实际连接库与端到端测试配置不一致，拒绝清理数据');
+}
+
+/** getTable() 的索引元数据没有排序保证，按 MySQL 的实际列序校验唯一索引。 */
+export async function uniqueIndexColumns(
+  runner: QueryRunner,
+  table: string,
+  index: string,
+): Promise<string[]> {
+  const rows: { COLUMN_NAME: string }[] = await runner.query(
+    `SELECT COLUMN_NAME FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?
+       AND NON_UNIQUE = 0
+     ORDER BY SEQ_IN_INDEX`,
+    [table, index],
+  );
+  return rows.map((row) => row.COLUMN_NAME);
 }

@@ -1,5 +1,5 @@
 import { profile } from './profile.js';
-import { inspectRuntime } from './runtime-check.js';
+import { inspectRuntime, observeRuntime } from './runtime-check.js';
 import { inventory } from './inventory.js';
 import {
   planComposition,
@@ -72,18 +72,30 @@ const guide = [
   '审批模块按 document.localeKeys 在两种语言中补标题和业务字段。菜单复用 title，审计列复用 businessDoc.fields。通过 _display 读取组织和申请人；用 workflowInstanceSubmissionHistory 按可见实例查看历次送审，打开旧单据仍需重新鉴权。验收驳回改动前后快照及他人不可见。',
   '单独核对模块注册、迁移、菜单权限、OpenAPI 导出、前端客户端生成和双语文案。业务审批需显式登记 BusinessSources，节点钩子使用 WorkflowNodeHooks。先 search_guide 和 read_guide 查询本地指南，module_dependencies 核对依赖。run_checks 会执行项目脚本，须单独获得授权。缺项不能算通过。',
 ].join('\n');
-export function registerGuide(server: McpServer) {
+export function registerGuide(server: McpServer, allowLive = false) {
   registerLocalGuide(server);
   server.registerTool(
     'inspect_runtime',
     {
       description:
-        '只读检查本地 APP_ROLE、共享文件目录与进程分工。不会返回密钥或路径，不验证跨节点连通性。',
-      inputSchema: z.object({}).strict(),
+        '只读检查本地 APP_ROLE、共享文件目录与进程分工。不会返回密钥或路径，可选 live 仅查询本机 Redis 的消费者摘要，不验证跨节点连通性。',
+      inputSchema: z.object({ live: z.boolean().optional() }).strict(),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async () => {
-      const data = inspectRuntime(process.cwd());
+    async ({ live }) => {
+      if (live && !allowLive)
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: '离线模式不能读取 Redis，请使用本机 CLI 的 runtime --live。',
+            },
+          ],
+        };
+      const data = live
+        ? await observeRuntime(process.cwd())
+        : inspectRuntime(process.cwd());
       return {
         structuredContent: data,
         content: [{ type: 'text', text: JSON.stringify(data) }],

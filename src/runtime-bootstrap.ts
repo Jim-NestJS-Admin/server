@@ -1,4 +1,5 @@
 import { NestFactory } from '@nestjs/core';
+import { HttpDrain } from './core/health/drain.js';
 import { ConfigModule } from '@nestjs/config';
 import { AppModule } from './app.module.js';
 import { configureApp } from './app.setup.js';
@@ -18,9 +19,9 @@ export async function createRuntime() {
     bufferLogs: true,
     bodyParser: false,
   });
-  configureApp(app);
+  const drain = app.get(HttpDrain);
+  configureApp(app, drain);
   const config = app.get(AppConfigService);
   if (config.swaggerEnabled) setupSwagger(app, APP_VERSION);
-  app.enableShutdownHooks();
-  return { context: app, http: app, port: config.port };
+  return { context: app, http: app, port: config.port, drain };
 }

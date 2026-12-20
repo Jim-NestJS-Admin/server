@@ -3,6 +3,12 @@ import { ConditionalModule } from '@nestjs/config';
 import { ScheduleModule, Interval } from '@nestjs/schedule';
 import { BullModule, Processor, InjectQueue, WorkerHost } from '@nestjs/bullmq';
 import { Queue, type Job } from 'bullmq';
+import { OnWorkerEvent } from '@nestjs/bullmq';
+import {
+  heartbeatKey,
+  heartbeatSeconds,
+  failureKey,
+} from '../../core/config/worker-metrics.js';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppConfigService } from '../../core/config/app-config.service.js';
 import { RedisService } from '../../core/redis/redis.service.js';
@@ -48,9 +54,45 @@ export class TaskWorker extends WorkerHost {
   constructor(
     private dispatch: DispatchService,
     private imports: ImportService,
+    private redis: RedisService,
     @InjectQueue(queueName) private queue: Queue,
   ) {
     super();
+  }
+  private sampling = false;
+  @OnWorkerEvent('failed')
+  async recordFailure() {
+    await this.redis.client.incr(failureKey).catch(() => undefined);
+  }
+  @Interval(5000)
+  async heartbeat() {
+    if (this.sampling || !this.worker.isRunning() || this.worker.isPaused())
+      return;
+    this.sampling = true;
+    try {
+      const [counts, first] = await Promise.all([
+        this.queue.getJobCounts('waiting', 'active'),
+        this.queue.getWaiting(0, 0),
+      ]);
+      if (!this.worker.isRunning() || this.worker.isPaused()) return;
+      const oldestMs = first.length
+        ? Math.max(0, Date.now() - first[0]!.timestamp)
+        : 0;
+      await this.redis.client.set(
+        heartbeatKey,
+        JSON.stringify({
+          waiting: counts.waiting,
+          active: counts.active,
+          oldestMs,
+        }),
+        'EX',
+        heartbeatSeconds,
+      );
+    } catch {
+      // 采样失败时允许心跳自然过期，不能把上次的结果续期。
+    } finally {
+      this.sampling = false;
+    }
   }
   async process(job: Job<{ tenantId: string; id: string }>) {
     if (job.name === 'import') {

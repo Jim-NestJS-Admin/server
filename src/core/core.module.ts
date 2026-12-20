@@ -14,6 +14,7 @@ import { resolveRequestId, type RequestWithId } from './context/request-id.js';
 import { AllExceptionsFilter } from './filters/all-exceptions.filter.js';
 import { HealthController } from './health/health.controller.js';
 import { HealthService } from './health/health.service.js';
+import { HttpDrain } from './health/drain.js';
 import { ResponseInterceptor } from './interceptors/response.interceptor.js';
 import { buildLoggerOptions } from './logger/logger.options.js';
 import { CrudModule } from './crud/crud.module.js';
@@ -64,6 +65,7 @@ import { TenantRepositoryFactory } from './tenant/tenant-repository.js';
   providers: [
     AppConfigService,
     HealthService,
+    HttpDrain,
     RequestContext,
     TenantRepositoryFactory,
     TenantGuardSubscriber,
@@ -82,6 +84,7 @@ import { TenantRepositoryFactory } from './tenant/tenant-repository.js';
   exports: [
     AppConfigService,
     HealthService,
+    HttpDrain,
     RequestContext,
     TenantRepositoryFactory,
     InternalAction,
