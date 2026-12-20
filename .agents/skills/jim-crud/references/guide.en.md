@@ -1,7 +1,7 @@
 # Module development
 ## approval Document approval
 Enable approval in Options. Keep a required enabled boolean, organization scope and soft deletion. Choose 1–20 public reviewFields on the header. The single child table must have distinct, required public reviewLines.fields.
-For unpriced lines, select 1–20 fields and omit quantity and unitPrice. The equipment inspection example jim://codegen/examples/inspection uses item and result. Run pnpm jim plan .agents/skills/jim-crud/references/inspection.json --approval in server.
+For unpriced lines, select 1–20 fields and omit quantity and unitPrice. The equipment inspection example jim://codegen/examples/inspection uses item and result. From server, run `pnpm jim plan ../.agents/skills/jim-crud/references/inspection.json --approval` for a workspace install. For the server bundle replace `../.agents/` with `.agents/` throughout. Use the spec next to the active skill if copies differ.
 For priced lines, select 3–20 fields including both an integer quantity and a two-decimal money unitPrice. See jim://codegen/examples/supply. The server calculates totals. Both variants prevent self-review. Compare both snapshots after rejection and resubmission.
 ## generator Generate and install
 Check module_dependencies first. For example, member requires cms. Read installation.steps with inspect_module or pnpm jim plan spec.json. The --approval flag only requests advice. Set reviewFields to generate approval. Offline tools never access a database.
@@ -14,7 +14,7 @@ For existing modules, compare both specs with plan_upgrade or pnpm jim upgrade b
 
 For the first local bootstrap use a private BOOTSTRAP_PASSWORD or jim init --setup. Check project_doctor bootstrap status. For inspection approval, use JIM_INSPECTION_E2E=1 only in a disposable project with a separate test database.
 
-Copy `.agents/skills/jim-crud/references/inspection.json` to `inspection-v2.json` in server. Keep the original. Append this nullable field to the main `fields` array.
+Paths assume a workspace install. For the server bundle replace `../.agents/` with `.agents/`. Copy `../.agents/skills/jim-crud/references/inspection.json` to `inspection-v2.json` in server. Keep the original. Append this nullable field to the main `fields` array.
 
 ```json
 {"property":"location","column":"location","type":"string","label":"巡检地点","length":80,"nullable":true}
@@ -23,7 +23,7 @@ Copy `.agents/skills/jim-crud/references/inspection.json` to `inspection-v2.json
 Build server and run the read-only comparison.
 
 ```sh
-pnpm jim upgrade .agents/skills/jim-crud/references/inspection.json inspection-v2.json --from 1.0.0 --to 1.1.0
+pnpm jim upgrade ../.agents/skills/jim-crud/references/inspection.json inspection-v2.json --from 1.0.0 --to 1.1.0
 node dist/scripts/codegen-mcp.js --offline
 ```
 
@@ -92,3 +92,5 @@ The CLI (`jim upgrade`) and development MCP (`plan_upgrade`) share the v3 report
 New incremental migrations acquire a named lock per table on one connection and check structure and duplicate active rows before DDL. Only cooperating runners honor that lock. Pause other writers and rehearse restoration from a separate backup. If DDL took effect without a migration record, stop replay and compare approval snapshots and migration history against the backup.
 
 New incremental migrations read the schema before the first DDL statement. They check added columns, previous definitions of changed columns, and index names, column order and uniqueness for index creation and removal. Stop on drift. Check migration order and restore an independent backup. Verify existing documents and approval snapshots before resuming. Preserve delivered migrations and execution records. These checks cannot undo MySQL DDL or prevent concurrent changes after inspection.
+
+Run pnpm jim deployment or inspect_deployment before a Docker delivery. These are offline checks of deploy/stack. Keep credentials private. Separate initialization from upgrades and record real container, HTTPS and independent restore results.

@@ -98,10 +98,15 @@ import {
     FileModule.register({
       configurableStorage: true,
       endpoints: examples.includes('file'),
-      store: (config) =>
-        new LocalBlobStore(
+      store: (config, health) => {
+        const store = new LocalBlobStore(
           config.fileRoot || resolve(process.cwd(), 'deploy/data/files'),
-        ),
+          config.volumeId,
+        );
+        if (config.volumeId)
+          health.register('storage', () => store.checkVolume());
+        return store;
+      },
       policy: {
         maxBytes: 10 * 1024 * 1024,
         mimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'],

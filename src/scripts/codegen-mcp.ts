@@ -1,3 +1,4 @@
+import { assertDevelopmentTool } from './development-context.js';
 import { registerGuide } from './codegen-guide.js';
 import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
@@ -114,6 +115,7 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   try {
+    assertDevelopmentTool(process.cwd(), !process.argv.includes('--offline'));
     if (process.argv.slice(2).some((arg) => arg !== '--offline'))
       throw Error('仅支持 --offline');
     const runtime = process.argv.includes('--offline')

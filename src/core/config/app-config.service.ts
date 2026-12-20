@@ -27,6 +27,9 @@ export class AppConfigService {
   get role() {
     return this.config.get('APP_ROLE', { infer: true }) ?? 'all';
   }
+  get volumeId() {
+    return this.config.get('SHARED_VOLUME_ID', { infer: true });
+  }
   get fileRoot() {
     return this.config.get('SHARED_FILE_ROOT', { infer: true });
   }

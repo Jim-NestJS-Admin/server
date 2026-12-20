@@ -5,6 +5,8 @@ description: 在 Jim NestJS Admin 中从需求或已有表设计、预览、生�
 
 # Jim CRUD 模块开发
 
+以当前 SKILL.md 旁的 [巡检规格](references/inspection.json) 为准。先判断技能安装在总目录还是 server。两处都有时比较版本与文件内容，有差异先确定本次使用的来源。生产、预发布和环境不明时仅审查已有脱敏材料，不生成、不登记、不连库。
+
 先定位并排的 server、admin 和项目约定。现有模块只需调整列、筛选或组件时，优先使用模块配置或已有 CrudPage 插槽，避免重新生成覆盖定制代码。
 
 ## 从需求到可审阅的差异

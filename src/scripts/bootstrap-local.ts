@@ -1,3 +1,4 @@
+import { assertDevelopmentTool } from './development-context.js';
 import { ImportJob1814906215553 } from '../database/migrations/1814906215553-ImportJob.js';
 import { RecoveryDelivery1814906215552 } from '../database/migrations/1814906215552-RecoveryDelivery.js';
 import { Authenticator1814906215551 } from '../database/migrations/1814906215551-Authenticator.js';
@@ -8,7 +9,7 @@ import { CompositionRun1814906215547 } from '../database/migrations/181490621554
 import { ModuleArchive1814906215546 } from '../database/migrations/1814906215546-ModuleArchive.js';
 import { plugins } from '../core/plugins.js';
 import { installedMigrations } from '../installed.js';
-import { examples } from '../examples.js';
+import { migrationExamples as examples } from '../examples.js';
 import { WorkflowSnapshot1814906215545 } from '../database/migrations/1814906215545-WorkflowSnapshot.js';
 import { CreatePurchasingSupplier1814906215544 } from '../database/migrations/1814906215544-CreatePurchasingSupplier.js';
 import { AttendancePeriod1814906215543 } from '../database/migrations/1814906215543-AttendancePeriod.js';
@@ -57,6 +58,7 @@ import { PLATFORM_TENANT_ID } from '../core/tenant/tenant.constants.js';
 import 'reflect-metadata';
 import { CodeRules1794528000000 } from '../database/migrations/1794528000000-CodeRules.js';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { NestFactory } from '@nestjs/core';
 import { DataSource, MigrationExecutor } from 'typeorm';
 import { AppModule } from '../app.module.js';
@@ -103,6 +105,7 @@ import {
  * --stage2-only 只执行租户目录与平台菜单两项迁移，可与上述参数组合。
  */
 async function bootstrapLocal(): Promise<void> {
+  assertDevelopmentTool(process.cwd(), true);
   process.loadEnvFile();
   const env = validateEnv(process.env);
   if (
@@ -114,11 +117,35 @@ async function bootstrapLocal(): Promise<void> {
     throw new Error(
       '只允许在本机开发库 jim_admin_local 初始化，不能操作其他数据库',
     );
-  const menuOnly = process.argv.includes('--menus-only');
+  await prepareDatabase(env);
+}
+
+// 部署任务与本机脚本共用迁移清单和同连接锁。部署不接收本机的部分迁移选项。
+export async function prepareDatabase(
+  env: ReturnType<typeof validateEnv>,
+  deployment?: 'init' | 'upgrade',
+) {
+  const menuOnly = !deployment && process.argv.includes('--menus-only');
+  const migrateOnly =
+    deployment === 'upgrade' ||
+    (!deployment && process.argv.includes('--migrate-only'));
   const credentials =
-    menuOnly || process.argv.includes('--migrate-only')
-      ? null
-      : bootstrapCredentials(process.env);
+    menuOnly || migrateOnly ? null : bootstrapCredentials(process.env);
+  const platform =
+    deployment === 'init'
+      ? bootstrapCredentials({
+          BOOTSTRAP_USERNAME: 'admin',
+          BOOTSTRAP_PASSWORD: process.env.PLATFORM_PASSWORD,
+        })
+      : null;
+  if (
+    platform &&
+    (platform.password === credentials?.password ||
+      platform.password.length < 16 ||
+      (credentials?.password.length ?? 0) < 16)
+  )
+    throw new Error('首次部署需要两组不同且至少 16 位的随机密码');
+  let provision = deployment === 'init';
   const migration = new DataSource({
     type: 'mysql',
     host: env.DB_HOST,
@@ -210,10 +237,35 @@ async function bootstrapLocal(): Promise<void> {
       if (Number(lock?.acquired) !== 1)
         throw new Error('数据库迁移正由其他进程执行或无法取得迁移锁');
       try {
+        if (deployment) {
+          const [state] = await runner.query(
+            'SELECT COUNT(*) AS total FROM information_schema.tables WHERE table_schema = DATABASE()',
+          );
+          provision = Number(state.total) === 0;
+          if (provision && deployment !== 'init')
+            throw new Error('空库需要显式初始化');
+          if (!provision && !(await runner.hasTable('migrations')))
+            throw new Error('缺少迁移历史，拒绝接管已有库');
+        }
         const executor = new MigrationExecutor(migration, runner);
         executor.transaction =
           migration.options.migrationsTransactionMode ?? 'all';
+        if (deployment) {
+          const known = new Set(
+            migration.migrations.map((m) => m.name ?? m.constructor.name),
+          );
+          if (
+            (await executor.getExecutedMigrations()).some(
+              (m) => !known.has(m.name),
+            )
+          )
+            throw new Error('存在当前版本未知的已执行迁移，请先核对回退兼容性');
+        }
         await executor.executePendingMigrations();
+        if (deployment && !provision) {
+          if (!(await runner.query('SELECT 1 FROM sys_user LIMIT 1')).length)
+            throw new Error('已有库未完成初始化，请检查上次任务并从备份恢复');
+        }
       } finally {
         await runner.query(
           "SELECT RELEASE_LOCK(CONCAT('jim:migrate:', LEFT(DATABASE(), 50)))",
@@ -225,8 +277,8 @@ async function bootstrapLocal(): Promise<void> {
   } finally {
     await migration.destroy();
   }
-  if (process.argv.includes('--migrate-only')) {
-    console.log('本地版本化迁移完成，未创建或重置账号');
+  if (migrateOnly || (deployment && !provision)) {
+    console.log('版本化迁移完成，未创建或重置账号');
     return;
   }
   const app = await NestFactory.createApplicationContext(AppModule, {
@@ -253,7 +305,14 @@ async function bootstrapLocal(): Promise<void> {
         const menus = await seedMenus(manager, repos, codes, generated);
         const tenants = await app
           .get(TenantSeedService)
-          .seed(manager, passwordHash, !menuOnly);
+          .seed(
+            manager,
+            platform
+              ? await PasswordHasher.hash(platform.password)
+              : passwordHash,
+            !menuOnly,
+            !deployment,
+          );
         if (!credentials) return { menus, dicts: 0, admin: '跳过', tenants };
         const dicts = await context.run({ tenantId: PLATFORM_TENANT_ID }, () =>
           seedDicts(manager, repos),
@@ -618,4 +677,5 @@ async function seedAdmin(
     .insert({ userId, roleId, scopeOrgId: orgId }, manager);
   return `已创建 ${username}（请使用本机初始化凭据登录）`;
 }
-await bootstrapLocal();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+  await bootstrapLocal();

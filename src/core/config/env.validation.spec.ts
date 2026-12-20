@@ -38,12 +38,12 @@ describe('validateEnv', () => {
     expect(env.SWAGGER_ENABLED).toBe(true);
   });
 
-  it('生产环境默认关闭接口文档，显式开启才开', () => {
+  it('生产环境默认关闭文档，拒绝显式开启开发能力', () => {
     expect(validateEnv({ NODE_ENV: 'production' }).SWAGGER_ENABLED).toBe(false);
-    expect(
-      validateEnv({ NODE_ENV: 'production', SWAGGER_ENABLED: 'true' })
-        .SWAGGER_ENABLED,
-    ).toBe(true);
+    for (const key of ['SWAGGER_ENABLED', 'OPENAPI_EXPORT', 'CODEGEN_ENABLED'])
+      expect(() =>
+        validateEnv({ NODE_ENV: 'production', [key]: 'true' }),
+      ).toThrow(key);
   });
 
   it('接口文档开关只认 true / false，拼错时启动失败（不会被静默当成 false）', () => {

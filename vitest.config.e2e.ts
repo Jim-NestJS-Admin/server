@@ -1,9 +1,17 @@
+import { randomBytes } from 'node:crypto';
+import { assertDevelopmentTool } from './src/scripts/development-context.js';
 import { loadEnv } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { resolveTestDatabase } from './test/support/test-database.js';
 
 // 端到端测试连真实 MySQL 的测试库（<DB_NAME>_test，compose 首次启动时建好）。
 // 账号、密码、端口和开发一样从 .env 读；这里只把库名换成测试库，并允许测试环境自动建表。
+assertDevelopmentTool(process.cwd(), true, process.env, [
+  '.env',
+  '.env.local',
+  '.env.test',
+  '.env.test.local',
+]);
 const fileEnv = loadEnv('test', process.cwd(), '');
 // 不是独立测试库（不以 _test 结尾、或和应用库同名）就在这里直接失败，不会连库、建表或删数据
 const testDb = resolveTestDatabase({
@@ -27,7 +35,7 @@ export default defineConfig({
       REDIS_KEY_PREFIX: `jna-test:${testDb}:`,
       // 测试会在一分钟里发很多请求：IP 总闸调高；接口级限流的计数随 clearTestRedis 清掉
       RATE_LIMIT_IP_PER_MINUTE: '100000',
-      AUTH_JWT_SECRET: 'e2e-jwt-secret-0123456789abcdefghijklmnop',
+      AUTH_JWT_SECRET: randomBytes(32).toString('hex'),
       AUTH_ADMIN_ORIGINS: 'http://localhost:8848',
       // 不继承开发机认证器密钥和退出通知地址，相关用例自行注入本次夹具。
       AUTH_TOTP_KEY: '',

@@ -1,3 +1,4 @@
+import { assertDevelopmentTool } from './development-context.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -11,6 +12,7 @@ export async function exportOpenApi(
 ): Promise<string> {
   // 导出时不需要访问日志，也不连数据库；模块在设置环境变量之后再加载，配置校验才能读到。
   // 数据库配置给占位值，只为通过启动校验，导出过程不会用它们连接。
+  assertDevelopmentTool(process.cwd());
   process.env.LOG_LEVEL ??= 'silent';
   process.env.OPENAPI_EXPORT = 'true';
   // 接口文档固定包含开发环境才有的代码生成器接口（前端生成器页面要用），本机和 CI 导出结果一致

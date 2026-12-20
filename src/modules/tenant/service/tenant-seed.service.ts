@@ -23,7 +23,12 @@ export class TenantSeedService {
     private readonly usage: TenantUserUsage,
     private readonly menus: TenantMenus,
   ) {}
-  async seed(manager: EntityManager, passwordHash: string, accounts = true) {
+  async seed(
+    manager: EntityManager,
+    passwordHash: string,
+    accounts = true,
+    includeDemo = true,
+  ) {
     this.platform.assertPlatform();
     if (!manager.queryRunner?.isTransactionActive)
       throw new Error('种子必须在事务内');
@@ -95,6 +100,8 @@ export class TenantSeedService {
       );
       platformAdminCreated = true;
     }
+    if (!includeDemo)
+      return { defaultTenant: '1', demo: null, platformAdminCreated };
     const allowed = new Set(
       menus
         .filter((menu) => menu.path === '/system' || menu.path === '/config')

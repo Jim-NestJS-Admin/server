@@ -49,7 +49,8 @@ import { ImportJob } from './entity/import-job.js';
 export class TaskCoreModule {}
 
 const queueName = 'scheduled-tasks';
-@Processor(queueName, { concurrency: 5 })
+// 缩短异常退出后的停滞扫描等待，保留 BullMQ 续锁和业务执行租约。
+@Processor(queueName, { concurrency: 5, stalledInterval: 10_000 })
 export class TaskWorker extends WorkerHost {
   constructor(
     private dispatch: DispatchService,

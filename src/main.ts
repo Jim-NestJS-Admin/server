@@ -1,4 +1,20 @@
-import { createRuntime } from './runtime-bootstrap.js';
+// 静态模块与权限快照在 Nest 启动前产生，先读入与应用相同的环境标记。
+import { existsSync, readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
+
+// 不能因漏配环境标记而把正式实例按开发默认值启动。
+const image = existsSync(new URL('./.production', import.meta.url));
+const local = existsSync('.env')
+  ? parseEnv(readFileSync('.env', 'utf8'))
+  : undefined;
+if (local) process.loadEnvFile();
+if (
+  !process.env.NODE_ENV ||
+  ((image || local?.NODE_ENV === 'production') &&
+    process.env.NODE_ENV !== 'production')
+)
+  throw new Error('启动需要显式 NODE_ENV，生产镜像只接受 production');
+const { createRuntime } = await import('./runtime-bootstrap.js');
 
 const runtime = await createRuntime();
 if (runtime.http) {
