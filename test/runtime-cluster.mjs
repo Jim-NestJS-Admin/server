@@ -22,7 +22,16 @@ import WebSocket from 'ws';
 const env = process.env;
 assert.equal(env.JIM_CLUSTER_TEST, '1');
 assert.equal(env.NODE_ENV, 'development');
-assert.equal(env.DB_NAME, 'jim_admin_local');
+const loadTest = process.argv[2] === 'load';
+if (loadTest) {
+  // 长测会持续写入导入与审计记录，只接受同名专用账号和专用测试库。
+  assert.match(env.DB_NAME ?? '', /^jimload[0-9]+_test$/);
+  assert.equal(env.DB_USER, env.DB_NAME);
+  assert.equal(
+    env.REDIS_KEY_PREFIX,
+    'cluster-' + env.DB_NAME.slice(0, -5) + ':',
+  );
+} else assert.equal(env.DB_NAME, 'jim_admin_local');
 assert.equal(env.DB_HOST, '127.0.0.1');
 assert.equal(env.REDIS_HOST, '127.0.0.1');
 assert.match(env.REDIS_KEY_PREFIX ?? '', /^cluster-[a-z0-9]+:$/);
@@ -100,6 +109,7 @@ async function launch(role, extra = {}, previous = false) {
       ...env,
       ...extra,
       APP_ROLE: role,
+      JIM_LOAD_TEST: loadTest ? '1' : '0',
       DB_SYNCHRONIZE: 'false',
       CODEGEN_ENABLED:
         browser && role === 'api' && env.CODEGEN_ENABLED === 'true'

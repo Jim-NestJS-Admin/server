@@ -502,6 +502,6 @@ node dist/scripts/jim.js upgrade v2.json v3.json --history history.json --audit 
 | `node test/runtime-cluster.mjs upgrade` | 将可信的旧版构建、package.json 和旧版 test/runtime-node.mjs 按原目录放入 node_modules/.jim-previous。仅用于两版共用依赖且数据兼容的场景。核对混跑、回退单机与积压导入 |
 | `node test/runtime-cluster.mjs outage` | 阻断两个 API 和 Worker 到同一 MySQL 或 Redis 的连接，再恢复并回读业务结果 |
 | `node test/runtime-cluster.mjs handover` | 仅在另有一次性本机副本时设置 `JIM_NEXT_DB_PORT` 和 `JIM_NEXT_REDIS_PORT`，两端使用相同测试凭据。看到 READY_FOR_HANDOVER 后核对复制位置、隔离原主并提升测试副本，180 秒内输入 PROMOTED。脚本只验证应用，不代做切换 |
-| `node test/runtime-cluster.mjs load` | 含 supplier。默认每种模式 3 轮，每轮 1800 秒，可用 `JIM_SAMPLE_ROUNDS`、`JIM_SAMPLE_SECONDS` 缩短。测试令牌寿命应覆盖一轮，独立环境每分钟 IP 限额应容纳约 1200 次请求。ms 数组依次为 P50、P95、P99。请求按固定间隔发出，吞吐仅用于同负载对照，资源合计含消费者 |
+| `node test/runtime-cluster.mjs load` | 只使用含 supplier 的全量合成快照，恢复到独立测试实例。DB_NAME 和 DB_USER 必须同名，例如 jimload123_test。账号只授权该测试库。使用独立 Redis、REDIS_KEY_PREFIX=cluster-jimload123: 和私有临时目录。长测命令拒绝开发库。默认每种模式 3 轮，每轮 1800 秒，可用 `JIM_SAMPLE_ROUNDS`、`JIM_SAMPLE_SECONDS` 缩短。测试令牌寿命应覆盖一轮，独立环境每分钟 IP 限额应容纳约 1200 次请求。ms 数组依次为 P50、P95、P99。请求按固定间隔发出，吞吐仅用于同负载对照，资源合计含消费者 |
 
 构建后设置 `JIM_RECOVERY_E2E=1` 运行 `pnpm test:e2e` 可跨进程竞争审批认领。带已生成巡检模块的独立项目在同一开关下运行巡检专项，还可复验计时器竞争。常规安装无需上述测试开关。结束后停止专用服务，清理本轮临时凭据、旧版构建和隔离数据。

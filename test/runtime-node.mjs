@@ -11,7 +11,14 @@ import { AppConfigService } from '../dist/core/config/app-config.service.js';
 assert(process.send && process.env.JIM_CLUSTER_TEST === '1');
 assert.equal(process.env.DB_HOST, '127.0.0.1');
 assert.equal(process.env.REDIS_HOST, '127.0.0.1');
-assert.equal(process.env.DB_NAME, 'jim_admin_local');
+if (process.env.JIM_LOAD_TEST === '1') {
+  assert.match(process.env.DB_NAME ?? '', /^jimload[0-9]+_test$/);
+  assert.equal(process.env.DB_USER, process.env.DB_NAME);
+  assert.equal(
+    process.env.REDIS_KEY_PREFIX,
+    'cluster-' + process.env.DB_NAME.slice(0, -5) + ':',
+  );
+} else assert.equal(process.env.DB_NAME, 'jim_admin_local');
 const { context, http, drain } = await createRuntime();
 const role = context.get(AppConfigService).role;
 assert.equal(!!http, role !== 'worker');
