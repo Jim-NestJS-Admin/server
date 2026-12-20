@@ -1,4 +1,8 @@
-import { createRuntime } from './runtime-bootstrap.js';
+// 静态模块与权限快照在 Nest 启动前产生，先读入与应用相同的环境标记。
+import { existsSync } from 'node:fs';
+
+if (existsSync('.env')) process.loadEnvFile();
+const { createRuntime } = await import('./runtime-bootstrap.js');
 
 const runtime = await createRuntime();
 if (runtime.http) {

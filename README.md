@@ -4,6 +4,10 @@
 
 ## Docker 部署与回退 / Deploy and recover
 
+空库自动创建 `jim_runtime`，API 与 Worker 仅有业务库的查询、插入、更新和删除权限。迁移沿用 `jim_app`。已有卷升级前先按[升级指南](https://jim-nestjs-admin.github.io/doc/deployment/rollback.html)配置独立的 `RUNTIME_DB_PASSWORD` 并建立账号。生产环境保留历史迁移，隐藏订单示例。1Panel 路径编排可在目标 Linux 主机完成镜像构建后运行 `node deploy/stack/panel.mjs`。
+
+The stack uses a separate DML account for API and Worker processes. Existing volumes need a one-time [account upgrade](https://jim-nestjs-admin.github.io/doc/en/deployment/rollback.html). For 1Panel, build locally and generate the path-based Compose file on the target host.
+
 保留原单机 Node 入口和开发依赖 `deploy/docker-compose.yml`。完整栈位于 `deploy/stack/`，要求相邻的 admin 仓库。使用空库首次安装时，在 server 执行以下步骤。替换 HTTPS 地址，准备 `deploy/stack/tls/fullchain.pem`、`privkey.pem`，并保护生成的部署配置。初始端口只绑定到本机。
 
 ```bash

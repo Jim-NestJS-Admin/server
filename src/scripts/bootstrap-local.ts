@@ -9,7 +9,7 @@ import { CompositionRun1814906215547 } from '../database/migrations/181490621554
 import { ModuleArchive1814906215546 } from '../database/migrations/1814906215546-ModuleArchive.js';
 import { plugins } from '../core/plugins.js';
 import { installedMigrations } from '../installed.js';
-import { examples } from '../examples.js';
+import { migrationExamples as examples } from '../examples.js';
 import { WorkflowSnapshot1814906215545 } from '../database/migrations/1814906215545-WorkflowSnapshot.js';
 import { CreatePurchasingSupplier1814906215544 } from '../database/migrations/1814906215544-CreatePurchasingSupplier.js';
 import { AttendancePeriod1814906215543 } from '../database/migrations/1814906215543-AttendancePeriod.js';

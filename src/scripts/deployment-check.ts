@@ -13,6 +13,7 @@ export function inspectDeployment(server: string) {
     ['../admin/Dockerfile', 'ADMIN_IMAGE'],
     ['deploy/stack/docker-compose.yml', 'COMPOSE'],
     ['deploy/stack/gateway.conf', 'GATEWAY'],
+    ['deploy/stack/runtime-user.sh', 'RUNTIME_ACCOUNT'],
   ] as const)
     if (!existsSync(join(server, file))) issues.push(issue);
   let env: ReturnType<typeof parseEnv> = {};
@@ -32,6 +33,7 @@ export function inspectDeployment(server: string) {
     issues.push('RETIRE_INITIAL_PASSWORDS');
   const secrets = [
     'DB_PASSWORD',
+    'RUNTIME_DB_PASSWORD',
     'MYSQL_ROOT_PASSWORD',
     'REDIS_PASSWORD',
     'AUTH_JWT_SECRET',

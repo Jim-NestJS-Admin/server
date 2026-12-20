@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
+import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { execFileSync } from 'node:child_process';
 import { parseEnv } from 'node:util';
 import { Redis } from 'ioredis';
@@ -23,7 +25,9 @@ const config = local
   ? env
   : parseEnv(readFileSync('deploy/stack/.env', 'utf8'));
 const mode = process.argv[2];
-assert.ok(['write', 'read', 'logout'].includes(mode));
+assert.ok(
+  ['write', 'read', 'logout', 'queue', 'consume', 'replay'].includes(mode),
+);
 const state = env.JIM_TEST_STATE;
 assert(state && env.NODE_EXTRA_CA_CERTS);
 const timeout = () => ({ signal: AbortSignal.timeout(15000) });
@@ -31,9 +35,17 @@ const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==',
   'base64',
 );
-async function request(path, data, token, status = 200, tenant = 'default') {
+async function request(
+  path,
+  data,
+  token,
+  status = 200,
+  tenant = 'default',
+  key,
+) {
   const headers = { Origin: origin, 'X-Tenant-Code': tenant };
   if (token) headers.Authorization = 'Bearer ' + token;
+  if (key) headers['Idempotency-Key'] = key;
   const upload = data instanceof FormData;
   if (data && !upload) headers['Content-Type'] = 'application/json';
   const res = await fetch(origin + '/admin/' + path, {
@@ -59,6 +71,8 @@ async function challenge(id, tenantId = 1) {
       'docker',
       [
         'compose',
+        '--env-file',
+        'deploy/stack/.env',
         '-f',
         'deploy/stack/docker-compose.yml',
         'exec',
@@ -154,6 +168,77 @@ try {
   assert.equal(String((await ready)[0]), 'ready');
 } finally {
   ws.terminate();
+}
+if (['queue', 'consume', 'replay'].includes(mode)) {
+  assert.ok(compose);
+  const file = state + '.job';
+  const start = Date.now();
+  if (mode === 'queue') {
+    const plan = await request(
+      'task/plan/save',
+      {
+        name: 'stack-' + randomUUID().slice(0, 8),
+        kind: 'health',
+        rule: {
+          mode: 'daily',
+          zone: 'Asia/Shanghai',
+          start: '2099-01-01T00:00:00',
+          times: ['02:00'],
+          step: 1,
+          unit: 'minute',
+          afterFinish: false,
+          weekdays: [],
+          dates: [],
+          ordinal: 0,
+          clamp: false,
+          cron: '',
+        },
+        enabled: true,
+        notify: false,
+        timeout: 10,
+        retries: 1,
+        retryDelay: 10,
+        overlap: 'skip',
+        missed: 'once',
+      },
+      token,
+    );
+    writeFileSync(file, JSON.stringify({ id: plan.id, key: randomUUID() }), {
+      flag: 'wx',
+      mode: 0o600,
+    });
+  }
+  const job = JSON.parse(readFileSync(file, 'utf8'));
+  const submit = () =>
+    request(
+      'task/plan/run',
+      { id: job.id, version: 1 },
+      token,
+      200,
+      'default',
+      job.key,
+    );
+  if (mode === 'queue' || mode === 'replay') {
+    await submit();
+    await submit();
+    await sleep(1500);
+  }
+  for (;;) {
+    const { list } = await request(
+      'task/run/page',
+      { eq: { planId: job.id } },
+      token,
+    );
+    assert.equal(list.length, 1, '同一幂等键应只有一条执行记录');
+    if (mode === 'queue') {
+      assert.notEqual(list[0].status, 'succeeded');
+      break;
+    }
+    if (list[0].status === 'succeeded') break;
+    assert.ok(Date.now() - start < 90000, '等待消费者接管超时');
+    await sleep(500);
+  }
+  console.log('task', mode, 'ms', Date.now() - start);
 }
 if (mode === 'logout') {
   await request('auth/logout', {}, token);

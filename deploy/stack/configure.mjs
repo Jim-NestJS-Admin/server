@@ -14,6 +14,7 @@ if (
 const values = [
   'MYSQL_ROOT_PASSWORD',
   'DB_PASSWORD',
+  'RUNTIME_DB_PASSWORD',
   'REDIS_PASSWORD',
   'AUTH_JWT_SECRET',
   'AUTH_TOTP_KEY',

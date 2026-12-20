@@ -30,3 +30,4 @@ deploy/data/
 deploy/stack/tls/
 deploy/stack/.env
 deploy/stack/backups/
+deploy/stack/docker-compose.panel.yml

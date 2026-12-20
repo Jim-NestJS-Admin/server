@@ -6,7 +6,7 @@ umask 077
 [[ ! -e deploy/stack/.env && ! -e deploy/stack/tls ]]
 [[ -z "${DOCKER_HOST:-}" && "$(docker context inspect --format '{{.Endpoints.docker.Host}}')" == unix://* ]]
 [[ -z "${COMPOSE_PROJECT_NAME:-}" && -z "${COMPOSE_FILE:-}" ]]
-for var in DB_PASSWORD MYSQL_ROOT_PASSWORD REDIS_PASSWORD AUTH_JWT_SECRET PLATFORM_PASSWORD BOOTSTRAP_PASSWORD AUTH_TOTP_KEY INTEGRATION_MASTER_KEY; do
+for var in DB_PASSWORD RUNTIME_DB_PASSWORD MYSQL_ROOT_PASSWORD REDIS_PASSWORD AUTH_JWT_SECRET PLATFORM_PASSWORD BOOTSTRAP_PASSWORD AUTH_TOTP_KEY INTEGRATION_MASTER_KEY; do
   [[ ! -v "$var" ]] || { echo "Run with a clean environment"; exit 1; }
 done
 export COMPOSE_PROJECT_NAME="jimtest$(date +%s)$$"
@@ -40,14 +40,27 @@ cp Dockerfile .dockerignore "$work/base/"
 docker build -t "jim-server:$JIM_VERSION-base" "$work/base"
 stack up --no-build -d --wait --wait-timeout 240
 stack exec -T api sh -ec 'test "$(id -u)" != 0 && test -w /app/private && test ! -e .env && test -z "$BOOTSTRAP_PASSWORD"'
+stack exec -T api sh -ec 'test "$DB_USER" = jim_runtime && test ! -f dist/scripts/jim.js && test ! -f dist/scripts/codegen-mcp.js'
+stack exec -T mysql sh -ec 'MYSQL_PWD="$RUNTIME_DB_PASSWORD" mysql -ujim_runtime jim_admin -e "SELECT 1"'
+if stack exec -T mysql sh -ec 'MYSQL_PWD="$RUNTIME_DB_PASSWORD" mysql -ujim_runtime jim_admin -e "CREATE TABLE deny_probe(id int)"' 2>"$work/denied"; then exit 1; fi
+grep -q 'ERROR 1142' "$work/denied"
 smoke() { node test/stack-smoke.mjs "$1"; }
+for path in docs docs-json docs-yaml; do
+  [[ "$(curl --cacert "$NODE_EXTRA_CA_CERTS" -sS -o /dev/null -w '%{http_code}' "https://localhost:18443/$path")" == 404 ]]
+done
+for path in order/test/page codegen/module/page; do
+  [[ "$(curl --cacert "$NODE_EXTRA_CA_CERTS" -X POST -sS -o /dev/null -w '%{http_code}' "https://localhost:18443/admin/$path")" == 404 ]]
+done
 # Reuse the same data and session for all three application revisions.
 old_api() {
   JIM_VERSION="$JIM_VERSION-base" stack up --no-deps --no-build --wait --wait-timeout 100 -d api
   sleep 6
 }
-old_api
+# 旧版仅提供 API，保留一条尚未消费的任务进入备份和升级流程。
+JIM_ROLE=api old_api
 smoke write
+cp "$JIM_TEST_STATE" "$work/legacy"
+JIM_TEST_STATE="$work/legacy" smoke queue
 stack stop web api
 # Capture a consistent cold copy of all three isolated volumes, including Redis AOF.
 stack stop redis mysql
@@ -55,36 +68,71 @@ for vol in database queue private; do
   docker run --rm --network none --user 0 -v "${COMPOSE_PROJECT_NAME}_$vol:/data:ro" \
     "jim-server:$JIM_VERSION" tar -C /data -cf - . > "$work/$vol.tar"
 done
+(cd "$work" && sha256sum database.tar queue.tar private.tar > SHA256SUMS)
 export JIM_MODE=upgrade
 sed -i -e '/^PLATFORM_PASSWORD=/d' -e '/^BOOTSTRAP_PASSWORD=/d' -e 's/^JIM_MODE=.*/JIM_MODE=upgrade/' deploy/stack/.env
 stack up --no-build --wait --wait-timeout 180 -d
-smoke read
+JIM_TEST_STATE="$work/legacy" smoke consume
+JIM_TEST_STATE="$work/legacy" smoke replay
 old_api
 smoke read
 stack stop web api
 export JIM_ROLE=api
 split() { stack --profile split "$@"; }
 split up --no-build -d --wait --wait-timeout 180 --scale worker=2 --scale api=2
+# 在没有消费者时提交并重复请求。只恢复一个消费者并核对最终业务记录。
+mapfile -t workers < <(split ps -q worker)
+[[ "${#workers[@]}" == 2 ]]
+split stop worker
+smoke queue
+docker start "${workers[0]}"
+smoke consume
+docker start "${workers[1]}"
+smoke replay
+# 用临时 Worker 在认领提交后暂停，强制退出。接替者用未修改的生产镜像。
+split stop worker
+cp "$JIM_TEST_STATE" "$work/inflight"
+export JIM_TEST_STATE="$work/inflight"
+smoke queue
+claimant=$(split run -d --no-deps -e "JIM_TEST_PROJECT=$COMPOSE_PROJECT_NAME" -v "$PWD/test/stack-hold.mjs:/app/hold.mjs:ro" worker node --import /app/hold.mjs dist/main.js)
+for attempt in {1..60}; do
+  if docker logs "$claimant" 2>&1 | grep -F 'JIM_TEST_CLAIMED' >/dev/null; then break; fi
+  [[ "$(docker inspect --format '{{.State.Running}}' "$claimant")" == true ]]
+  sleep 1
+done
+docker logs "$claimant" 2>&1 | grep -F 'JIM_TEST_CLAIMED' >/dev/null
+docker kill "$claimant"
+docker start "${workers[0]}"
+smoke consume
+smoke replay
+docker start "${workers[1]}"
 for role in worker api; do
   mapfile -t ids < <(split ps -q "$role")
   [[ "${#ids[@]}" == 2 ]]
-  docker stop -t 90 "${ids[0]}"
+  docker update --restart=no "${ids[0]}"
+  docker kill "${ids[0]}"
   sleep 6
   smoke read
+  [[ "$(docker inspect --format '{{.State.Running}}' "${ids[0]}")" == false ]]
+  docker update --restart=unless-stopped "${ids[0]}"
   docker start "${ids[0]}"
 done
 split up --no-build -d --wait --wait-timeout 150 --scale worker=2 --scale api=2
 smoke read
+smoke replay
 split images
 split stop web api worker
 split stop redis mysql
 # Restore to a second Compose namespace. The first copy stays untouched.
 export JIM_ROLE=all
 restore() { COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME}9" stack "$@"; }
+(cd "$work" && sha256sum -c SHA256SUMS)
 restore create --no-build mysql redis migrate
 for vol in database queue private; do
   docker run --rm -i --network none --user 0 -v "${COMPOSE_PROJECT_NAME}9_$vol:/data" \
     "jim-server:$JIM_VERSION" tar -C /data -xf - < "$work/$vol.tar"
 done
 restore up --no-build --wait --wait-timeout 240 -d
+COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME}9" JIM_TEST_STATE="$work/legacy" smoke consume
+COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME}9" JIM_TEST_STATE="$work/legacy" smoke replay
 COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME}9" smoke logout

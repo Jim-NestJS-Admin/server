@@ -1,3 +1,4 @@
+import { examples } from '../../../examples.js';
 import type { ReferenceConfig } from '../dto/business-reference.dto.js';
 
 /** 按业务资源登记可引用列。首列是必选标识，其他列只能在这里决定是否留存。 */
@@ -21,6 +22,7 @@ const registry = new Map<string, BusinessSource>([
   ],
   ['cms/channel', { snapshot: ['name', 'slug'], live: ['type'] }],
 ]);
+if (!examples.includes('order')) registry.delete('order/test');
 export const businessSources: ReadonlyMap<string, BusinessSource> = registry;
 
 export function validConfig(config: ReferenceConfig) {
