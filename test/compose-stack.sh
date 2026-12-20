@@ -102,6 +102,8 @@ for attempt in {1..60}; do
 done
 docker logs "$claimant" 2>&1 | grep -F 'JIM_TEST_CLAIMED' >/dev/null
 docker kill "$claimant"
+# 回收已终止的一次性实例，避免后续 Compose 将它同时作为 Worker 和孤立容器处理。
+docker rm "$claimant"
 docker start "${workers[0]}"
 smoke consume
 smoke replay
