@@ -23,6 +23,7 @@ export default defineConfig({
       // Redis 和开发共用同一个服务，测试只用自己的前缀，清理时也只删这个前缀下的键
       APP_ROLE: 'all',
       SHARED_FILE_ROOT: '',
+      SHARED_VOLUME_ID: '',
       REDIS_KEY_PREFIX: `jna-test:${testDb}:`,
       // 测试会在一分钟里发很多请求：IP 总闸调高；接口级限流的计数随 clearTestRedis 清掉
       RATE_LIMIT_IP_PER_MINUTE: '100000',

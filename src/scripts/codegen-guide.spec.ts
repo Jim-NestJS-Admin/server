@@ -10,12 +10,12 @@ import { existsSync } from 'node:fs';
 import { onTestFinished, vi } from 'vitest';
 
 const hasAdminRegistry = existsSync('../admin/src/platform/installed.ts');
-async function connectGuide() {
+async function connectGuide(offline = false) {
   const tools = Object.create(LocalCodegenTools.prototype) as LocalCodegenTools;
   const call = vi
     .spyOn(tools, 'call')
     .mockRejectedValue(new Error('不允许访问业务库'));
-  const server = createCodegenMcp(tools);
+  const server = createCodegenMcp(offline ? undefined : tools);
   const [a, b] = InMemoryTransport.createLinkedPair();
   onTestFinished(async () => {
     await server.close();
@@ -66,6 +66,34 @@ it('启动分工诊断与 CLI 一致，错误值和本机路径不回显', async
   });
   expect(JSON.stringify(data)).not.toContain('invalid-private-path');
   expect(call).not.toHaveBeenCalled();
+});
+
+it('离线模式显式拒绝读取心跳', async () => {
+  const { request } = await connectGuide(true);
+  const result = JSON.parse(
+    await request('tools/call', {
+      name: 'inspect_runtime',
+      arguments: { live: true },
+    }),
+  );
+  expect(result.isError).toBe(true);
+  expect(result.structuredContent).toBeUndefined();
+});
+
+it('显式实时诊断拒绝远程地址，并保持脱敏', async () => {
+  const { request } = await connectGuide();
+  vi.stubEnv('REDIS_HOST', 'remote.invalid');
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const response = await request('tools/call', {
+    name: 'inspect_runtime',
+    arguments: { live: true },
+  });
+  expect(JSON.parse(response).structuredContent.worker).toEqual({
+    state: 'unknown',
+  });
+  expect(response).not.toContain('remote.invalid');
 });
 
 // 两次独立的全仓扫描各自计时，避免冷启动时与其他协议断言共享单测时限。

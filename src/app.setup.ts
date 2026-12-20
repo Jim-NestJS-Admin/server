@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import type { HttpDrain } from './core/health/drain.js';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Logger } from 'nestjs-pino';
 import { requestIdMiddleware } from './core/context/request-id.js';
@@ -16,7 +17,11 @@ import {
  * main.ts、端到端测试、接口文档导出共用的应用配置，保证三处行为一致。
  * 全局拦截器和异常过滤在 CoreModule 里注册（APP_INTERCEPTOR / APP_FILTER）。
  */
-export function configureApp(app: INestApplication): INestApplication {
+export function configureApp(
+  app: INestApplication,
+  drain?: HttpDrain,
+): INestApplication {
+  if (drain) app.use(drain.handle);
   // 只信任配置的受控代理层数（T25）：直连时不信 X-Forwarded-For，伪造的来源 IP 绕不过限流
   const security = app.get(AppConfigService).security;
   const instance = app.getHttpAdapter().getInstance() as {

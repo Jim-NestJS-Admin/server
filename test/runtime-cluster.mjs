@@ -3,7 +3,16 @@ import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer, connect } from 'node:net';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import {
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  copyFileSync,
+  cpSync,
+  mkdirSync,
+  statSync,
+} from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -24,7 +33,22 @@ for (const port of [env.DB_PORT, env.REDIS_PORT])
       !['3306', '6379'].includes(port),
   );
 assert(env.SHARED_FILE_ROOT && env.BOOTSTRAP_PASSWORD && env.AUTH_JWT_SECRET);
-const origin = 'http://127.0.0.1:18859';
+assert(
+  [
+    undefined,
+    'browser',
+    'upgrade',
+    'outage',
+    'recover',
+    'handover',
+    'load',
+  ].includes(process.argv[2]),
+  '不支持的验收命令',
+);
+const browser = process.argv[2] === 'browser';
+const uiPort = Number(env.JIM_LIVE_PORT ?? 18859);
+assert(Number.isInteger(uiPort) && uiPort >= 1024 && uiPort <= 65535);
+const origin = 'http://127.0.0.1:' + uiPort;
 const nodes = new Set();
 const redis = new Redis({
   host: env.REDIS_HOST,
@@ -34,16 +58,53 @@ const redis = new Redis({
   maxRetriesPerRequest: 1,
 });
 const timeout = () => ({ signal: AbortSignal.timeout(45000) });
+// 每轮只从完整的 dist 复制一次。导出 OpenAPI 或重建主目录不得影响后续启动的节点。
+const parent = realpathSync(
+  fileURLToPath(new URL('../node_modules', import.meta.url)),
+);
+const snapshot = mkdtempSync(join(parent, '.jim-runtime-'));
 const cwd = mkdtempSync(join(realpathSync(tmpdir()), 'jim-runtime-'));
-async function launch(role, extra = {}) {
-  const child = fork(new URL('./runtime-node.mjs', import.meta.url), [], {
+function capture() {
+  const source = new URL('../dist/', import.meta.url);
+  const boot = new URL('runtime-bootstrap.js', source);
+  const initial = statSync(boot);
+  copyFileSync(
+    new URL('../package.json', import.meta.url),
+    join(snapshot, 'package.json'),
+  );
+  mkdirSync(join(snapshot, 'test'));
+  copyFileSync(
+    new URL('./runtime-node.mjs', import.meta.url),
+    join(snapshot, 'test', 'runtime-node.mjs'),
+  );
+  cpSync(source, join(snapshot, 'dist'), {
+    recursive: true,
+    filter: (path) => !path.endsWith('.map') && !path.endsWith('.d.ts'),
+  });
+  const current = statSync(boot);
+  assert(
+    initial.ino === current.ino && initial.mtimeMs === current.mtimeMs,
+    '构建已变化，请等构建完成后重试',
+  );
+}
+async function launch(role, extra = {}, previous = false) {
+  const script = previous
+    ? new URL(
+        '../node_modules/.jim-previous/test/runtime-node.mjs',
+        import.meta.url,
+      )
+    : join(snapshot, 'test', 'runtime-node.mjs');
+  const child = fork(script, [], {
     cwd,
     env: {
       ...env,
       ...extra,
       APP_ROLE: role,
       DB_SYNCHRONIZE: 'false',
-      CODEGEN_ENABLED: 'false',
+      CODEGEN_ENABLED:
+        browser && role === 'api' && env.CODEGEN_ENABLED === 'true'
+          ? 'true'
+          : 'false',
       AUTH_ADMIN_ORIGINS: origin,
       LOG_LEVEL: 'silent',
     },
@@ -52,10 +113,16 @@ async function launch(role, extra = {}) {
   });
   nodes.add(child);
   child.stdout.resume();
-  child.stderr.resume();
+  let fault = 'unknown';
+  child.stderr.on('data', (chunk) => {
+    const code = String(chunk).match(
+      /\b(?:ERR_[A-Z_]+|EADDRINUSE|ECONNREFUSED|MODULE_NOT_FOUND|SyntaxError|TypeError)\b/,
+    );
+    if (code) fault = code[0];
+  });
   const done = once(child, 'exit').then(([code]) => {
     nodes.delete(child);
-    throw Error('进程退出 ' + role + ' ' + code);
+    throw Error('进程退出 ' + role + ' ' + code + ' ' + fault);
   });
   async function message(cmd) {
     const reply = once(child, 'message', timeout());
@@ -96,6 +163,11 @@ async function call(node, path, session = {}, data, status = 200, key) {
     redirect: 'error',
     ...timeout(),
   });
+  if (Array.isArray(status)) {
+    await res.arrayBuffer();
+    assert(status.includes(res.status), path + ' HTTP ' + res.status);
+    return res.status;
+  }
   assert.equal(res.status, status, path + ' HTTP ' + res.status);
   if (path.endsWith('/download')) return Buffer.from(await res.arrayBuffer());
   return (await res.json()).data;
@@ -296,15 +368,21 @@ async function run() {
       missed: 'once',
     });
     const key = randomUUID(),
-      submit = (peer) =>
+      submit = (peer, status = 200) =>
         call(
           peer,
           'task/plan/run',
           admin,
           { id: plan.id, version: 1 },
-          200,
+          status,
           key,
         );
+    // 竞争窗口允许返回“正在处理”，提交完成后两个节点都必须能重放成功。
+    const statuses = await Promise.all([
+      submit(a, [200, 409]),
+      submit(b, [200, 409]),
+    ]);
+    assert(statuses.includes(200));
     await submit(a);
     await submit(b);
     const runs = async () =>
@@ -376,15 +454,57 @@ async function run() {
   }
 }
 try {
-  await run();
-  await Promise.all([...nodes].map((c) => stop(c)));
-  await resilience();
+  capture();
+  const harness = { launch, stop, call, login, origin, redis };
+  if (process.argv[2] === 'handover') {
+    const { handover } = await import('./runtime-handover.mjs');
+    await handover(harness);
+  } else if (browser) {
+    assert.equal(env.JIM_LIVE_MENU, '1');
+    const peers = await Promise.all(
+      ['api', 'api', 'worker', 'worker'].map((role) => launch(role)),
+    );
+    const admin = new URL('../../admin/', import.meta.url);
+    const check = fork(new URL('test/live-cluster.mjs', admin), [], {
+      cwd: admin,
+      env: {
+        ...env,
+        JIM_LIVE_NODES: '2',
+        JIM_LIVE_PORT: String(uiPort),
+        JIM_LIVE_APIS: peers
+          .slice(0, 2)
+          .map((p) => new URL(p.url).port)
+          .join(','),
+      },
+      execArgv: [],
+    });
+    const [code] = await once(check, 'exit');
+    assert.equal(code, 0);
+  } else if (['upgrade', 'outage'].includes(process.argv[2])) {
+    const { upgrade, outage } = await import('./runtime-switch.mjs');
+    await (process.argv[2] === 'upgrade' ? upgrade : outage)(harness);
+  } else if (process.argv[2] === 'recover') {
+    const { recover } = await import('./runtime-recovery.mjs');
+    const { observeRuntime } = await import(
+      pathToFileURL(join(snapshot, 'dist/scripts/runtime-check.js')).href
+    );
+    await recover({ ...harness, observeRuntime });
+  } else if (process.argv[2] === 'load') {
+    const { benchmark } = await import('./runtime-load.mjs');
+    await benchmark(harness);
+  } else {
+    await run();
+    await Promise.all([...nodes].map((c) => stop(c)));
+    await resilience();
+  }
 } finally {
   redis.disconnect();
   await Promise.all(
     [...nodes].map((c) => stop(c).catch(() => c.kill('SIGKILL'))),
   );
   // 启动时会生成 logs/code-usage-manifest.json。只回收本次创建的临时目录。
+  assert.equal(realpathSync(snapshot), snapshot);
+  rmSync(snapshot, { recursive: true, maxRetries: 3 });
   assert.equal(realpathSync(cwd), cwd);
   rmSync(cwd, { recursive: true, maxRetries: 3 });
 }

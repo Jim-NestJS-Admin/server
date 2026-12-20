@@ -54,7 +54,7 @@ export async function callCodegenTool(
 
 export function createCodegenMcp(tools?: LocalCodegenTools) {
   const server = new McpServer({ name: 'jim-local-codegen', version: '1.0.0' });
-  registerGuide(server);
+  registerGuide(server, !!tools);
   if (!tools) return server;
   for (const name of LOCAL_TOOLS) {
     const inputSchema =
