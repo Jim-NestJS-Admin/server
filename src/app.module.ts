@@ -98,7 +98,10 @@ import {
     FileModule.register({
       configurableStorage: true,
       endpoints: examples.includes('file'),
-      store: new LocalBlobStore(resolve(process.cwd(), 'deploy/data/files')),
+      store: (config) =>
+        new LocalBlobStore(
+          config.fileRoot || resolve(process.cwd(), 'deploy/data/files'),
+        ),
       policy: {
         maxBytes: 10 * 1024 * 1024,
         mimeTypes: ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'],

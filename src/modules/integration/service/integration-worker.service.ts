@@ -52,7 +52,12 @@ export class IntegrationWorkerService
     private readonly adapter: WecomAdapter,
   ) {}
   onApplicationBootstrap() {
-    if (this.config.openApiExport || this.config.nodeEnv === 'test') return;
+    if (
+      this.config.role === 'api' ||
+      this.config.openApiExport ||
+      this.config.nodeEnv === 'test'
+    )
+      return;
     this.timer = setInterval(() => {
       if (!this.running && !this.stopping)
         this.running = this.scan()

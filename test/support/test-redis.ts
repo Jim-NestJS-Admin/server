@@ -1,7 +1,9 @@
 import { Redis } from 'ioredis';
 
 /** 端到端测试的 Redis 键前缀（vitest.config.e2e.ts 里配置），清理时只删这个前缀下的键 */
-export const TEST_REDIS_PREFIX = 'jna-test:';
+const database = process.env.DB_NAME ?? '';
+if (!/^\w+_test$/.test(database)) throw Error('必须使用独立测试库');
+export const TEST_REDIS_PREFIX = `jna-test:${database}:`;
 
 /** 不带前缀的原始连接：测试直接查看、清理、篡改 Redis 里的数据 */
 export function rawRedis(): Redis {

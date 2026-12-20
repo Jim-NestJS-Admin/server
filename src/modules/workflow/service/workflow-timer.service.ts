@@ -32,7 +32,12 @@ export class WorkflowTimerService
     private readonly runtime: WorkflowRuntimeService,
   ) {}
   onApplicationBootstrap() {
-    if (this.config.openApiExport || this.config.nodeEnv === 'test') return;
+    if (
+      this.config.role === 'api' ||
+      this.config.openApiExport ||
+      this.config.nodeEnv === 'test'
+    )
+      return;
     this.interval = setInterval(() => {
       if (!this.running && !this.stopping)
         this.running = this.scan()

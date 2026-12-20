@@ -1,3 +1,4 @@
+import { AppConfigService } from '../../core/config/app-config.service.js';
 import { Module, type DynamicModule } from '@nestjs/common';
 import { MulterModule } from '@nestjs/platform-express';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -26,7 +27,7 @@ import { BlobStore } from './storage/blob-store.js';
 import { SessionFileAccess } from './session-file-access.js';
 
 export interface FileModuleOptions {
-  store: BlobStore;
+  store: BlobStore | ((config: AppConfigService) => BlobStore);
   configurableStorage?: boolean;
   /** 裁剪对外接口，保留内部存储服务供已有附件读取。 */
   endpoints?: boolean;
@@ -79,7 +80,13 @@ export class FileModule {
         FileService,
         FileGuard,
         { provide: FILE_POLICY, useValue: policy },
-        { provide: BlobStore, useValue: options.store },
+        typeof options.store === 'function'
+          ? {
+              provide: BlobStore,
+              useFactory: options.store,
+              inject: [AppConfigService],
+            }
+          : { provide: BlobStore, useValue: options.store },
         options.access === 'session'
           ? { provide: FileAccess, useClass: SessionFileAccess }
           : {

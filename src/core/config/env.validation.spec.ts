@@ -13,6 +13,24 @@ const validateEnv = (raw: Record<string, unknown>) =>
   validateRaw({ ...DB, ...raw });
 
 describe('validateEnv', () => {
+  it('默认单进程，分离角色需显式配置可访问的私有目录', () => {
+    expect(validateEnv({}).APP_ROLE).toBe('all');
+    expect(() => validateEnv({ APP_ROLE: 'unknown' })).toThrow(
+      'APP_ROLE_INVALID',
+    );
+    for (const role of ['api', 'worker']) {
+      expect(() => validateEnv({ APP_ROLE: role })).toThrow(
+        'SHARED_FILE_ROOT_REQUIRED',
+      );
+      expect(() =>
+        validateEnv({ APP_ROLE: role, SHARED_FILE_ROOT: 'relative' }),
+      ).toThrow('SHARED_FILE_ROOT_UNAVAILABLE');
+      expect(
+        validateEnv({ APP_ROLE: role, SHARED_FILE_ROOT: process.cwd() })
+          .APP_ROLE,
+      ).toBe(role);
+    }
+  });
   it('不传时使用默认值，开发环境默认开启接口文档', () => {
     const env = validateEnv({});
     expect(env.NODE_ENV).toBe(NodeEnv.Development);

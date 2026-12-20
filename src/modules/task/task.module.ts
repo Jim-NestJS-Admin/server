@@ -151,7 +151,10 @@ export class TaskQueueModule {}
     TaskCoreModule,
     ConditionalModule.registerWhen(
       TaskQueueModule,
-      (env) => env.NODE_ENV !== 'test' && env.OPENAPI_EXPORT !== 'true',
+      (env) =>
+        env.APP_ROLE !== 'api' &&
+        env.NODE_ENV !== 'test' &&
+        env.OPENAPI_EXPORT !== 'true',
     ),
   ],
   controllers: [TaskController, TaskRunController, ImportController],

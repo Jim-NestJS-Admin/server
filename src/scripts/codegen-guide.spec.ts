@@ -1,4 +1,5 @@
 import { readGuide } from './local-guide.js';
+import { runJim } from './jim.js';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { validateSpec } from '../modules/codegen/module-spec.js';
 import { LocalCodegenTools } from '../modules/codegen/local-tools.js';
@@ -44,6 +45,28 @@ async function connectGuide() {
   await b.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
   return { request, call, tools };
 }
+
+it('启动分工诊断与 CLI 一致，错误值和本机路径不回显', async () => {
+  const { request, call } = await connectGuide();
+  vi.stubEnv('APP_ROLE', 'worker');
+  vi.stubEnv('SHARED_FILE_ROOT', 'invalid-private-path');
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const data = JSON.parse(
+    await request('tools/call', { name: 'inspect_runtime', arguments: {} }),
+  ).structuredContent;
+  expect(data).toEqual(runJim(['runtime']));
+  expect(data).toMatchObject({
+    valid: false,
+    role: 'worker',
+    http: false,
+    background: true,
+    runtimeVerified: false,
+  });
+  expect(JSON.stringify(data)).not.toContain('invalid-private-path');
+  expect(call).not.toHaveBeenCalled();
+});
 
 // 两次独立的全仓扫描各自计时，避免冷启动时与其他协议断言共享单测时限。
 it('MCP 离线就绪检查核对双仓登记', async () => {

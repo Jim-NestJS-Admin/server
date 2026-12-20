@@ -186,6 +186,7 @@ export class LogoutDelivery {
   async scan() {
     if (
       this.running ||
+      this.config.role === 'api' ||
       this.config.openApiExport ||
       this.config.nodeEnv === 'test' ||
       !this.config.oauth.enabled

@@ -93,7 +93,11 @@ import { NotifyWorkerService } from '../src/modules/notify/service/notify-worker
 import { RedisService } from '../src/core/redis/redis.service.js';
 import { McpPipeline } from '../src/scripts/mcp-pipeline.js';
 import { reviewWorkflow } from '../src/scripts/review-workflow.js';
-import { clearTestRedis, rawRedis } from './support/test-redis.js';
+import {
+  clearTestRedis,
+  rawRedis,
+  TEST_REDIS_PREFIX,
+} from './support/test-redis.js';
 import { verifyRealtimePeers } from './support/realtime-peers.js';
 import { verifyWorkflowMigrations } from './support/workflow-migrations.js';
 import { assertTestDatabase } from './support/test-database.js';
@@ -397,7 +401,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     await userInfo(b).expect(401);
     const rotated = await sessions.rotate(tenantId, created.refreshToken);
     expect(rotated.status).toBe('ok');
-    const key = 'jna-test:t:' + tenantId + ':auth:sess:' + sessionId;
+    const key = TEST_REDIS_PREFIX + 't:' + tenantId + ':auth:sess:' + sessionId;
     const config = app.get(ConfigService);
     const previous = config.get('AUTH_IDLE_MINUTES');
     try {
@@ -523,7 +527,9 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     }
     expect(seen.size).toBe(3);
     // 后面的协议测试共用回环地址，隔离这一批 OAuth 请求的计数。
-    const counters = await redis.keys('jna-test:t:0:oauth:rate:protocol:*');
+    const counters = await redis.keys(
+      TEST_REDIS_PREFIX + 't:0:oauth:rate:protocol:*',
+    );
     if (counters.length) await redis.del(...counters);
   }, 20000);
   async function authorizeOAuth(
@@ -612,7 +618,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       .expect(200);
     const captchaId = challenge.body.data.captchaId as string;
     const saved = await redis.get(
-      `jna-test:t:${tenants[index]}:auth:captcha:${captchaId}`,
+      `${TEST_REDIS_PREFIX}t:${tenants[index]}:auth:captcha:${captchaId}`,
     );
     expect(saved).not.toBeNull();
     const answer = (JSON.parse(saved!) as { answer: string }).answer;
@@ -6802,7 +6808,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
           answer: async (captchaId: string) =>
             JSON.parse(
               (await redis.get(
-                `jna-test:t:${tenants[0]}:auth:captcha:${captchaId}`,
+                `${TEST_REDIS_PREFIX}t:${tenants[0]}:auth:captcha:${captchaId}`,
               ))!,
             ).answer,
           create: async (lang: string) =>
@@ -9180,7 +9186,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
   it('T183/T185 恢复码并发单次消费、换绑、本人绑定、动态码单次消费、解除和旧会话失效', async () => {
     // 前序协议用例共用回环 IP，仅清除隔离库之前的请求速率窗口。
     for (const key of ['login', 'captcha']) {
-      const keys = await redis.keys('jna-test:rl:' + key + ':*');
+      const keys = await redis.keys(TEST_REDIS_PREFIX + 'rl:' + key + ':*');
       if (keys.length) await redis.del(...keys);
     }
     const { URI } = await import('otpauth');
