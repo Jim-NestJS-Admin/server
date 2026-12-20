@@ -33,6 +33,16 @@ mkdir deploy/stack/tls
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
   -addext subjectAltName=DNS:localhost -keyout deploy/stack/tls/privkey.pem -out "$NODE_EXTRA_CA_CERTS" 2>/dev/null
 stack config --quiet
+# 用同一隔离项目证明面板路径编排能预检且不会误接其他目录的卷。
+panel_dir="$work/panel/stack"
+mkdir -p "$panel_dir"
+cp -r deploy/stack/{.env,panel.mjs,docker-compose.yml,runtime-user.sh,gateway.conf,tls} "$panel_dir/"
+chmod 0644 "$panel_dir/runtime-user.sh"
+echo "JIM_PANEL_PROJECT=$COMPOSE_PROJECT_NAME" >> "$panel_dir/.env"
+node "$panel_dir/panel.mjs"
+node "$panel_dir/panel.mjs" --check
+if node "$panel_dir/panel.mjs" --status >"$work/missing" 2>&1; then exit 1; fi
+grep -q PANEL_VOLUME_MISSING "$work/missing"
 stack build api web
 # 不连接任何数据服务，误配必须因环境约束失败，不能把连接失败算作通过。
 for option in NODE_ENV= NODE_ENV=development NODE_ENV=test SWAGGER_ENABLED=true CODEGEN_ENABLED=true OPENAPI_EXPORT=true DB_SYNCHRONIZE=true; do
@@ -43,10 +53,12 @@ for option in NODE_ENV= NODE_ENV=development NODE_ENV=test SWAGGER_ENABLED=true 
 done
 # Compare the last accepted server to this candidate using the same build recipe.
 mkdir "$work/base"
-git archive 34fcde0a1bca826953981c0947ec831f1e62aae1 src package.json pnpm-lock.yaml nest-cli.json tsconfig.json tsconfig.build.json | tar -C "$work/base" -xf -
+git archive 3c6c31379a757fc63879c0631e507dc60abb12ff src package.json pnpm-lock.yaml nest-cli.json tsconfig.json tsconfig.build.json | tar -C "$work/base" -xf -
 cp Dockerfile .dockerignore "$work/base/"
 docker build -t "jim-server:$JIM_VERSION-base" "$work/base"
 stack up --no-build -d --wait --wait-timeout 240
+if node "$panel_dir/panel.mjs" --check >"$work/conflict" 2>&1; then exit 1; fi
+grep -q PANEL_PROJECT_CONFLICT "$work/conflict"
 stack exec -T api sh -ec 'test "$(id -u)" != 0 && test -w /app/private && test ! -e .env && test -z "$BOOTSTRAP_PASSWORD"'
 stack exec -T api sh -ec 'test "$DB_USER" = jim_runtime && test ! -f dist/scripts/jim.js && test ! -f dist/scripts/codegen-mcp.js'
 stack exec -T mysql sh -ec 'MYSQL_PWD="$RUNTIME_DB_PASSWORD" mysql -ujim_runtime jim_admin -e "SELECT 1"'

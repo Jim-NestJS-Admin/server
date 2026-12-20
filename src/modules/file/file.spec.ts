@@ -103,6 +103,38 @@ it('运行中卷标识失配时拒绝读写和清理，恢复正确挂载后重�
   await writeFile(path, 'shared-01');
   expect(await store.get(id, 1024)).toEqual(png);
 });
+it('共享探测超时后拒绝读写且不堆积探测，底层恢复后重新验证', async () => {
+  const root = await temp();
+  await writeFile(join(root, '.jim-volume'), 'shared-01');
+  const store = new LocalBlobStore(root, 'shared-01');
+  let resume!: () => void;
+  const blocked = new Promise<void>((resolve) => (resume = resolve));
+  const probe = vi
+    .spyOn(
+      store as unknown as { verifyVolume(): Promise<void> },
+      'verifyVolume',
+    )
+    .mockReturnValueOnce(blocked);
+  vi.useFakeTimers();
+  try {
+    const first = store.checkVolume();
+    expect(store.checkVolume()).toBe(first);
+    const rejection = expect(first).rejects.toThrow('共享存储');
+    await vi.advanceTimersByTimeAsync(2000);
+    await rejection;
+    await expect(store.put(key(), png)).rejects.toThrow('共享存储');
+    await expect(store.get(key(), 1024)).rejects.toThrow('共享存储');
+    expect(probe).toHaveBeenCalledTimes(1);
+    resume();
+    await blocked;
+    await store.checkVolume();
+    expect(probe).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+    probe.mockRestore();
+  }
+});
 const roots: string[] = [];
 async function temp() {
   const root = await mkdtemp(join(tmpdir(), 'jim-t09-'));
