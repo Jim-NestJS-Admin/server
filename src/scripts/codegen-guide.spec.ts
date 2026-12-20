@@ -46,6 +46,19 @@ async function connectGuide(offline = false) {
   return { request, call, tools };
 }
 
+it('离线部署检查与 CLI 一致，不能把配置通过当成运行或恢复成功', async () => {
+  const { request, call } = await connectGuide(true);
+  const result = JSON.parse(
+    await request('tools/call', { name: 'inspect_deployment', arguments: {} }),
+  );
+  expect(result.structuredContent).toEqual(runJim(['deployment']));
+  expect(result.structuredContent).toMatchObject({
+    runtimeVerified: false,
+    rollbackVerified: false,
+  });
+  expect(call).not.toHaveBeenCalled();
+});
+
 it('启动分工诊断与 CLI 一致，错误值和本机路径不回显', async () => {
   const { request, call } = await connectGuide();
   vi.stubEnv('APP_ROLE', 'worker');

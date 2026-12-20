@@ -1,5 +1,6 @@
 import { profile } from './profile.js';
 import { inspectRuntime, observeRuntime } from './runtime-check.js';
+import { inspectDeployment } from './deployment-check.js';
 import { inventory } from './inventory.js';
 import {
   planComposition,
@@ -74,6 +75,22 @@ const guide = [
 ].join('\n');
 export function registerGuide(server: McpServer, allowLive = false) {
   registerLocalGuide(server);
+  server.registerTool(
+    'inspect_deployment',
+    {
+      description:
+        '只读核对本机 Docker 部署文件、初始化凭据退役、证书与公开域名匹配。无参数，不联网，不启动服务，不证明镜像可用或回滚成功。',
+      inputSchema: z.object({}).strict(),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async () => {
+      const data = inspectDeployment(process.cwd());
+      return {
+        structuredContent: data,
+        content: [{ type: 'text' as const, text: JSON.stringify(data) }],
+      };
+    },
+  );
   server.registerTool(
     'inspect_runtime',
     {

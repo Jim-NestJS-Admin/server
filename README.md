@@ -1,5 +1,27 @@
 # jim-nestjs-admin-server
 
+[快速开始](https://jim-nestjs-admin.github.io/doc/guide/start.html) · [Jim CLI](https://jim-nestjs-admin.github.io/doc/cli/create.html) · [Docker](https://jim-nestjs-admin.github.io/doc/deployment/docker.html) · [1Panel](https://jim-nestjs-admin.github.io/doc/deployment/panel.html)
+
+## Docker 部署与回退 / Deploy and recover
+
+保留原单机 Node 入口和开发依赖 `deploy/docker-compose.yml`。完整栈位于 `deploy/stack/`，要求相邻的 admin 仓库。使用空库首次安装时，在 server 执行以下步骤。替换 HTTPS 地址，准备 `deploy/stack/tls/fullchain.pem`、`privkey.pem`，并保护生成的部署配置。初始端口只绑定到本机。
+
+```bash
+node deploy/stack/configure.mjs https://admin.example.org:8443 release-1
+# Install TLS files before continuing.
+pnpm build
+pnpm jim deployment
+cd deploy/stack
+docker compose config --quiet
+docker compose build api web
+docker compose up --no-build -d --wait --wait-timeout 240
+docker compose ps -a
+```
+
+首次使用 `JIM_MODE=init`。两个租户的 admin 分别改密后移除 BOOTSTRAP_PASSWORD、PLATFORM_PASSWORD，改为 `JIM_MODE=upgrade`。只由一次性任务执行迁移，默认 `all`，可选 [API 与 Worker 分离](https://jim-nestjs-admin.github.io/doc/deployment/scale.html)。保留已知可用镜像、数据库、队列、文件与密钥的一致备份。新版本不能读取旧结构时停止升级。
+
+Use [the handbook](https://jim-nestjs-admin.github.io/doc/en/deployment/docker.html) for first boot and [rollback](https://jim-nestjs-admin.github.io/doc/en/deployment/rollback.html) for existing data. The CLI and development MCP tool `inspect_deployment` read local inputs only. Run `JIM_STACK_TEST=1 bash test/compose-stack.sh` only in a clean disposable Linux checkout with a local Docker engine and a matching admin checkout. It creates temporary credentials, runs a separate stack and removes its own test volumes. Never run it on a production host.
+
 基于 **NestJS + TypeORM + MySQL** 的通用后台管理框架（后端）。写一次实体和配置，就能得到完整的增删改查接口、权限码、字段清单和页面描述；内置多租户、多级组织、数据权限、字段权限和代码生成器，适合作为企业后台项目的起点。
 
 > 前端项目：[Jim-NestJS-Admin/admin](https://github.com/Jim-NestJS-Admin/admin)（Vue 3 + Element Plus，基于 Pure Admin）

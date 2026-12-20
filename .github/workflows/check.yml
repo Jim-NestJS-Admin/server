@@ -103,3 +103,28 @@ jobs:
         run: >-
           docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.24.2
           git /repo --config /repo/.gitleaks.toml --redact --verbose
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: server
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Jim-NestJS-Admin/admin
+          ref: c218139ae1785afb69e9756265321fc64ee0fc97
+          path: admin
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build, upgrade, roll back and restore an isolated stack
+        working-directory: server
+        env:
+          JIM_STACK_TEST: '1'
+        run: |
+          corepack pnpm install --frozen-lockfile
+          bash test/compose-stack.sh

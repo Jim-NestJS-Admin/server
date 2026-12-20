@@ -27,3 +27,6 @@ uploads/
 
 # 本地数据库数据（docker compose）
 deploy/data/
+deploy/stack/tls/
+deploy/stack/.env
+deploy/stack/backups/
