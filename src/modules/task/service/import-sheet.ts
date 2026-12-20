@@ -183,6 +183,7 @@ export async function readSheet(
     groups = new Map<string, ImportRow>();
   // 分批让出事件循环，并在拼装大批共享字符串时提前停止。
   let bytes = 0;
+  let sourceRows = 0;
   for (let line = 2; line <= sheet.rowCount; line++) {
     if (bytes > 6 * 1024 * 1024)
       throw crudErrors.badRequest('数据过大，请拆分文件');
@@ -190,6 +191,7 @@ export async function readSheet(
       await new Promise<void>((resolve) => setImmediate(resolve));
     const source = sheet.getRow(line);
     if (!source.hasValues) continue;
+    sourceRows++;
     const row: ImportRow = { line, data: {} },
       values: ImportRow['data'] = {},
       detail: ImportRow['data'] = {};
@@ -261,5 +263,5 @@ export async function readSheet(
     Buffer.byteLength(JSON.stringify(rows)) > 6 * 1024 * 1024
   )
     throw crudErrors.badRequest('请填写数据或拆分文件');
-  return { rows, errors, headers, sample };
+  return { rows, errors, headers, sample, sourceRows };
 }

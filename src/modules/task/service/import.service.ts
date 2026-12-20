@@ -115,9 +115,11 @@ export class ImportService {
     return { ...sheet, digest };
   }
   async preview(body: ImportFile) {
-    const { rows, errors, headers, digest, sample } = await this.parse(body);
+    const { rows, errors, headers, digest, sample, sourceRows } =
+      await this.parse(body);
     return {
-      total: rows.length,
+      // 出错时按原表非空数据行定位，校验通过后按实际将新增的主记录计数。
+      total: errors.length ? sourceRows : rows.length,
       invalid: errors.length,
       headers,
       digest,

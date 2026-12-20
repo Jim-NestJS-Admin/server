@@ -226,25 +226,32 @@ export class IdempotencyLedger {
     result: unknown,
   ): Promise<void> {
     const repo = manager.getRepository(IdempotencyEntity);
-    // 过期的旧记录不再生效，先清掉，免得唯一约束挡住同一个键的新请求
-    await repo.delete({
-      tenantId: p.tenantId,
-      userId: p.userId,
-      idemKey: p.key,
-      expiresAt: LessThanOrEqual(new Date()),
-    });
-    try {
-      await repo.insert({
-        tenantId: p.tenantId,
-        userId: p.userId,
-        idemKey: p.key,
+    // 新键直接插入。先 DELETE 不存在的键会在 MySQL 上锁住索引间隙，
+    // 导致相邻的不同请求在 INSERT 时互相等待。
+    const key = { tenantId: p.tenantId, userId: p.userId, idemKey: p.key };
+    const write = () =>
+      repo.insert({
+        ...key,
         owner: p.owner,
         digest: p.digest,
         result: (result ?? null) as object,
         expiresAt: new Date(Date.now() + IDEMPOTENCY_TTL_SECONDS * 1000),
       });
+    try {
+      await write();
+      return;
     } catch (e) {
-      // 同一个键的另一个请求已经提交：本次事务回滚，告诉调用方去看第一次的结果
+      if (!isDuplicate(e)) throw e;
+    }
+    // 只替换同一租户、调用人和键下已过期的记录，不能覆盖并发提交的有效结果。
+    const removed = await repo.delete({
+      ...key,
+      expiresAt: LessThanOrEqual(new Date()),
+    });
+    if (removed.affected !== 1) throw processing();
+    try {
+      await write();
+    } catch (e) {
       if (isDuplicate(e)) throw processing();
       throw e;
     }

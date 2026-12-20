@@ -42,7 +42,7 @@ import { workflowSteps, reviewPolicy } from './review-workflow.js';
 import { installation, moduleTarget, syncModules } from './module-install.js';
 import { checkWorkflow } from './workflow-check.js';
 import { planUpgrade } from './module-upgrade.js';
-import { modulePlan } from './module-plan.js';
+import { importPlan, modulePlan } from './module-plan.js';
 
 import { delivery } from './module-delivery.js';
 const help =
@@ -442,10 +442,9 @@ export function runJim(argv: string[], server = process.cwd()) {
   if (cmd === 'import-plan' && rest.length === 1) {
     const path = rest[0];
     if (path !== 'supplier' && !path.endsWith('.json')) throw Error(help);
-    const result = modulePlan(
+    return importPlan(
       path === 'supplier' ? supplier : JSON.parse(readFileSync(path, 'utf8')),
     );
-    return result.valid ? { valid: true, ...result.spreadsheet } : result;
   }
   if (cmd === 'plan') {
     const { values, positionals } = parseArgs({
