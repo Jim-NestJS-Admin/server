@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { EntityManager } from 'typeorm';
 import { pluginRevision, plugins } from '../plugins.js';
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { BusinessException } from '../exceptions/business.exception.js';
@@ -262,13 +264,15 @@ export class PermissionService {
     tenantId: string,
     userId: string,
     orgId: string | null,
+    manager?: EntityManager,
   ): Promise<UserAuthz> {
-    const grants = await this.source.loadGrants(tenantId, userId);
+    const grants = await this.source.loadGrants(tenantId, userId, manager);
     const active = grants.filter(
       (g) => g.scopeOrgId === null || g.scopeOrgId === orgId,
     );
     let orgs: OrgNode[] | null = null;
-    const tree = async () => (orgs ??= await this.source.loadOrgs(tenantId));
+    const tree = async () =>
+      (orgs ??= await this.source.loadOrgs(tenantId, manager));
     // 套餐范围：套餐缩小后，角色里已经存的套餐外权限码立即不生效（不用等角色被修改）
     // 平台、或套餐不限：不做套餐过滤（null）
     const limited =
@@ -326,6 +330,42 @@ export class PermissionService {
     }
   }
 
+  /** 在业务事务中检查当前权限，不能改写本次请求已确定的授权。 */
+  async recheck(code: string, manager: EntityManager, required: string[] = []) {
+    const { tenantId, userId, orgId } = this.context.current();
+    if (!userId) throw unauthorized();
+    const current = await this.compute(tenantId, userId, orgId, manager);
+    const grants = (permission: string) =>
+      current.roles.filter(
+        (r) =>
+          (r.all &&
+            (!current.allowed || current.allowed.includes(permission))) ||
+          r.perms.includes(permission),
+      );
+    if (
+      !current.orgValid ||
+      [code, ...required].some(
+        (c) =>
+          (tenantId !== PLATFORM_TENANT_ID && c.startsWith('platform:')) ||
+          !plugins.allows(c) ||
+          !grants(c).length,
+      )
+    )
+      throw forbidden();
+    const initial = this.authz.get();
+    if (initial) {
+      const active = grants(code).map((r) => ({
+        roleId: r.roleId,
+        superAdmin: r.all,
+        scope: r.scope,
+      }));
+      if (
+        initial.permission !== code ||
+        !isDeepStrictEqual(initial.roles, active)
+      )
+        throw forbidden();
+    }
+  }
   /**
    * 权限守卫调用：核对本次动作的权限码，算出本次有效角色和数据范围，写进本次请求的授权上下文。
    * 当前组织里已经没有角色（被移出组织、角色被收回）：401，前端刷新失败后回登录页重新选组织。

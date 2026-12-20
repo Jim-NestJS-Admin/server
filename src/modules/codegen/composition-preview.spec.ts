@@ -1,7 +1,9 @@
 import 'reflect-metadata';
 import { CodegenController } from './codegen.controller.js';
 
-const preview = CodegenController.prototype.plan;
+const preview = CodegenController.prototype.plan.bind(
+  CodegenController.prototype,
+);
 const check = { action: 'issue.check' };
 const post = { action: 'issue.post' };
 const plan = {

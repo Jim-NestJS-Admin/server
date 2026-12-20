@@ -766,6 +766,17 @@ export class McpService {
                 await this.quota.mcpCallLimit(identity.tenantId, manager);
                 if (!(await this.oauth.lockDelegation(identity, manager)))
                   throw forbidden();
+                if (row.action === 'submit') {
+                  await this.permissions.recheck(action.permission, manager, [
+                    'mcp:use',
+                  ]);
+                  if (confirmer && confirmer !== identity.userId)
+                    await this.context.runFresh(
+                      { ...identity, userId: confirmer },
+                      () =>
+                        this.permissions.recheck(action.permission, manager),
+                    );
+                }
                 const current = await this.operation(id, manager, true);
                 if (
                   current.status !== 'pending' ||

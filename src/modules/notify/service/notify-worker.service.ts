@@ -1,3 +1,4 @@
+import { DeliveryFailure } from '../../integration/service/notification-channel.js';
 import { RealtimeService } from '../../realtime/service/realtime.service.js';
 import {
   Injectable,
@@ -209,10 +210,10 @@ export class NotifyWorkerService
         .for(NotifyDelivery)
         .query('d', manager)
         .andWhere(
-          '((d.status = :pending AND d.nextAttemptAt <= :now) OR (d.status IN (:...leased) AND d.claimedUntil <= :now))',
+          '((d.status IN (:...pending) AND d.nextAttemptAt <= :now) OR (d.status IN (:...leased) AND d.claimedUntil <= :now))',
           {
-            pending: 'pending',
-            leased: ['reserved', 'claimed', 'keyed'],
+            pending: ['pending', 'key_retry'],
+            leased: ['reserved', 'claimed', 'keyed', 'key_reserved'],
             now: new Date(),
           },
         )
@@ -223,11 +224,13 @@ export class NotifyWorkerService
         .getMany();
       const ready: NotifyDelivery[] = [];
       for (const row of rows) {
+        const requiresKey = ['keyed', 'key_retry', 'key_reserved'].includes(
+          row.status,
+        );
         // 旧版 claimed 也可能已经外发。没有原接收端去重保证时不自动补发。
         if (
           row.status === 'claimed' ||
-          (row.status === 'keyed' &&
-            !this.channel?.supportsIdempotency?.(row.channel))
+          (requiresKey && !this.channel?.supportsIdempotency?.(row.channel))
         ) {
           await this.repos.for(NotifyDelivery).update(
             [row.id],
@@ -241,13 +244,14 @@ export class NotifyWorkerService
           );
           continue;
         }
+        row.status = requiresKey ? 'key_reserved' : 'reserved';
         ready.push(row);
         row.claimToken = randomUUID();
         row.attempts++;
         await this.repos.for(NotifyDelivery).update(
           [row.id],
           {
-            status: 'reserved',
+            status: row.status,
             claimToken: row.claimToken,
             claimedUntil: new Date(Date.now() + 60000),
             attempts: row.attempts,
@@ -259,9 +263,10 @@ export class NotifyWorkerService
     });
     for (const job of jobs) {
       if (this.stopping) break;
-      let status: NotifyDelivery['status'] = 'pending';
+      let status: NotifyDelivery['status'] =
+        job.status === 'key_reserved' ? 'key_retry' : 'pending';
       let externalId: string | null = null;
-      let phase: NotifyDelivery['status'] = 'reserved';
+      let phase: NotifyDelivery['status'] = job.status;
       try {
         const message = await this.repos
           .for(NotifyMessage)
@@ -272,6 +277,8 @@ export class NotifyWorkerService
         else {
           const keyed =
             this.channel!.supportsIdempotency?.(job.channel) === true;
+          if (job.status === 'key_reserved' && !keyed)
+            throw new Error('去重能力已变化');
           const sending = keyed ? 'keyed' : 'claimed';
           const started = await this.db.transaction(async (manager) => {
             const current = await this.repos
@@ -281,7 +288,7 @@ export class NotifyWorkerService
               .setLock('pessimistic_write')
               .getOne();
             if (
-              current?.status !== 'reserved' ||
+              current?.status !== job.status ||
               current.claimToken !== job.claimToken ||
               !current.claimedUntil ||
               current.claimedUntil.getTime() <= Date.now()
@@ -300,8 +307,11 @@ export class NotifyWorkerService
           externalId = await this.channel!.send(job.channel, message, key);
           status = 'sent';
         }
-      } catch {
-        if (phase === 'claimed') status = 'review';
+      } catch (error) {
+        if (error instanceof DeliveryFailure) status = error.outcome;
+        else if (phase === 'claimed' || phase === 'key_reserved')
+          status = 'review';
+        else if (phase === 'keyed') status = 'key_retry';
         /* 不持久化第三方原始错误，防止错误中包含访问令牌或消息内容。 */
       }
       await this.db.transaction(async (manager) => {
@@ -332,7 +342,7 @@ export class NotifyWorkerService
             lastError:
               status === 'review'
                 ? '投递结果未知，请核对渠道回执'
-                : status === 'pending'
+                : status === 'pending' || status === 'key_retry'
                   ? '投递失败，将按退避间隔重试'
                   : '',
           },

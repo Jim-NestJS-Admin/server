@@ -87,6 +87,8 @@ import {
 } from '../src/modules/tenant/entity/tenant.entity.js';
 import { DictionaryTags1794614400000 } from '../src/database/migrations/1794614400000-DictionaryTags.js';
 import { CommonCodeRuleStatus1794618000000 } from '../src/database/migrations/1794618000000-CommonCodeRuleStatus.js';
+import { DeliveryFailure } from '../src/modules/integration/service/notification-channel.js';
+import { SystemOperationLog } from '../src/modules/system-log/entity/system-log.entity.js';
 import { NotifyWorkerService } from '../src/modules/notify/service/notify-worker.service.js';
 import { RedisService } from '../src/core/redis/redis.service.js';
 import { McpPipeline } from '../src/scripts/mcp-pipeline.js';
@@ -3565,6 +3567,90 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       });
       expect(attempts).toBe(2);
       await act(peerToken, 'approve');
+      for (const outcome of [
+        'review',
+        'unsent',
+        'rejected',
+        'downgrade',
+      ] as const) {
+        id = await launch({
+          nodes: [{ ...step('review', peerId), notification: 'configured' }],
+        });
+        let keyed = outcome === 'downgrade';
+        let sends = 0;
+        worker.channel = {
+          supportsIdempotency: () => keyed,
+          channels: async (userId: string) =>
+            userId === peerId ? ['wecom'] : [],
+          send: async (_: string, m: { instanceId: string }) => {
+            if (m.instanceId !== id) return null;
+            sends++;
+            if (outcome === 'unsent' || outcome === 'rejected')
+              throw new DeliveryFailure(outcome, 'private');
+            throw Error('no receipt');
+          },
+        };
+        await tenant(async () => {
+          await worker.consume();
+          await worker.deliver();
+        });
+        const first = await receipt(id);
+        if (keyed) {
+          keyed = false;
+          await tenant(async () => {
+            await repos.for(NotifyDelivery).update([first.rows[1].deliveryId], {
+              nextAttemptAt: new Date(0),
+            });
+          });
+        }
+        await tenant(() => worker.deliver());
+        const { rows, messageId } = await receipt(id);
+        const { version, deliveryId, status } = rows[1];
+        expect(status).toBe(outcome === 'downgrade' ? 'review' : outcome);
+        expect(sends).toBe(1);
+        const resolution =
+          outcome === 'downgrade'
+            ? 'received'
+            : outcome === 'rejected'
+              ? 'stop'
+              : 'missing';
+        const review = (who: string) =>
+          post('notify/message/review-delivery', who, {
+            id: messageId,
+            deliveryId,
+            version,
+            resolution,
+          });
+        await review(token).expect(404);
+        await review(tokens[1]!).expect(404);
+        await review(limitedToken).expect(403);
+        const replies = await Promise.all([
+          review(peerToken),
+          review(peerToken),
+        ]);
+        expect(replies.map((r) => r.status).sort((a, b) => a - b)).toEqual([
+          200, 409,
+        ]);
+        await tenant(async () => {
+          const log = await repos
+            .for(SystemOperationLog)
+            .query('l')
+            .addSelect('l.snapshot')
+            .andWhere('l.action=:action', { action: 'delivery.review' })
+            .orderBy('l.id', 'DESC')
+            .getOneOrFail();
+          const data = JSON.stringify(log.snapshot);
+          for (const field of [deliveryId, peerId, resolution])
+            expect(data).toContain(field);
+          expect(data).not.toContain('private');
+        });
+        await act(peerToken, 'approve');
+        await tenant(() => worker.deliver());
+        expect(sends).toBe(1);
+        expect((await receipt(id)).rows[1].status).toBe(
+          resolution === 'received' ? 'confirmed' : 'cancelled',
+        );
+      }
     } finally {
       worker.channel = original;
     }
@@ -6415,7 +6501,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
   }, 20000);
   // 仅在按内置 inspection.json 生成并登记的独立项目运行，使用套件的隔离租户和登录会话。
   it.runIf(process.env.JIM_INSPECTION_E2E === '1')(
-    'T218 T224 T225 T231 T232 T247 巡检双账号审批、超时竞争与通知恢复',
+    'T218 T224 T225 T231 T232 T247 T252 巡检双账号审批、超时竞争与通知恢复',
     async () => {
       const token = tokens[0],
         source = 'equipment/inspection';
@@ -6753,6 +6839,13 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       'org',
       'revoked',
       'before-lock',
+      'late-role',
+      'late-membership',
+      'late-user',
+      'late-client',
+      'after-membership',
+      'after-user',
+      'after-client',
       'race',
     ]) {
       const id = (
@@ -6823,6 +6916,23 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       if (scenario === 'normal') {
         await confirm(peerToken).expect(404);
         await confirm().expect(200);
+        // 授权变化晚于提交。请求不能凭旧身份重新执行，恢复后仍只有一条流程。
+        await within(() =>
+          repos
+            .for(SystemRole)
+            .update([original[0]!.roleId], { enabled: false }),
+        );
+        try {
+          await bump();
+          await expect(request()).rejects.toThrow();
+        } finally {
+          await within(() =>
+            repos
+              .for(SystemRole)
+              .update([original[0]!.roleId], { enabled: true }),
+          );
+          await bump();
+        }
         await confirm().expect(200);
         expect((await request()).operationId).toBe(operationId);
         expect(await tool('operation_status', { operationId })).toMatchObject({
@@ -6833,7 +6943,85 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         expect(await usage()).toBe(start + 5);
         continue;
       }
-      if (scenario === 'version') {
+      if (scenario.startsWith('late-') || scenario.startsWith('after-')) {
+        const oauth = app.get(OAuthRuntimeService);
+        const lock = oauth.lockDelegation.bind(oauth);
+        const restricted = await within(() =>
+          repos
+            .for(SystemRole)
+            .query('r')
+            .andWhere('r.code=:code', { code: 'limited' })
+            .getOneOrFail(),
+        );
+        const change = async (restore: boolean) =>
+          within(async () => {
+            if (scenario.endsWith('-client')) {
+              await repos
+                .for(OAuthClient)
+                .update([created.body.data.id], { enabled: restore });
+            } else if (scenario.endsWith('-user')) {
+              await repos
+                .for(SystemUser)
+                .update([users[0]], { enabled: restore });
+            } else if (scenario === 'late-role') {
+              await repos
+                .for(SystemRole)
+                .update([original[0]!.roleId], { enabled: restore });
+            } else {
+              // 全局超管在所有组织有效。模拟仅保留全局普通角色、失去签发组织的成员资格。
+              for (const g of original) {
+                if (g.scopeOrgId === null)
+                  await roles.update([g.id], {
+                    roleId: restore ? g.roleId : restricted.id,
+                  });
+                else if (restore)
+                  g.id = await roles.insert({
+                    userId: users[0],
+                    roleId: g.roleId,
+                    scopeOrgId: g.scopeOrgId,
+                  });
+                else await roles.remove([g.id]);
+              }
+            }
+          });
+        if (scenario.startsWith('after-')) {
+          await confirm().expect(200);
+          try {
+            await change(false);
+            await bump();
+            await expect(request()).rejects.toThrow();
+          } finally {
+            await change(true);
+            await bump();
+          }
+          if (scenario.endsWith('-client')) bearer = await issue();
+          await check(true);
+          expect(await usage()).toBe(start + 3);
+          continue;
+        }
+        // 在外部动作的异步上下文之外模拟另一名管理员提交变更。
+        let release!: () => void;
+        const changed = new Promise<void>((resolve) => {
+          release = resolve;
+        }).then(() => change(false));
+        const barrier = vi
+          .spyOn(oauth, 'lockDelegation')
+          .mockImplementationOnce(async (identity, manager) => {
+            release();
+            await changed;
+            return lock(identity, manager);
+          });
+        try {
+          const reply = await confirm();
+          expect(barrier).toHaveBeenCalledOnce();
+          expect([401, 403]).toContain(reply.status);
+        } finally {
+          barrier.mockRestore();
+          await change(true);
+          await bump();
+        }
+        if (scenario === 'late-client') bearer = await issue();
+      } else if (scenario === 'version') {
         await post(source + '/update', actor, {
           id,
           version,

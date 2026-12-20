@@ -1,3 +1,8 @@
+import type {
+  TenantProvisioning,
+  TenantMenus,
+} from '../../tenant/tenant-provisioning.port.js';
+import type { TenantUserUsage } from '../../tenant/user-usage.port.js';
 import { Injectable } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { RequestContext } from '../../../core/tenant/request-context.js';
@@ -18,7 +23,9 @@ import {
 
 /** 只暴露系统模块的初始化/计数与平台菜单读取，不向其他模块暴露Repository。 */
 @Injectable()
-export class SystemTenantService {
+export class SystemTenantService
+  implements TenantProvisioning, TenantMenus, TenantUserUsage
+{
   constructor(
     private readonly repos: TenantRepositoryFactory,
     private readonly context: RequestContext,

@@ -4603,6 +4603,36 @@
         ],
         "type": "object"
       },
+      "DeliveryReviewBody": {
+        "properties": {
+          "deliveryId": {
+            "type": "string"
+          },
+          "id": {
+            "description": "本人消息编号",
+            "type": "string"
+          },
+          "resolution": {
+            "description": "已收到、确认未收到并请求重试、停止投递",
+            "enum": [
+              "received",
+              "missing",
+              "stop"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "deliveryId",
+          "version",
+          "resolution"
+        ],
+        "type": "object"
+      },
       "DeliveryState": {
         "properties": {
           "attempts": {
@@ -4611,15 +4641,24 @@
           "channel": {
             "type": "string"
           },
+          "deliveryId": {
+            "nullable": true,
+            "type": "string"
+          },
           "retryAt": {
             "nullable": true,
             "type": "string"
           },
           "status": {
             "type": "string"
+          },
+          "version": {
+            "type": "number"
           }
         },
         "required": [
+          "deliveryId",
+          "version",
           "channel",
           "status",
           "attempts",
@@ -32829,6 +32868,62 @@
         }
       }
     },
+    "/admin/notify/message/review-delivery": {
+      "post": {
+        "operationId": "notifyMessageReviewDelivery",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryReviewBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/NotifyReadResult"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "核对本人消息的外部投递结果",
+        "tags": [
+          "notify/message 我的消息"
+        ],
+        "x-permission": {
+          "code": "notify:message:review",
+          "risk": "high"
+        }
+      }
+    },
     "/admin/notify/message/schema": {
       "get": {
         "operationId": "notifyMessageSchema",
@@ -51506,6 +51601,12 @@
       ]
     },
     {
+      "code": "notify:risk",
+      "permissions": [
+        "notify:message:review"
+      ]
+    },
+    {
       "code": "oauth:risk",
       "permissions": [
         "oauth:client:delete",
@@ -51750,6 +51851,7 @@
     "member:read",
     "member:risk",
     "notify:read",
+    "notify:risk",
     "oauth:risk",
     "oauth:read",
     "order:write",

@@ -2,7 +2,11 @@ import { Injectable } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { PlatformContext } from '../../../core/tenant/platform-context.js';
 import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.js';
-import { SystemTenantService } from '../../system/service/system-tenant.service.js';
+import {
+  TenantMenus,
+  TenantProvisioning,
+} from '../tenant-provisioning.port.js';
+import { TenantUserUsage } from '../user-usage.port.js';
 import {
   SystemTenant,
   TenantPackage,
@@ -15,13 +19,15 @@ export class TenantSeedService {
   constructor(
     private readonly platform: PlatformContext,
     private readonly repos: TenantRepositoryFactory,
-    private readonly system: SystemTenantService,
+    private readonly system: TenantProvisioning,
+    private readonly usage: TenantUserUsage,
+    private readonly menus: TenantMenus,
   ) {}
   async seed(manager: EntityManager, passwordHash: string, accounts = true) {
     this.platform.assertPlatform();
     if (!manager.queryRunner?.isTransactionActive)
       throw new Error('种子必须在事务内');
-    const menus = (await this.system.platformMenus(manager)).filter(
+    const menus = (await this.menus.platformMenus(manager)).filter(
       (menu) => menu.scope === 'tenant',
     );
     const packages = this.repos.for(TenantPackage),
@@ -79,7 +85,7 @@ export class TenantSeedService {
         platformAdminCreated: false,
       };
     let platformAdminCreated = false;
-    if ((await this.system.userCount(manager)) === 0) {
+    if ((await this.usage.userCount(manager)) === 0) {
       await this.system.initialize(
         manager,
         '平台',
@@ -140,7 +146,7 @@ export class TenantSeedService {
       id,
       '本地seed：初始化demo管理员',
       async () => {
-        if ((await this.system.userCount(manager)) === 0)
+        if ((await this.usage.userCount(manager)) === 0)
           await this.system.initialize(
             manager,
             '演示租户',

@@ -49,6 +49,11 @@ export class NotifyDelivery extends BaseEntity {
   @Column({ type: 'bigint', unsigned: true }) messageId!: string;
   @Column({ type: 'varchar', length: 16 }) channel!: string;
   @Column({ type: 'varchar', length: 16, default: 'pending' }) status!:
+    | 'unsent'
+    | 'rejected'
+    | 'confirmed'
+    | 'key_retry'
+    | 'key_reserved'
     | 'pending'
     | 'reserved'
     | 'claimed'

@@ -1,3 +1,13 @@
+/** 仅渠道能证明未发出或明确拒绝时使用，网络异常仍按未知结果处理。 */
+export class DeliveryFailure extends Error {
+  constructor(
+    readonly outcome: 'unsent' | 'rejected',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 export interface NotificationReference {
   eventKey: string;
   event: string;
