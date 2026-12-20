@@ -9,6 +9,7 @@ import { renderServer } from './render-server.js';
 const templates = {
   page: `<script setup lang="ts">
 const { port, permissions } = generatedCrud({{operationPrefixJson}}, {{resourceJson}});
+const addDefaults = {{switchDefaultsJson}};
 </script>
 <template><CrudPage :page-key="{{pageKeyExpression}}" />{{ t('keep') }}</template>`,
   locale: `export default { title: {{labelJson}}, fields: {{fieldsJson}} };`,
@@ -75,6 +76,44 @@ describe('前端代码渲染（T21 接 Codex 模板）', () => {
     // Vue 自己的插值不动
     expect(page.content).toContain("{{ t('keep') }}");
     expect(manualSteps(config).join('\n')).not.toContain('语言入口');
+  });
+
+  it('新增开关保留显式 true 和 false，忽略缺省和非布尔字段', () => {
+    const [page] = renderAdmin(
+      {
+        ...config,
+        fields: [
+          {
+            name: 'enabled',
+            column: 'enabled',
+            label: '启用',
+            type: 'boolean',
+            defaultValue: true,
+          },
+          {
+            name: 'hidden',
+            column: 'hidden',
+            label: '隐藏',
+            type: 'boolean',
+            defaultValue: false,
+          },
+          {
+            name: 'archived',
+            column: 'archived',
+            label: '归档',
+            type: 'boolean',
+          },
+          { ...config.fields[0], defaultValue: '</script>' },
+        ],
+      },
+      templates,
+    );
+    expect(page.content).toContain(
+      'const addDefaults = {"enabled":true,"hidden":false};',
+    );
+    expect(renderAdmin(config, templates)[0].content).toContain(
+      'const addDefaults = {};',
+    );
   });
 
   it('模板里有不认识的变量：报错，不生成半成品', () => {

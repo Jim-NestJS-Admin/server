@@ -126,6 +126,7 @@ export class OAuthRuntimeService {
       },
       features: {
         backchannelLogout: { enabled: true },
+        revocation: { enabled: true },
         clientIdMetadataDocument: {
           enabled: c.cimd,
           ack: 'draft-03',

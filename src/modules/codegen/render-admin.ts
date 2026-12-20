@@ -68,6 +68,16 @@ export function renderAdmin(
     resourceJson: JSON.stringify(c.permPrefix),
     pageKeyExpression: `'${key}'`,
     labelJson: JSON.stringify(c.label),
+    // Element Plus 的开关会将空值初始化为 false，新增表单应沿用规格里的显式布尔默认值。
+    switchDefaultsJson: JSON.stringify(
+      Object.fromEntries(
+        c.fields
+          .filter(
+            (f) => f.type === 'boolean' && typeof f.defaultValue === 'boolean',
+          )
+          .map((f) => [f.name, f.defaultValue]),
+      ),
+    ).replaceAll('<', '\\u003c'),
     fieldsJson: JSON.stringify(
       Object.fromEntries(c.fields.map((f) => [f.name, f.label])),
     ),
@@ -123,7 +133,7 @@ export function renderAdmin(
       content: c.options?.reviewFields
         ? `<script setup lang="ts">
 import ReviewCrudPage from "../../workflow/ReviewCrudPage.vue";
-const review={prefix:${vars.operationPrefixJson},fields:${JSON.stringify(c.options.reviewFields)}};
+const review={prefix:${vars.operationPrefixJson},fields:${JSON.stringify(c.options.reviewFields)},addDefaults:${vars.switchDefaultsJson}};
 </script>
 <template><ReviewCrudPage source="${key}" :adapter="review" /></template>`
         : fill(t.page, vars, TEMPLATE_FILES.page),

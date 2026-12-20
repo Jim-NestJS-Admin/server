@@ -298,7 +298,7 @@ function module_(c: CodegenConfig): string {
   const kids = (c.template === 'master-detail' ? (c.children ?? []) : []).map(
     (k) => childBusiness(c, k.table),
   );
-  return `// 由代码生成器生成（${c.module}.${c.business}）。在 AppModule 的 imports 里加上 ${name}Module
+  return `// 由代码生成器生成（${c.module}.${c.business}）。用 pnpm jim sync 核对模块登记，避免在 AppModule 重复导入。
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ${name}Controller } from './controller/admin/${c.business}.controller.js';

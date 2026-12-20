@@ -48,7 +48,7 @@ if (
     console.log(
       process.argv.includes('--json')
         ? JSON.stringify(result)
-        : `代码生成结果（写入后仍需人工注册模块与执行迁移）：\n${JSON.stringify(result, null, 2)}`,
+        : `代码生成结果（写入后先用 pnpm jim sync 预览登记，再核对迁移）：\n${JSON.stringify(result, null, 2)}`,
     );
     if (
       result &&

@@ -1,5 +1,11 @@
 # jim-nestjs-admin-server
 
+## 设备台账与客户端撤权 / Device register and client revocation
+
+[手写](https://jim-nestjs-admin.github.io/doc/quick/manual.html)或[生成](https://jim-nestjs-admin.github.io/doc/quick/generate.html)同一个模块，先预览 `pnpm jim sync`，再迁移、同步菜单、更新套餐和角色。启用 OAuth 后，使用发现文档的 `revocation_endpoint` 撤销刷新令牌，并用旧访问令牌复测业务 MCP。仅有 JWT 的用户在个人中心撤销授权。
+
+Follow the [device tutorial](https://jim-nestjs-admin.github.io/doc/en/quick/manual.html) to register modules, migrate and grant access. With OAuth enabled, submit the refresh token to the advertised revocation endpoint, then check that MCP denies the old access token. JWT-only users can revoke the grant in their profile.
+
 [快速开始](https://jim-nestjs-admin.github.io/doc/guide/start.html) · [Jim CLI](https://jim-nestjs-admin.github.io/doc/cli/create.html) · [Docker](https://jim-nestjs-admin.github.io/doc/deployment/docker.html) · [1Panel](https://jim-nestjs-admin.github.io/doc/deployment/panel.html)
 
 ## Docker 部署与回退 / Deploy and recover

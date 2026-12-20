@@ -6384,6 +6384,48 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         .runAuthorized(freshAccess, audience, 'ai:task:info', async () => true),
     ).rejects.toThrow();
   });
+  it('OAuth发现文档的撤销端点可撤销刷新凭据并阻断同授权的访问', async () => {
+    const discovery = await http()
+      .get('/oauth/.well-known/openid-configuration')
+      .expect(200);
+    const endpoint = new URL(discovery.body.revocation_endpoint as string);
+    expect(endpoint.pathname).toBe('/oauth/revoke');
+    const { result } = await authorizeOAuth();
+    const { access_token, refresh_token } = result.body as {
+      access_token: string;
+      refresh_token: string;
+    };
+    expect(refresh_token).toBeTruthy();
+    const useAccess = () =>
+      app
+        .get(OAuthRuntimeService)
+        .runAuthorized(
+          access_token,
+          audience,
+          'ai:task:info',
+          async () => true,
+        );
+    await expect(useAccess()).resolves.toBe(true);
+    const revoke = () =>
+      http().post(endpoint.pathname).type('form').send({
+        client_id: oauthClientId,
+        token: refresh_token,
+        token_type_hint: 'refresh_token',
+      });
+    await revoke().expect(200);
+    await expect(useAccess()).rejects.toThrow();
+    await revoke().expect(200);
+    await http()
+      .post('/oauth/token')
+      .type('form')
+      .send({
+        grant_type: 'refresh_token',
+        client_id: oauthClientId,
+        refresh_token,
+        resource: audience,
+      })
+      .expect(400);
+  });
   it('OAuth公共客户端DCR与受信CIMD注册及授权', async () => {
     const registered = await http()
       .post('/oauth/register')
