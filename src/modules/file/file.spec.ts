@@ -5,6 +5,7 @@ import {
   unlink,
   mkdir,
   readFile,
+  writeFile,
 } from 'node:fs/promises';
 import { resolve, join, sep } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -86,6 +87,22 @@ const policy = validateFilePolicy({
   mimeTypes: ['image/png', 'application/pdf'],
 });
 const key = (tenant = '1') => `tenants/${tenant}/${randomUUID()}.png`;
+it('运行中卷标识失配时拒绝读写和清理，恢复正确挂载后重新可用', async () => {
+  const root = await temp();
+  const path = join(root, '.jim-volume');
+  const store = new LocalBlobStore(root, 'shared-01');
+  const id = key();
+  await writeFile(path, 'shared-01\n');
+  await store.put(id, png);
+  await writeFile(path, 'shared-02');
+  await expect(store.checkVolume()).rejects.toThrow('共享存储');
+  await expect(store.get(id, 1024)).rejects.toThrow('共享存储');
+  await expect(store.discard(id)).rejects.toThrow('共享存储');
+  await unlink(path);
+  await expect(store.put(key(), png)).rejects.toThrow('共享存储');
+  await writeFile(path, 'shared-01');
+  expect(await store.get(id, 1024)).toEqual(png);
+});
 const roots: string[] = [];
 async function temp() {
   const root = await mkdtemp(join(tmpdir(), 'jim-t09-'));

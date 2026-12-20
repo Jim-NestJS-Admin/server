@@ -1,4 +1,5 @@
 import { AppConfigService } from '../../core/config/app-config.service.js';
+import { HealthService } from '../../core/health/health.service.js';
 import { Module, type DynamicModule } from '@nestjs/common';
 import { MulterModule } from '@nestjs/platform-express';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -27,7 +28,9 @@ import { BlobStore } from './storage/blob-store.js';
 import { SessionFileAccess } from './session-file-access.js';
 
 export interface FileModuleOptions {
-  store: BlobStore | ((config: AppConfigService) => BlobStore);
+  store:
+    | BlobStore
+    | ((config: AppConfigService, health: HealthService) => BlobStore);
   configurableStorage?: boolean;
   /** 裁剪对外接口，保留内部存储服务供已有附件读取。 */
   endpoints?: boolean;
@@ -84,7 +87,7 @@ export class FileModule {
           ? {
               provide: BlobStore,
               useFactory: options.store,
-              inject: [AppConfigService],
+              inject: [AppConfigService, HealthService],
             }
           : { provide: BlobStore, useValue: options.store },
         options.access === 'session'

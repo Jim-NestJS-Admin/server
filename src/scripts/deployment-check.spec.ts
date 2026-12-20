@@ -13,6 +13,7 @@ it('部署诊断只读，缺失配置、过期的初始化信息与敏感值不�
       join(root, 'deploy', 'stack', '.env'),
       'JIM_VERSION=latest\nBOOTSTRAP_PASSWORD=hidden-marker\nPUBLIC_ORIGIN=http://test.invalid\n',
     );
+    mkdirSync(join(root, 'deploy', 'stack', 'runtime-user.sh'));
     const result = inspectDeployment(root);
     expect(runJim(['deployment'], root)).toEqual(result);
     expect(result).toMatchObject({
@@ -22,6 +23,7 @@ it('部署诊断只读，缺失配置、过期的初始化信息与敏感值不�
     });
     expect(result.issues).toEqual(
       expect.arrayContaining([
+        'RUNTIME_ACCOUNT_PERMISSIONS',
         'CREDENTIALS',
         'RELEASE_TAG',
         'RETIRE_INITIAL_PASSWORDS',

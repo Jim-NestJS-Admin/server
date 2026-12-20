@@ -10,6 +10,8 @@ export function assertDevelopmentTool(
   files = ['.env'],
 ) {
   const modes = [env.NODE_ENV];
+  if (existsSync(new URL('../.production', import.meta.url)))
+    modes.push('production');
   for (const file of files) {
     const path = join(root, file);
     if (existsSync(path))

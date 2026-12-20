@@ -50,8 +50,10 @@ jobs:
       - run: pnpm format:check
       - run: pnpm test
       - run: pnpm build
+      - run: node test/production-tools.mjs
       - run: pnpm test:e2e
         env:
+          NODE_ENV: test
           JIM_RECOVERY_E2E: '1'
       # 接口文档必须和代码一致：重新导出后不能有差异
       - run: pnpm openapi:export
@@ -115,7 +117,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Jim-NestJS-Admin/admin
-          ref: f122dfaf560163e5e2bfed154892a6afefd348e1
+          ref: b21a4b6be46f3936a75bc04f4f6c64f7215906ea
           path: admin
           persist-credentials: false
       - uses: actions/setup-node@v4

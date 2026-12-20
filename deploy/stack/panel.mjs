@@ -1,12 +1,17 @@
 // 仅为当前 Linux 主机输出路径编排。保留变量引用，不展开凭据，不启动服务。
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { statSync, writeFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 if (process.platform !== 'linux' || process.argv.length !== 2)
   throw Error('请在目标 Linux 主机运行 node deploy/stack/panel.mjs');
 const dir = fileURLToPath(new URL('.', import.meta.url));
+// 此文件只含建号逻辑，由容器内 MySQL 用户读取。不要放宽 .env 或私钥权限。
+if (!(statSync(new URL('./runtime-user.sh', import.meta.url)).mode & 0o004))
+  throw Error(
+    'MySQL 需要读取初始化脚本，请检查 deploy/stack/runtime-user.sh 的 0644 权限',
+  );
 const config = JSON.parse(
   execFileSync(
     'docker',

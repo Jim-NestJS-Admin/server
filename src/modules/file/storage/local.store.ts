@@ -1,19 +1,67 @@
 import { constants } from 'node:fs';
-import { mkdir, realpath, open, unlink, lstat } from 'node:fs/promises';
+import { mkdir, realpath, open, unlink, lstat, access } from 'node:fs/promises';
+import { BusinessException } from '../../../core/exceptions/business.exception.js';
+import { ErrorCode } from '../../../core/exceptions/error-code.js';
 import { resolve, dirname, isAbsolute } from 'node:path';
 import { assertBlobKey, BlobStore, boundedBuffer } from './blob-store.js';
 
 /** 根目录必须是管理员配置的私有目录，不能挂在 Express/Nginx 静态目录里。 */
 export class LocalBlobStore extends BlobStore {
   private readonly root: string;
-  constructor(root: string) {
+  private checking?: Promise<void>;
+  constructor(
+    root: string,
+    private readonly volumeId?: string,
+  ) {
     super();
     if (!isAbsolute(root)) throw new Error('文件根目录必须是绝对路径');
     this.root = resolve(root);
   }
+  // 多节点部署中挂载可能在启动后消失。合并并发探测，不缓存成功结果。
+  checkVolume(): Promise<void> {
+    return (this.checking ??= this.verifyVolume().finally(() => {
+      this.checking = undefined;
+    }));
+  }
+  private async verifyVolume() {
+    if (!this.volumeId) return;
+    try {
+      await this.directory(this.root, false);
+      await access(this.root, constants.R_OK | constants.W_OK);
+      const path = resolve(this.root, '.jim-volume');
+      const stat = await lstat(path);
+      if (!stat.isFile() || stat.size > 100) throw new Error();
+      const marker = await open(
+        path,
+        constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+      );
+      try {
+        const { buffer, bytesRead } = await marker.read(
+          Buffer.alloc(101),
+          0,
+          101,
+          0,
+        );
+        if (
+          bytesRead > 100 ||
+          buffer.toString('utf8', 0, bytesRead).trim() !== this.volumeId
+        )
+          throw new Error();
+      } finally {
+        await marker.close();
+      }
+    } catch {
+      throw new BusinessException(
+        ErrorCode.ServiceUnavailable,
+        '共享存储暂不可用',
+        503,
+      );
+    }
+  }
   private async path(key: string, create = false): Promise<string> {
     assertBlobKey(key);
-    await this.directory(this.root, create);
+    if (this.volumeId) await this.checkVolume();
+    else await this.directory(this.root, create);
     const target = resolve(this.root, ...key.split('/'));
     await this.directory(resolve(this.root, 'tenants'), create);
     await this.directory(dirname(target), create);
@@ -28,6 +76,12 @@ export class LocalBlobStore extends BlobStore {
       if (!create || (error as NodeJS.ErrnoException).code !== 'ENOENT')
         throw error;
       // 先验证已有父目录，再逐级创建；不能先穿过 junction/symlink 创建目录再检查。
+      if (this.volumeId && target === this.root)
+        throw new BusinessException(
+          ErrorCode.ServiceUnavailable,
+          '共享存储暂不可用',
+          503,
+        );
       await this.directory(dirname(target), true);
       try {
         await mkdir(target, { mode: 0o700 });

@@ -2,6 +2,7 @@
 # Run only in a disposable checkout with admin next to server.
 set -euo pipefail
 umask 077
+[[ "${NODE_ENV:-test}" == test || "$NODE_ENV" == development ]]
 [[ "${JIM_STACK_TEST:-}" == 1 && -f deploy/stack/docker-compose.yml && -d ../admin ]]
 [[ ! -e deploy/stack/.env && ! -e deploy/stack/tls ]]
 [[ -z "${DOCKER_HOST:-}" && "$(docker context inspect --format '{{.Endpoints.docker.Host}}')" == unix://* ]]
@@ -33,6 +34,13 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
   -addext subjectAltName=DNS:localhost -keyout deploy/stack/tls/privkey.pem -out "$NODE_EXTRA_CA_CERTS" 2>/dev/null
 stack config --quiet
 stack build api web
+# 不连接任何数据服务，误配必须因环境约束失败，不能把连接失败算作通过。
+for option in NODE_ENV= NODE_ENV=development NODE_ENV=test SWAGGER_ENABLED=true CODEGEN_ENABLED=true OPENAPI_EXPORT=true DB_SYNCHRONIZE=true; do
+  if docker run --rm --network none -e "$option" -e DB_NAME=mock -e DB_USER=mock \
+    -e DB_PASSWORD="$(openssl rand -hex 20)" -e AUTH_JWT_SECRET="$(openssl rand -hex 32)" \
+    -e AUTH_ADMIN_ORIGINS=https://jim.test "jim-server:$JIM_VERSION" >"$work/blocked" 2>&1; then exit 1; fi
+  grep -q "${option%=*}" "$work/blocked"
+done
 # Compare the last accepted server to this candidate using the same build recipe.
 mkdir "$work/base"
 git archive 34fcde0a1bca826953981c0947ec831f1e62aae1 src package.json pnpm-lock.yaml nest-cli.json tsconfig.json tsconfig.build.json | tar -C "$work/base" -xf -

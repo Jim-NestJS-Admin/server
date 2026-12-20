@@ -4,6 +4,10 @@
 
 ## Docker 部署与回退 / Deploy and recover
 
+启动时明确设置 `NODE_ENV`，发布镜像只接受 `production`。Linux 部署预检若提示 `RUNTIME_ACCOUNT_PERMISSIONS`，核对非敏感初始化脚本的 0644 权限，保持私钥和环境文件受限。跨机部署设置 `SHARED_VOLUME_ID` 并核对 [共享卷与主备切换](https://jim-nestjs-admin.github.io/doc/deployment/scale.html)。
+
+Set `NODE_ENV` explicitly. The release image requires `production`. Keep the MySQL init script readable by the container user and restrict secrets. For shared volumes configure `SHARED_VOLUME_ID` and follow the [cross-host drill](https://jim-nestjs-admin.github.io/doc/en/deployment/scale.html).
+
 空库自动创建 `jim_runtime`，API 与 Worker 仅有业务库的查询、插入、更新和删除权限。迁移沿用 `jim_app`。已有卷升级前先按[升级指南](https://jim-nestjs-admin.github.io/doc/deployment/rollback.html)配置独立的 `RUNTIME_DB_PASSWORD` 并建立账号。生产环境保留历史迁移，隐藏订单示例。1Panel 路径编排可在目标 Linux 主机完成镜像构建后运行 `node deploy/stack/panel.mjs`。
 
 The stack uses a separate DML account for API and Worker processes. Existing volumes need a one-time [account upgrade](https://jim-nestjs-admin.github.io/doc/en/deployment/rollback.html). For 1Panel, build locally and generate the path-based Compose file on the target host.

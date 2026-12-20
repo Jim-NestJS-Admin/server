@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
 import { X509Certificate, createPrivateKey } from 'node:crypto';
@@ -16,6 +16,14 @@ export function inspectDeployment(server: string) {
     ['deploy/stack/runtime-user.sh', 'RUNTIME_ACCOUNT'],
   ] as const)
     if (!existsSync(join(server, file))) issues.push(issue);
+  const init = statSync(join(dir, 'runtime-user.sh'), {
+    throwIfNoEntry: false,
+  });
+  if (
+    init &&
+    (!init.isFile() || (process.platform === 'linux' && !(init.mode & 0o004)))
+  )
+    issues.push('RUNTIME_ACCOUNT_PERMISSIONS');
   let env: ReturnType<typeof parseEnv> = {};
   try {
     env = parseEnv(readFileSync(join(dir, '.env'), 'utf8'));
