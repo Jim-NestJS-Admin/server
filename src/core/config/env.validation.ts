@@ -343,6 +343,14 @@ export function validateEnv(
       .join('\n');
     throw new Error(`环境变量校验失败，服务不能启动：\n${detail}`);
   }
+  if (env.NODE_ENV === NodeEnv.Production) {
+    for (const key of [
+      'SWAGGER_ENABLED',
+      'OPENAPI_EXPORT',
+      'CODEGEN_ENABLED',
+    ] as const)
+      if (env[key]) throw new Error('生产环境禁止开启 ' + key);
+  }
   const runtime = runtimePlan(env);
   if (!runtime.valid)
     throw new Error('运行配置无效 ' + runtime.issues.join(', '));

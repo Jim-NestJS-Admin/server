@@ -1,3 +1,4 @@
+import { assertDevelopmentTool } from './development-context.js';
 import { ImportJob1814906215553 } from '../database/migrations/1814906215553-ImportJob.js';
 import { RecoveryDelivery1814906215552 } from '../database/migrations/1814906215552-RecoveryDelivery.js';
 import { Authenticator1814906215551 } from '../database/migrations/1814906215551-Authenticator.js';
@@ -104,6 +105,7 @@ import {
  * --stage2-only 只执行租户目录与平台菜单两项迁移，可与上述参数组合。
  */
 async function bootstrapLocal(): Promise<void> {
+  assertDevelopmentTool(process.cwd(), true);
   process.loadEnvFile();
   const env = validateEnv(process.env);
   if (

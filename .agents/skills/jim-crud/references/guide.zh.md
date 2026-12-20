@@ -1,7 +1,7 @@
 # 业务模块开发
 ## approval 单据审批
 在代码生成的「选项」中开启业务单据审批。主表保留必填布尔字段 enabled、组织范围和软删除。reviewFields 选择 1–20 个必要的公开字段。单张明细表的 reviewLines.fields 应列出不重复、非空、公开的字段。
-非金额单据选择 1–20 项，省略 quantity 和 unitPrice。设备巡检示例 jim://codegen/examples/inspection 使用 item 和 result。在 server 运行 pnpm jim plan .agents/skills/jim-crud/references/inspection.json --approval。
+非金额单据选择 1–20 项，省略 quantity 和 unitPrice。设备巡检示例 jim://codegen/examples/inspection 使用 item 和 result。总目录安装时在 server 运行 `pnpm jim plan ../.agents/skills/jim-crud/references/inspection.json --approval`。使用 server 自带副本时，把下文所有 `../.agents/` 换成 `.agents/`。两份不一致时只使用当前技能旁的规格。
 核价单据选择 3–20 项，必须同时选中并映射整数 quantity 与两位小数金额 unitPrice。参考 jim://codegen/examples/supply。服务器计算行小计和总额。两类明细均禁止自审，驳回重提后应核对两次送审快照。
 ## generator 生成与安装
 先 module_dependencies 查看依赖，例如 member 需要 cms。用 inspect_module 或 pnpm jim plan spec.json 核对 installation.steps。--approval 只附加接入建议，生成审批需要显式设置 reviewFields。离线工具不会读取数据库。
@@ -14,7 +14,7 @@
 
 本机完整初始化使用独立 BOOTSTRAP_PASSWORD 或 jim init --setup。先核对 project_doctor 的 bootstrap 状态。仅在使用专用测试库的一次性项目启用 JIM_INSPECTION_E2E=1 验证巡检审批。
 
-从 `.agents/skills/jim-crud/references/inspection.json` 复制一份 `inspection-v2.json`。仅在主表 `fields` 末尾追加下列字段，保留旧版规格。
+以下路径按总目录安装编写。使用 server 自带技能时把 `../.agents/` 换成 `.agents/`。从 `../.agents/skills/jim-crud/references/inspection.json` 复制一份 `inspection-v2.json`。仅在主表 `fields` 末尾追加下列字段，保留旧版规格。
 
 ```json
 {"property":"location","column":"location","type":"string","label":"巡检地点","length":80,"nullable":true}
@@ -23,7 +23,7 @@
 在 server 构建后执行以下只读对照。离线开发 MCP 的 `plan_upgrade` 接收两份 JSON 对象作为 `before`、`after`，并传入 `versions` 的 `from` 和 `to`。两端应返回相同的摘要、`minimumBump=minor`、`add:equipment_inspection.location` 和 `databaseChanged=false`。
 
 ```sh
-pnpm jim upgrade .agents/skills/jim-crud/references/inspection.json inspection-v2.json --from 1.0.0 --to 1.1.0
+pnpm jim upgrade ../.agents/skills/jim-crud/references/inspection.json inspection-v2.json --from 1.0.0 --to 1.1.0
 node dist/scripts/codegen-mcp.js --offline
 ```
 

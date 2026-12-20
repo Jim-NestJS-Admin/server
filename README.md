@@ -111,6 +111,10 @@ pnpm start:dev          # 开发模式启动，默认端口 3000
 
 ## 常用命令
 
+生产启动禁止开启 `SWAGGER_ENABLED`、`CODEGEN_ENABLED` 或 `OPENAPI_EXPORT`。升级前移除旧的显式开关。开发 CLI、开发 MCP、OpenAPI 导出和 E2E 在独立副本使用。进程或项目 `.env` 标为生产时拒绝开发命令，仅保留 Jim 帮助、`pnpm jim deployment` 及不带 `--live` 的 `pnpm jim runtime`。写入、压测及现场检查前显式声明开发或测试环境，另行核实目标、凭据和清理授权。
+
+Production startup rejects Swagger, code generation and OpenAPI export flags. Remove these overrides before upgrading. Use a separate development or test checkout for tooling. When the process or project declares production, Jim only allows help, offline deployment checks and offline runtime checks.
+
 | 命令 | 作用 |
 | --- | --- |
 | `pnpm start:dev` | 监听源码，自动编译并重启后端，保留终端历史输出 |

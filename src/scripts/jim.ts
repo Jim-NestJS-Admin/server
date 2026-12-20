@@ -1,3 +1,4 @@
+import { assertJimCommand } from './development-context.js';
 import { upgradePair } from './platform-upgrade.js';
 import { compareBusiness } from './business-metrics.js';
 import { projectChecks } from '../modules/codegen/project-checks.js';
@@ -143,6 +144,7 @@ function runJimAudit(args: string[], server: string) {
   );
 }
 export function runJim(argv: string[], server = process.cwd()) {
+  assertJimCommand(argv, server);
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === '--help') return { help };
   if (cmd === 'deployment' && !rest.length) return inspectDeployment(server);
@@ -582,6 +584,7 @@ if (
 ) {
   try {
     const args = process.argv.slice(2);
+    assertJimCommand(args, process.cwd());
     async function verify() {
       const checks = await projectChecks(process.cwd(), resolve('..', 'admin'));
       const valid = checks.every((c) => c.ok);

@@ -5,6 +5,8 @@ description: 在 Jim NestJS Admin 中给已有 CRUD 单据接入审批或审查�
 
 # 业务单据审批
 
+**E2E 前置检查**　按 jim-testing 核对 DB_HOST、DB_TEST_NAME 与实际连接，须为本轮独占且明确获准清空的 `_test` 库，和业务库分离。Redis 使用独立实例或本轮独占前缀，核实清理范围，禁用外发。生产、预发布、环境不明或缺少清理授权时停在静态审查，不运行测试。
+
 ## 先确认单据边界
 
 在 server 根目录检查 src/modules/purchasing/service.ts、src/modules/workflow/service/document-review.service.ts 和业务实体。主单已有独立生命周期并且需要回写时才使用单据流程。仅从表单选一条关联数据，优先用表单业务引用。仅需校验或记录意见，复用 WorkflowNodeHooks。

@@ -1,3 +1,4 @@
+import { assertDevelopmentTool } from './development-context.js';
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { AppConfigService } from '../core/config/app-config.service.js';
@@ -8,6 +9,7 @@ import { SystemDictionaryService } from '../modules/system-log/service/system-di
 
 /** 不启动 HTTP 监听；禁用日志以免污染 MCP 的 stdout。 */
 export async function openLocalCodegen() {
+  assertDevelopmentTool(process.cwd(), true);
   try {
     process.loadEnvFile();
   } catch (error) {
