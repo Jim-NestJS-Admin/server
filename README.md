@@ -1,5 +1,11 @@
 # jim-nestjs-admin-server
 
+## 设备台账与客户端撤权 / Device register and client revocation
+
+[手写](https://jim-nestjs-admin.github.io/doc/quick/manual.html)或[生成](https://jim-nestjs-admin.github.io/doc/quick/generate.html)同一个模块，先预览 `pnpm jim sync`，再迁移、同步菜单、更新套餐和角色。启用 OAuth 后，使用发现文档的 `revocation_endpoint` 撤销刷新令牌，并用旧访问令牌复测业务 MCP。仅有 JWT 的用户在个人中心撤销授权。
+
+Follow the [device tutorial](https://jim-nestjs-admin.github.io/doc/en/quick/manual.html) to register modules, migrate and grant access. With OAuth enabled, submit the refresh token to the advertised revocation endpoint, then check that MCP denies the old access token. JWT-only users can revoke the grant in their profile.
+
 [快速开始](https://jim-nestjs-admin.github.io/doc/guide/start.html) · [Jim CLI](https://jim-nestjs-admin.github.io/doc/cli/create.html) · [Docker](https://jim-nestjs-admin.github.io/doc/deployment/docker.html) · [1Panel](https://jim-nestjs-admin.github.io/doc/deployment/panel.html)
 
 ## Docker 部署与回退 / Deploy and recover
@@ -8,9 +14,9 @@
 
 Set `NODE_ENV` explicitly. The release image requires `production`. Keep the MySQL init script readable by the container user and restrict secrets. For shared volumes configure `SHARED_VOLUME_ID` and follow the [cross-host drill](https://jim-nestjs-admin.github.io/doc/en/deployment/scale.html).
 
-空库自动创建 `jim_runtime`，API 与 Worker 仅有业务库的查询、插入、更新和删除权限。迁移沿用 `jim_app`。已有卷升级前先按[升级指南](https://jim-nestjs-admin.github.io/doc/deployment/rollback.html)配置独立的 `RUNTIME_DB_PASSWORD` 并建立账号。生产环境保留历史迁移，隐藏订单示例。1Panel 路径编排可在目标 Linux 主机完成镜像构建后运行 `node deploy/stack/panel.mjs`。
+空库自动创建 `jim_runtime`，API 与 Worker 仅有业务库的查询、插入、更新和删除权限。迁移沿用 `jim_app`。已有卷升级前先按[升级指南](https://jim-nestjs-admin.github.io/doc/deployment/rollback.html)配置独立的 `RUNTIME_DB_PASSWORD` 并建立账号。生产环境保留历史迁移，隐藏订单示例。1Panel 新装在 `deploy/stack/.env` 中设置唯一的 `JIM_PANEL_PROJECT`（例如 `jim_demo`）。目标 Linux 主机用本地 Docker socket，构建后执行 `node deploy/stack/panel.mjs`，启动前加 `--check`，启动后加 `--status`。旧卷没有归属标签时保留原编排并先做隔离恢复验证，禁止重建空卷冒充升级。
 
-The stack uses a separate DML account for API and Worker processes. Existing volumes need a one-time [account upgrade](https://jim-nestjs-admin.github.io/doc/en/deployment/rollback.html). For 1Panel, build locally and generate the path-based Compose file on the target host.
+The stack uses a separate DML account for API and Worker processes. Existing volumes need a one-time [account upgrade](https://jim-nestjs-admin.github.io/doc/en/deployment/rollback.html). For a new 1Panel install set a unique `JIM_PANEL_PROJECT` in `deploy/stack/.env`. Run `node deploy/stack/panel.mjs` on the Linux host, then repeat with `--check` before starting and `--status` afterwards. Keep legacy volumes on their original stack until an isolated restore has been verified.
 
 保留原单机 Node 入口和开发依赖 `deploy/docker-compose.yml`。完整栈位于 `deploy/stack/`，要求相邻的 admin 仓库。使用空库首次安装时，在 server 执行以下步骤。替换 HTTPS 地址，准备 `deploy/stack/tls/fullchain.pem`、`privkey.pem`，并保护生成的部署配置。初始端口只绑定到本机。
 

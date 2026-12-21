@@ -1,4 +1,4 @@
-import { assertJimCommand } from './development-context.js';
+import { assertJimCommand, DevelopmentDenied } from './development-context.js';
 import { upgradePair } from './platform-upgrade.js';
 import { compareBusiness } from './business-metrics.js';
 import { projectChecks } from '../modules/codegen/project-checks.js';
@@ -620,7 +620,7 @@ if (
       process.exitCode = 1;
   } catch (error) {
     console.error(
-      process.argv[2] === 'doctor'
+      process.argv[2] === 'doctor' && !(error instanceof DevelopmentDenied)
         ? '诊断失败，请检查参数、JSON 和项目目录。'
         : (error as Error).message,
     );

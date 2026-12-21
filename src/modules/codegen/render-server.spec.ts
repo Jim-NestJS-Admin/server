@@ -37,6 +37,14 @@ describe('后端代码渲染（T21）', () => {
     expect(entity).not.toContain('// 字典：');
   });
 
+  it('新模块提示统一登记，避免重复导入', () => {
+    const moduleFile = renderServer(config, 1800000000000).find((file) =>
+      file.path.endsWith('.module.ts'),
+    );
+    expect(moduleFile?.content).toContain('pnpm jim sync');
+    expect(moduleFile?.content).not.toContain('在 AppModule 的 imports 里加上');
+  });
+
   it('只生成白名单目录里的文件', () => {
     const paths = renderServer(config, 1800000000000).map((f) => f.path);
     expect(paths).toEqual([

@@ -135,6 +135,10 @@ async function fixture() {
   });
   return { id, token };
 }
+// A successful SPA fallback can still hide an unreadable runtime configuration.
+const platform = await fetch(origin + '/platform-config.json', timeout());
+assert.equal(platform.status, 200);
+assert.equal(typeof (await platform.json()).Title, 'string');
 for (const path of ['/health', '/', '/deep-link'])
   assert.equal((await fetch(origin + path, timeout())).status, 200);
 for (const path of [

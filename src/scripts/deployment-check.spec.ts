@@ -31,6 +31,33 @@ it('部署诊断只读，缺失配置、过期的初始化信息与敏感值不�
       ]),
     );
     expect(JSON.stringify(result)).not.toMatch(/hidden-marker|test.invalid/);
+    expect(result.panel).toBeNull();
+    const dir = join(root, 'deploy', 'stack');
+    writeFileSync(join(dir, '.env'), 'JIM_PANEL_PROJECT=bad/project\n');
+    expect(inspectDeployment(root).issues).toContain('PANEL_PROJECT');
+    writeFileSync(join(dir, '.env'), 'JIM_PANEL_PROJECT=hidden-marker\n');
+    expect(inspectDeployment(root).panel?.generated).toBe(false);
+    writeFileSync(
+      join(dir, 'docker-compose.panel.yml'),
+      JSON.stringify({
+        name: 'other',
+        volumes: {},
+        services: {
+          web: { volumes: [{ type: 'bind', source: root, read_only: false }] },
+        },
+      }),
+    );
+    const conflict = inspectDeployment(root);
+    expect(conflict.issues).toEqual(
+      expect.arrayContaining(['PANEL_VOLUME_OWNER', 'PANEL_CONFIG']),
+    );
+    expect(JSON.stringify(conflict)).not.toContain(root);
+    expect(JSON.stringify(conflict)).not.toContain('hidden-marker');
+    expect(conflict.panel).toMatchObject({
+      generated: true,
+      migrationVerified: false,
+      volumeOwnershipVerified: false,
+    });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

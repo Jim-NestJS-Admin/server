@@ -19,9 +19,25 @@ export class LocalBlobStore extends BlobStore {
   }
   // 多节点部署中挂载可能在启动后消失。合并并发探测，不缓存成功结果。
   checkVolume(): Promise<void> {
-    return (this.checking ??= this.verifyVolume().finally(() => {
+    if (!this.volumeId) return Promise.resolve();
+    if (this.checking) return this.checking;
+    // 超时只结束等待。硬挂载可能仍阻塞内核线程，原探测返回前禁止排队新探测。
+    let timer: NodeJS.Timeout;
+    const pending = this.verifyVolume().finally(() => {
+      clearTimeout(timer);
       this.checking = undefined;
-    }));
+    });
+    const deadline = new Promise<void>((_, reject) => {
+      timer = setTimeout(() => reject(this.unavailable()), 2000);
+    });
+    return (this.checking = Promise.race([pending, deadline]));
+  }
+  private unavailable() {
+    return new BusinessException(
+      ErrorCode.ServiceUnavailable,
+      '共享存储暂不可用',
+      503,
+    );
   }
   private async verifyVolume() {
     if (!this.volumeId) return;
@@ -51,11 +67,7 @@ export class LocalBlobStore extends BlobStore {
         await marker.close();
       }
     } catch {
-      throw new BusinessException(
-        ErrorCode.ServiceUnavailable,
-        '共享存储暂不可用',
-        503,
-      );
+      throw this.unavailable();
     }
   }
   private async path(key: string, create = false): Promise<string> {
