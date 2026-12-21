@@ -54,10 +54,12 @@ done
 # 先用上版后端实际初始化空库。前端复用本次静态资源，数据读写由旧 API 执行。
 build_previous() {
   local revision="$1" tag="$2"
-  mkdir "$work/$tag"
-  git archive "$revision" src package.json pnpm-lock.yaml nest-cli.json tsconfig.json tsconfig.build.json | tar -C "$work/$tag" -xf -
-  cp Dockerfile .dockerignore "$work/$tag/"
-  docker build -t "jim-server:$JIM_VERSION-$tag" "$work/$tag"
+  # 构建目录与升级前保存的会话文件分开，legacy 同时也是旧镜像的标签。
+  local build_dir="$work/build-$tag"
+  mkdir "$build_dir"
+  git archive "$revision" src package.json pnpm-lock.yaml nest-cli.json tsconfig.json tsconfig.build.json | tar -C "$build_dir" -xf -
+  cp Dockerfile .dockerignore "$build_dir/"
+  docker build -t "jim-server:$JIM_VERSION-$tag" "$build_dir"
 }
 build_previous 479e1188b12437d0ca653d46e25fbbef6472ded2 base
 build_previous 3c6c31379a757fc63879c0631e507dc60abb12ff legacy
