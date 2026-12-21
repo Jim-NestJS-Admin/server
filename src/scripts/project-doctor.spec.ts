@@ -39,6 +39,21 @@ it('缺少本机环境时报告修复指引，不连接数据库', async () => {
     'CreateOrderTest1814906215522',
   );
 });
+it('检查启用模块的建表与升级迁移，忽略未登记的导入，无法解析时不放行', () => {
+  const source = readFileSync('src/scripts/bootstrap-local.ts', 'utf8');
+  const create = 'CreateEntry1839584010798';
+  const update = 'UpdateEntry4f2799cb2f1839584010799';
+  const registrations = `import { CreateUnused1839584010797 } from './unused.js';
+    export const installedMigrations = [${create}, ${update}] as const;`;
+  const names = registeredMigrations(source, '', registrations);
+  expect(names).toContain(create);
+  expect(names).toContain(update);
+  expect(names).not.toContain('CreateUnused1839584010797');
+  expect(registeredMigrations(source, '', 'invalid')).toEqual([]);
+  expect(
+    registeredMigrations(source, '', 'export const installedMigrations = [];'),
+  ).toEqual(registeredMigrations(source, ''));
+});
 it('领用单生成与离线规划共用明细和核价契约', () => {
   expect(validateSpec(supply)).toEqual([]);
   expect(modulePlan(supply)).toMatchObject({

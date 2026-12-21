@@ -137,6 +137,7 @@ function entity(
   const fk = foreignKey
     ? `  /** 指向主表编号，由框架填写，前端不能传 */\n  @Column({ name: ${lit(snake(foreignKey))}, type: 'bigint', unsigned: true })\n  ${foreignKey}: string;\n\n`
     : '';
+  let needsApiProperty = !!c.options?.reviewFields;
   const body = c.fields
     .map((f) => {
       const isParent = f.name === treeParent;
@@ -162,7 +163,14 @@ function entity(
         : '';
       if (f.codeCharset) crud.push(`code: { charset: ${lit(f.codeCharset)} }`);
       if (f.dict) crud.push(`dictCode: ${lit(f.dict)}`);
-      return `  @CrudField({ ${crud.join(', ')} })\n${perm}${validators.map((x) => `  ${x}\n`).join('')}  @Column(${col.replace('{ ', `{ name: ${lit(f.column)}, `)})\n  ${f.name}: ${ts}${f.nullable || isParent ? ' | null' : ''};`;
+      // 可空联合类型的运行时反射可能是 Object。显式标注标量，保留 CrudField 的可选和可空设置。
+      let api = '';
+      if ((f.nullable || isParent) && ts !== 'unknown') {
+        const type = ts[0].toUpperCase() + ts.slice(1);
+        api = `  @ApiProperty({ type: ${type} })\n`;
+        needsApiProperty = true;
+      }
+      return `${api}  @CrudField({ ${crud.join(', ')} })\n${perm}${validators.map((x) => `  ${x}\n`).join('')}  @Column(${col.replace('{ ', `{ name: ${lit(f.column)}, `)})\n  ${f.name}: ${ts}${f.nullable || isParent ? ' | null' : ''};`;
     })
     .join('\n\n');
   const idx = uniques
@@ -182,7 +190,7 @@ function entity(
       if (!v.startsWith('@DecimalInput'))
         validators.add(v.replace(/^@(\w+).*/, '$1'));
   return `// 由代码生成器生成（${c.module}.${c.business}），可以继续手改；再次生成时手改过的文件默认不覆盖
-import { ${[...validators].sort().join(', ')} } from 'class-validator';
+${needsApiProperty ? "import { ApiProperty } from '@nestjs/swagger';\n" : ''}import { ${[...validators].sort().join(', ')} } from 'class-validator';
 import { ${[...used].sort().join(', ')} } from 'typeorm';
 import { BaseEntity, CrudField${c.fields.some((f) => f.type === 'decimal' || f.type === 'money') ? ', DecimalInput' : ''} } from '../../../core/crud/index.js';
 ${c.fields.some((f) => f.fieldPerm?.default) ? "import { FieldPerm } from '../../../core/field-perm/field-perm.decorator.js';\n" : ''}
@@ -194,6 +202,7 @@ ${fk}${body}${
 @CrudField({label:'审批状态',edit:'none',form:false})
 @Column({name:'approval_status',type:'varchar',length:16,default:'draft'})
 approvalStatus!:'draft'|'running'|'approved'|'returned'|'withdrawn';
+@ApiProperty({ type: String })
 @CrudField({label:'最近审批',edit:'none',form:false,list:false,nullable:true})
 @Column({name:'approval_id',type:'bigint',unsigned:true,nullable:true})
 approvalId!:string|null;${
