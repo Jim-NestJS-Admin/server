@@ -19,6 +19,7 @@ import { CodeRuleService } from '../src/modules/code-rule/service/code-rule.serv
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import { randomUUID, createHash } from 'node:crypto';
+import { stableStringify } from '../src/core/swagger/swagger.js';
 import { OAuthRuntimeService } from '../src/modules/oauth/service/oauth-runtime.service.js';
 import { SocialLoginAdapter } from '../src/modules/integration/service/social-login-adapter.js';
 import { McpService } from '../src/modules/mcp/service/mcp.service.js';
@@ -4622,7 +4623,12 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
           event: 'task.reminder',
         })
         .getMany();
-    const start = async (name: string, ids: string[], repeat = false) => {
+    const start = async (
+      name: string,
+      ids: string[],
+      repeat = false,
+      allowTransfer = false,
+    ) => {
       const flow = (
         await post('workflow/definition/add', token, {
           data: {
@@ -4641,7 +4647,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
                   skipRepeated: false,
                   empty: 'stop',
                   rejectTo: 'applicant',
-                  allowTransfer: false,
+                  allowTransfer,
                   timeout: repeat
                     ? {
                         minutes: 60,
@@ -4728,6 +4734,56 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       });
       expect((await reminders(late.taskId)).length).toBe(1);
     });
+    // 售后工单允许转派，先截取旧页面的版本，再与两次超时扫描竞争办结。
+    const ticket = await start('售后工单', [owner, peerId], true, true);
+    const old = await run(() => pending(ticket.instanceId).getOneOrFail());
+    const stale = { id: old.id, version: old.version };
+    await post('workflow/task/transfer', token, {
+      ...stale,
+      targetUserId: peerId,
+      comment: '转交维修',
+    }).expect(200);
+    const task = await run(async () => {
+      const moved = await pending(ticket.instanceId).getOneOrFail();
+      expect(moved.assigneeId).toBe(peerId);
+      const dueAt = new Date(Date.now() - 1000);
+      await tasks.update([moved.id], { deadline: dueAt });
+      await timers.update([(await timerFor(moved.id)).id], { dueAt });
+      return pending(ticket.instanceId).getOneOrFail();
+    });
+    expect(
+      (await post('workflow/task/approve', token, stale)).status,
+    ).toBeOneOf([404, 409]);
+    const finish = (version: number) =>
+      post('workflow/task/approve', peerToken, { id: task.id, version });
+    const [done] = await Promise.all([
+      finish(task.version),
+      scheduler['scan'](),
+      scheduler['scan'](),
+    ]);
+    if (done.status === 409) {
+      const refreshed = await run(() =>
+        pending(ticket.instanceId).getOneOrFail(),
+      );
+      await finish(refreshed.version).expect(200);
+    } else expect(done.status).toBe(200);
+    await scheduler['scan']();
+    const events = await run(async () => {
+      expect(await pending(ticket.instanceId).getCount()).toBe(0);
+      expect(await reminders(old.id)).toHaveLength(0);
+      return reminders(task.id);
+    });
+    expect(events.length).toBeLessThanOrEqual(1);
+    const trail = (
+      await post('workflow/record/page', token, {
+        eq: { instanceId: ticket.instanceId },
+      }).expect(200)
+    ).body.data.list as { action: string }[];
+    expect(trail.filter((r) => r.action === 'approve')).toHaveLength(1);
+    expect(trail.filter((r) => r.action === 'transfer')).toHaveLength(1);
+    expect(trail.filter((r) => r.action === 'timeout')).toHaveLength(
+      events.length,
+    );
   });
   it('T87 T89 主单仅本节点必填，空提交、权限收回和并行分支互不绕过', async () => {
     const token = tokens[0]!;
@@ -5226,8 +5282,8 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       400,
     );
   });
-  let comparisonIds: { previousInstanceId: string; currentInstanceId: string };
-  it('T86 送审锁单、驳回再送、撤回、审批回写失败回滚和历史快照', async () => {
+  // 两组用例都需要一份已退回并修改数量的单据。单独运行 MCP 时也必须建好两次快照。
+  async function prepareComparison(orderNo: string) {
     const token = tokens[0]!;
     await context.run({ tenantId: tenants[0] }, () =>
       app.get(CodeRuleService).ensureDocumentDefaults(),
@@ -5243,7 +5299,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
             version: 1,
           })),
       );
-    const row = await order('T86-001', 3, '12.50');
+    const row = await order(orderNo, 3, '12.50');
     const flow = (
       await post('workflow/definition/add', token, {
         data: {
@@ -5326,7 +5382,6 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     const second = (await submit(4).expect(200)).body.data.instanceId;
     const doc = await read(second);
     expect(doc.businessSnapshot.qty).toBe('9');
-    comparisonIds = { previousInstanceId: first, currentInstanceId: second };
     await post('workflow/instance/withdraw', token, {
       id: second,
       version: doc.instance.version,
@@ -5335,6 +5390,11 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       approvalStatus: 'withdrawn',
       version: 6,
     });
+    return { token, row, first, second, submit, pending, info, update };
+  }
+  it('T86 送审锁单、驳回再送、撤回、审批回写失败回滚和历史快照', async () => {
+    const { token, row, first, second, submit, pending, info, update } =
+      await prepareComparison('T86-001');
     const third = (await submit(6).expect(200)).body.data.instanceId;
     const last = await pending(third);
     const approve = () =>
@@ -6121,18 +6181,25 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     await context.run({ tenantId: tenants[0] }, () =>
       repos.for(SystemUser).update([peerId], { enabled: false }),
     );
-    await context.run({ tenantId: tenants[0] }, () =>
-      app.get(AiService).runPending(),
-    );
-    const stopped = await context.run({ tenantId: tenants[0] }, () =>
-      repos
-        .for(AiTask)
-        .query('t')
-        .andWhere('t.id=:id', { id: second.body.data.id })
-        .getOneOrFail(),
-    );
-    expect(stopped.status).toBe('failed');
-    expect(provider.generate).toHaveBeenCalledTimes(before);
+    try {
+      await context.run({ tenantId: tenants[0] }, () =>
+        app.get(AiService).runPending(),
+      );
+      const stopped = await context.run({ tenantId: tenants[0] }, () =>
+        repos
+          .for(AiTask)
+          .query('t')
+          .andWhere('t.id=:id', { id: second.body.data.id })
+          .getOneOrFail(),
+      );
+      expect(stopped.status).toBe('failed');
+      expect(provider.generate).toHaveBeenCalledTimes(before);
+    } finally {
+      // 停用只服务于本次排队校验。后续巡检与登录基准复用这个测试账号。
+      await context.run({ tenantId: tenants[0] }, () =>
+        repos.for(SystemUser).update([peerId], { enabled: true }),
+      );
+    }
     const usage = await http()
       .get('/admin/ai/task/usage')
       .set('Authorization', `Bearer ${tokens[0]}`)
@@ -8005,6 +8072,13 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     30000,
   );
   async function setupMcpQuery() {
+    // 各场景创建独立客户端，但共用同一用户。只隔离本测试用户上一场景的分钟计数。
+    const digest = createHash('sha256')
+      .update(stableStringify(users[0]))
+      .digest('hex');
+    await redis.del(
+      TEST_REDIS_PREFIX + 't:' + tenants[0] + ':mcp:rate:user:' + digest,
+    );
     const challenge = await http().post('/mcp').send({}).expect(401);
     expect(challenge.headers['www-authenticate']).toContain(
       'resource_metadata',
@@ -8050,6 +8124,9 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     await mcpCall('system.parameter', 'page', { page: 1, size: 5 });
   }
   it('MCP资源发现、真实协议工具与原控制器权限/DTO管道', async () => {
+    const { first: previousInstanceId, second: currentInstanceId } =
+      await prepareComparison('MCP-001');
+    const comparisonIds = { previousInstanceId, currentInstanceId };
     await setupMcpQuery();
     const result = await http()
       .post('/mcp')

@@ -200,7 +200,27 @@ export function modulePlan(input: unknown, approval = false) {
       ...(c.options?.reviewLines
         ? {
             lines: reviewLineConfig(c),
-            ...(c.options.reviewLines.quantity ? { total: 'reviewTotal' } : {}),
+            ...(c.options.reviewLines.quantity
+              ? {
+                  total: 'reviewTotal',
+                  pricing: {
+                    scale: 2,
+                    maxLines: 200,
+                    maxTotal: '99999999999999.99',
+                    source: 'submitted-unit-price',
+                    serverRecomputed: true,
+                    stockPosting: false,
+                    verify: [
+                      'reference-scope',
+                      'price-source',
+                      'snapshot',
+                      'authorization-on-retry',
+                      'business-uniqueness',
+                      'rollback',
+                    ],
+                  },
+                }
+              : {}),
             preventSelfReview: true,
           }
         : {}),

@@ -1,5 +1,11 @@
 # jim-nestjs-admin-server
 
+## 采购、会员内容与工单 / Business exercises
+
+在独立工程按[采购示例](examples/delivery/README.md)核对两级审批和入库。Node 22.13+ 可运行 `node examples/delivery/check.mjs`，只使用临时账本和本机通知接收器。[会员帮助页](examples/nuxt-member/README.md)逐次检查会话和附件。工单转派与超时见 `test/stage6-smoke.e2e-spec.ts`，仅在独立测试库运行。
+
+Use the [local replay](examples/delivery/README.md) for purchase receipts and notification recovery. The [private help example](examples/nuxt-member/README.md) keeps site credentials on the server. These examples add no services to single-node deployments.
+
 ## 设备台账与客户端撤权 / Device register and client revocation
 
 [手写](https://jim-nestjs-admin.github.io/doc/quick/manual.html)或[生成](https://jim-nestjs-admin.github.io/doc/quick/generate.html)同一个模块，先预览 `pnpm jim sync`，再迁移、同步菜单、更新套餐和角色。启用 OAuth 后，使用发现文档的 `revocation_endpoint` 撤销刷新令牌，并用旧访问令牌复测业务 MCP。仅有 JWT 的用户在个人中心撤销授权。

@@ -1,0 +1,53 @@
+import { Inject } from '@nestjs/common';
+import { TenantRepositoryFactory } from '../../core/tenant/tenant-repository.js';
+import type { CrudTx } from '../../core/crud/crud.types.js';
+import { crudErrors } from '../../core/crud/crud.errors.js';
+import { SupplierEntity } from '../purchasing/entity/supplier.entity.js';
+import { Injectable } from '@nestjs/common';
+import { DocumentReviewService } from '../workflow/service/document-review.service.js';
+import { RequestEntity } from './entity/request.entity.js';
+@Injectable()
+export class RequestReview extends DocumentReviewService<RequestEntity> {
+  protected readonly entity = RequestEntity;
+  protected readonly source = 'receiving/request';
+  protected readonly enabledField = 'enabled';
+  protected readonly fields = [
+    { field: 'orderNo', title: '采购单号', queryable: false },
+    { field: 'supplierId', title: '供应商 ID', queryable: false },
+    { field: 'reviewTotal', title: '合计金额', numeric: true, queryable: true },
+  ] as const;
+  protected override readonly lines = {
+    fields: ['item', 'quantity', 'unitPrice'],
+    quantity: 'quantity',
+    unitPrice: 'unitPrice',
+    resource: 'line',
+  } as const;
+  @Inject(TenantRepositoryFactory)
+  private readonly suppliers!: TenantRepositoryFactory;
+
+  // 案例约定同租户共享启用供应商，采购人报单价，审批人核价。
+  private async checkSupplier(row: RequestEntity, tx: CrudTx) {
+    if (
+      !/^[1-9]\d{0,19}$/.test(row.supplierId) ||
+      !(await this.suppliers
+        .for(SupplierEntity)
+        .query('s', tx.manager)
+        .andWhere('s.id = :supplier AND s.enabled = 1', {
+          supplier: row.supplierId,
+        })
+        .getOne())
+    )
+      throw crudErrors.badRequest('供应商不可用');
+  }
+  protected override async afterAdd(row: RequestEntity, tx: CrudTx) {
+    await this.checkSupplier(row, tx);
+    await super.afterAdd(row, tx);
+  }
+  protected override async afterUpdate(row: RequestEntity, tx: CrudTx) {
+    await this.checkSupplier(row, tx);
+    await super.afterUpdate(row, tx);
+  }
+  protected isEnabled(row: RequestEntity) {
+    return row.enabled;
+  }
+}

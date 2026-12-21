@@ -2,6 +2,7 @@
 ## approval Document approval
 Enable approval in Options. Keep a required enabled boolean, organization scope and soft deletion. Choose 1–20 public reviewFields on the header. The single child table must have distinct, required public reviewLines.fields.
 For unpriced lines, select 1–20 fields and omit quantity and unitPrice. The equipment inspection example jim://codegen/examples/inspection uses item and result. From server, run `pnpm jim plan ../.agents/skills/jim-crud/references/inspection.json --approval` for a workspace install. For the server bundle replace `../.agents/` with `.agents/` throughout. Use the spec next to the active skill if copies differ.
+Plan two purchase lines with jim://codegen/examples/receiving. Read document.pricing for amount limits. Check the supplier in the write transaction. Post the approved snapshot once per tenant and document. Run node examples/delivery/check.mjs for local recovery checks.
 For priced lines, select 3–20 fields including both an integer quantity and a two-decimal money unitPrice. See jim://codegen/examples/supply. The server calculates totals. Both variants prevent self-review. Compare both snapshots after rejection and resubmission.
 ## generator Generate and install
 Check module_dependencies first. For example, member requires cms. Read installation.steps with inspect_module or pnpm jim plan spec.json. The --approval flag only requests advice. Set reviewFields to generate approval. Offline tools never access a database.

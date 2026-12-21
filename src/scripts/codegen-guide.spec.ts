@@ -283,18 +283,28 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
     expect(readGuide('approval', lang).text).toContain(
       'jim://codegen/examples/inspection',
     );
+  const receiving = await request('resources/read', {
+    uri: 'jim://codegen/examples/receiving',
+  });
   const inspection = await request('resources/read', {
     uri: 'jim://codegen/examples/inspection',
   });
   for (const [resource, priced] of [
     [inspection, false],
     [supply, true],
+    [receiving, true],
   ] as const) {
     const spec = JSON.parse(JSON.parse(resource).contents[0].text);
     const plan = modulePlan(spec, true);
     if (!plan.valid) throw Error('随附审批规格不合法');
     expect(plan.document.checks.includes('totals')).toBe(priced);
     expect(plan.document.preventSelfReview).toBe(true);
+    expect(!!plan.document.pricing).toBe(priced);
+    if (priced)
+      expect(plan.document.pricing).toMatchObject({
+        scale: 2,
+        stockPosting: false,
+      });
     expect(plan.checks.some((command) => command.startsWith('doc:'))).toBe(
       false,
     );
