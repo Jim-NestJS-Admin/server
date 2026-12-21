@@ -1,3 +1,4 @@
+import { incompleteResult } from './codegen-result.js';
 import { assertDevelopmentTool } from './development-context.js';
 import { registerGuide } from './codegen-guide.js';
 import { McpServer } from '@modelcontextprotocol/server';
@@ -31,16 +32,7 @@ export async function callCodegenTool(
       overwrite?: string[];
     },
   );
-  const failed =
-    result &&
-    typeof result === 'object' &&
-    (('valid' in result && !result.valid) ||
-      ('failed' in result &&
-        Array.isArray(result.failed) &&
-        result.failed.length) ||
-      ('skipped' in result &&
-        Array.isArray(result.skipped) &&
-        result.skipped.length));
+  const failed = incompleteResult(result);
   return {
     structuredContent: { result },
     content: [{ type: 'text' as const, text: JSON.stringify(result) }],

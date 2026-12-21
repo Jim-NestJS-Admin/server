@@ -78,4 +78,4 @@ description: 在 Jim NestJS Admin 中给已有 CRUD 单据接入审批或审查�
 
 在含 supplier 的独立工程读取 [采购规格](references/receiving.json)。使用开发 MCP 的 `jim://codegen/examples/receiving` 与 `inspect_module`，或在 server 执行 `pnpm jim plan .agents/skills/jim-approval/references/receiving.json`。核对 `document.pricing`、`preventSelfReview` 和供应商校验。示例采用同租户共享启用供应商、申请人报价和两人分级复核。生成器只产生采购单，供应商校验要接入写事务，入库另行实现。
 
-两行由 2 × 1.25 和 3 × 0.10 改为 4 × 1.25 和 3 × 0.10。核对旧快照 2.80 和新快照 5.30。只按核准快照入库，重试先验权，换键也要按租户与业务单据去重。在 server 用 Node 22.13+ 执行 `node examples/delivery/check.mjs` 验证合成账本，独立核对真实审批与撤权。
+演示脚本需用源仓或在创建时加 `--with-examples`。两行由 2 × 1.25 和 3 × 0.10 改为 4 × 1.25 和 3 × 0.10。核对旧快照 2.80 和新快照 5.30。只按核准快照入库，重试先验权，换键也要按租户与业务单据去重。在 server 用 Node 22.13+ 执行 `node examples/delivery/check.mjs` 验证合成账本，独立核对真实审批与撤权。

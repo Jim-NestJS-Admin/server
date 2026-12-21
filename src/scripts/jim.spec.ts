@@ -78,6 +78,8 @@ it('初始化只导出两个仓库的已跟踪源码，预览、目录保护和�
           expect.objectContaining({ revision: null }),
         ]),
       });
+    mkdirSync(join(cwd, 'examples'));
+    writeFileSync(join(cwd, 'examples/sample.txt'), 'demo');
     git('add', '.');
     git(
       '-c',
@@ -110,8 +112,15 @@ it('初始化只导出两个仓库的已跟踪源码，预览、目录保护和�
   expect(runJim([...args, '--apply'], server)).toMatchObject({ created: true });
   const start = readFileSync(join(target, 'START.md'), 'utf8');
   expect(start).toContain(
-    'plan .agents/skills/jim-crud/references/inspection.json',
+    'plan .agents/skills/jim-crud/references/resource.json',
   );
+  expect(start).not.toMatch(/采购|inspection|receiving/);
+  expect(existsSync(join(target, 'server/examples'))).toBe(false);
+  const extra = join(root, 'extra');
+  expect(
+    runJim(['init', extra, '--with-examples', '--apply'], server),
+  ).toMatchObject({ withExamples: true, selected: ['file'] });
+  expect(existsSync(join(extra, 'server/examples/sample.txt'))).toBe(true);
   expect(start).toMatch(
     /--offline.*inspect_module[\s\S]+Remove --offline and reconnect.*preview_spec.*write_spec.*preview_module_sync/,
   );

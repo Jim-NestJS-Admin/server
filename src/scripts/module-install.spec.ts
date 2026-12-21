@@ -1,6 +1,9 @@
 import { runJim } from './jim.js';
 import { discoverPlugins } from './plugin-discovery.js';
-import { resolvePlugins } from '../core/plugin-contract.js';
+import {
+  inactiveMigrationNames,
+  resolvePlugins,
+} from '../core/plugin-contract.js';
 import {
   mkdirSync,
   mkdtempSync,
@@ -139,7 +142,13 @@ it('安装预览不写入，过期摘要不生效，重复安装与停用保留�
     checks: { migrations: true },
   });
   expect(apply().changes).toEqual([]);
+  expect(inactiveMigrationNames(registry().entries)).toEqual([]);
   expect(apply(true).module.enabled).toBe(false);
+  expect(inactiveMigrationNames(registry().entries)).toEqual([
+    'CreateStudioWidget1814906215600',
+    'UpdateStudioWidgeta1234567891814906215601',
+  ]);
+  expect(registry().active).toEqual([]);
   expect(registry().allows('studio:widget:page')).toBe(false);
   expect(registry().dictionaries.size).toBe(0);
   expect(discoverPlugins(server)[0].state).toBe('disabled');

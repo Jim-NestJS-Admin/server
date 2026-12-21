@@ -5,7 +5,13 @@ description: 在 Jim NestJS Admin 中从需求或已有表设计、预览、生�
 
 # Jim CRUD 模块开发
 
-## 设备台账验收
+## 从最小资源开始
+
+无指定案例时，在已构建的 server 中运行 `pnpm jim plan .agents/skills/jim-crud/references/resource.json`，或读取 `jim://codegen/examples/resource` 后调用 `inspect_module`。默认只规划。导出时 `--modules` 选择模块，`--with-examples` 仅复制可移除脚本。未选的 CMS、会员在空库不建表，勿清除旧库历史。
+
+写入后分别报告 written、skipped、failed。后两项任一非空就停下，保留手改、检查差异再预览。停用或恢复时先核对并应用声明，再重新预览和应用整体 `jim sync`，两个摘要不能混用。
+
+## 可选演示 · 设备台账验收
 
 对照[手写与生成示例](https://jim-nestjs-admin.github.io/doc/quick/manual.html)。布尔字段给出 `defaultValue` 时，预览检查数据库默认值与 Vue 新增表单的 `addDefaults`。实际新建一条保留默认值，另一条显式关闭，编辑后回读，防止覆盖 `false`。检查中英文标题和自定义标签。先预览 `pnpm jim sync`，按摘要登记模块，避免重复手改 AppModule。已有租户逐级核对套餐、角色、按钮和数据范围，不能为消除 404 自动扩大授权。
 

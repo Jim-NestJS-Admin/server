@@ -28,6 +28,13 @@ it('缺少本机环境时报告修复指引，不连接数据库', async () => {
   const names = registeredMigrations(text, '');
   expect(names).toContain('InitialSystem1793926800000');
   expect(names).not.toContain('CreateOrderTest1814906215522');
+  expect(names.filter((name) => /^(Cms|Members)/.test(name))).toEqual([]);
+  const content = registeredMigrations(text, "['cms']");
+  expect(content.filter((name) => name.startsWith('Cms'))).toHaveLength(4);
+  expect(content).not.toContain('Members1814906215534');
+  expect(registeredMigrations(text, "['cms','member']")).toContain(
+    'Members1814906215534',
+  );
   expect(registeredMigrations(text, "['order']")).toContain(
     'CreateOrderTest1814906215522',
   );

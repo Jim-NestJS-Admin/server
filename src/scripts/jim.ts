@@ -50,7 +50,7 @@ import { inspectRuntime, observeRuntime } from './runtime-check.js';
 import { inspectDeployment } from './deployment-check.js';
 import { readRecoveryJson } from './recovery-check.js';
 const help =
-  'npm run jim -- deployment | reconcile manifest.json | runtime [--live] | review | impact <server/src/...> ... | verify | upgrade-check <server-ref> [admin-ref] | compare-business <current.json> <baseline.json> | readiness [--check] | release-check <env-file> [--compare baseline.json current.json] | benchmark <port> [--baseline previous.json] | delivery [--check | --apply digest | --local digest] | sync [--module area/key --state enabled|disabled|archived] [--check | --apply digest] | compose plan.json [--policy policy.json] | profile [cms,member,file,order,supplier|none] [--apply digest] | pipeline plan.json | workflow-check flow.json | workflow [policy.json] | rollback <HEAD-sha> [--admin] [--apply digest] | upgrade before.json after.json [--from x.y.z --to x.y.z] [--preview preview.json] [--history history.json] [--audit audit.json] [--check] | install <spec.json> [--requires area/key,...] [--optional area/key,...] [--adopt] [--disable | --uninstall] [--apply digest] | discover | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | import-plan <supplier 或规格.json> | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,file,order,supplier] [--setup] [--apply]';
+  'npm run jim -- deployment | reconcile manifest.json | runtime [--live] | review | impact <server/src/...> ... | verify | upgrade-check <server-ref> [admin-ref] | compare-business <current.json> <baseline.json> | readiness [--check] | release-check <env-file> [--compare baseline.json current.json] | benchmark <port> [--baseline previous.json] | delivery [--check | --apply digest | --local digest] | sync [--module area/key --state enabled|disabled|archived] [--check | --apply digest] | compose plan.json [--policy policy.json] | profile [cms,member,file,order,supplier|none] [--apply digest] | pipeline plan.json | workflow-check flow.json | workflow [policy.json] | rollback <HEAD-sha> [--admin] [--apply digest] | upgrade before.json after.json [--from x.y.z --to x.y.z] [--preview preview.json] [--history history.json] [--audit audit.json] [--check] | install <spec.json> [--requires area/key,...] [--optional area/key,...] [--adopt] [--disable | --uninstall] [--apply digest] | discover | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | import-plan <supplier 或规格.json> | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,file,order,supplier] [--with-examples] [--setup] [--apply]';
 export function selectModules(list: string | undefined) {
   const modules = new Set(
     list === undefined ? [] : list.split(',').map((s) => s.trim()),
@@ -485,6 +485,7 @@ export function runJim(argv: string[], server = process.cwd()) {
     allowPositionals: true,
     options: {
       modules: { type: 'string' },
+      'with-examples': { type: 'boolean' },
       setup: { type: 'boolean' },
       apply: { type: 'boolean' },
     },
@@ -493,6 +494,10 @@ export function runJim(argv: string[], server = process.cwd()) {
   const sources = projects.map((project) =>
     source(resolve(server, '..', project)),
   );
+  const withExamples = !!values['with-examples'];
+  if (!withExamples)
+    for (const item of sources)
+      item.files = item.files.filter((file) => !file.startsWith('examples/'));
   const summary = sources.map(({ revision, files, dirty }, i) => ({
     project: projects[i],
     revision,
@@ -515,6 +520,7 @@ export function runJim(argv: string[], server = process.cwd()) {
     selected,
     dependencies,
     sources: summary,
+    withExamples,
     setup: !!values.setup,
     created: false,
   };
@@ -575,14 +581,19 @@ export function runJim(argv: string[], server = process.cwd()) {
         ? '2. Local credentials generated in server/.env. 用 pnpm jim doctor 核对 bootstrap.credentials，确认隔离环境与端口后再执行 pnpm bootstrap:local，切勿提交 .env。'
         : '2. Copy .env.example locally. 配置独立 MySQL、测试库、Redis 和随机密钥，设置 BOOTSTRAP_USERNAME 和 BOOTSTRAP_PASSWORD，禁止提交 .env。先检查 pnpm jim doctor 的 bootstrap.credentials，确认目标后运行 pnpm bootstrap:local。',
       '3. Start server and admin separately. 按需配置业务租户、菜单、套餐和角色。',
-      '4. 离线规划 / Offline planning. In server run `node dist/scripts/jim.js plan .agents/skills/jim-crud/references/inspection.json`. 用 `node dist/scripts/codegen-mcp.js --offline` 启动只读 MCP，调用 inspect_module 核对巡检审批和权限。No database or writes.',
+      '4. 离线规划 / Offline planning. In server run `node dist/scripts/jim.js plan .agents/skills/jim-crud/references/resource.json`. 用 `node dist/scripts/codegen-mcp.js --offline` 启动只读 MCP，调用 inspect_module 核对资料条目和权限。No database or writes.',
       '   本机生成 / Local generation. 核对本机数据库与生成目录，设置 NODE_ENV=development、CODEGEN_ENABLED=true。Remove --offline and reconnect. validate_spec → preview_spec → review. 仅获准后用同一规格和预览指纹调用 write_spec。Review .jim.json with preview_module_sync and pnpm jim sync before applying. 无声明的旧模块才用 preview_install。',
       '5. pnpm jim review → inspect_impact. Review value cycles and repair suggestions before changing code. 复核工作流、历史快照和字段权限，测试桌面、中英文及窄屏。Never grant menus automatically. 独立项目未附 doc/，仅维护文档仓时执行文档同步和构建。Skip documentation checks without the separate doc repository.',
       '6. pnpm jim profile 显示全部可选模块。新项目保留文件上传。Use jim profile with the complete keep list to preview changes. Use jim compose to validate a local transaction plan.',
       '7. pnpm jim sync 检查 *.jim.json 的登记计划。Review all affected modules and permissions before applying. Never push or deploy automatically.',
       '8. pnpm jim modules member → pnpm jim docs approval --lang en → pnpm jim read approval --lang en. 查看依赖与当前版本的本地指南。',
-      '9. 复验增量升级 / Repeat an upgrade. diagnostics v3 separates column and index evidence (history.observed and history.indexes) and binds the target spec and optional preview fingerprint. Supply --preview, --audit and --history for offline review. 旧报告或预览变更后请重新生成。 In server, copy .agents/skills/jim-crud/references/inspection.json to inspection-v2.json and append the nullable location field described in README.md. Run pnpm jim upgrade .agents/skills/jim-crud/references/inspection.json inspection-v2.json --from 1.0.0 --to 1.1.0. Compare the result with plan_upgrade in offline MCP. 可用 --history history.json 或 MCP history 核对本模块登记文件与已执行类名。Compare registered filenames with applied class names in execution order. 规格比较不代表迁移已经执行。确认旧单据、快照、双语标签和回退条件后，按 README 在专用环境运行 pnpm test:inspection。',
-      '10. 采购与回执 / Run `pnpm jim plan .agents/skills/jim-approval/references/receiving.json` and inspect document.pricing. 在 server 用 `node examples/delivery/check.mjs` 验证本机合成数据。No stock module or real notifications are enabled.',
+      '9. 复制规格到 resource-v2.json，在 fields 追加可空备注。Append {"property":"note","column":"note","type":"string","label":"备注","length":120,"nullable":true}. Run pnpm jim upgrade .agents/skills/jim-crud/references/resource.json resource-v2.json --from 1.0.0 --to 1.1.0. Compare plan_upgrade in offline MCP. 只比较规格，不执行迁移。',
+      '10. 逐项核对 written 的差异。Review failed and skipped, preserve manual edits and preview again. 不自动覆盖手改文件。',
+      ...(withExamples
+        ? [
+            '可选示例 / Optional samples in server/examples/. Remove this directory when no longer needed.',
+          ]
+        : []),
       'Skills: https://github.com/Jim-NestJS-Admin/skills',
     ].join('\n') + '\n',
     { flag: 'wx' },
