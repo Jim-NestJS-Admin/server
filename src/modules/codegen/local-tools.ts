@@ -31,6 +31,7 @@ export class LocalCodegenTools {
     tool: LocalTool,
     args: {
       spec?: ModuleSpec;
+      lang?: 'zh' | 'en';
       table?: string;
       fingerprint?: string;
       overwrite?: string[];
@@ -66,7 +67,7 @@ export class LocalCodegenTools {
             return { valid: !errors.length, errors };
           }
           case 'preview_spec':
-            return this.service.previewSpec(args.spec!);
+            return this.service.previewSpec(args.spec!, args.lang);
           case 'write_spec': {
             if (
               !args.fingerprint ||
@@ -77,6 +78,7 @@ export class LocalCodegenTools {
               args.spec!,
               args.fingerprint,
               args.overwrite ?? [],
+              args.lang,
             );
           }
           case 'run_checks': {

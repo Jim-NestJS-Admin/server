@@ -79,6 +79,31 @@ describe('T07系统管理与组织失效（统一测试阶段执行）', () => {
     }).expect(400);
   });
 
+  it('角色新增允许省略可选项，但不接受空值或没有组织的自定义范围', async () => {
+    const data = {
+      code: 'viewer',
+      name: '只读',
+      permissions: [],
+      dataScope: 'org',
+    };
+    for (const invalid of [
+      { enabled: null },
+      { customOrgIds: null },
+      { dataScope: 'custom' },
+    ]) {
+      await post('role/add', { data: { ...data, ...invalid } }).expect(400);
+    }
+    const role = (await post('role/add', { data }).expect(200)).body.data;
+    expect(role).toMatchObject({ enabled: true, customOrgIds: [] });
+    await post('role/update', {
+      id: role.id,
+      version: role.version,
+      data: { enabled: false },
+    }).expect(200);
+    const saved = await post('role/info', { id: role.id }).expect(200);
+    expect(saved.body.data).toMatchObject({ enabled: false, customOrgIds: [] });
+  });
+
   it('停用父组织后，原分配与可切换组织同时失效', async () => {
     const id = await user('bob');
     const org = (

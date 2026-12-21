@@ -7,6 +7,8 @@ description: 在 Jim NestJS Admin 中从需求或已有表设计、预览、生�
 
 ## 从最小资源开始
 
+预览和写入时按用户语言选择 `--lang en` 或 `--lang zh`，开发 MCP 的 `preview_spec`、`write_spec` 传相同的 `lang`。语言只影响说明和 SQL 预览注释。逐项检查 `skipped` 和 `failed`，合并手改后重新预览，禁止自动覆盖。
+
 无指定案例时，在已构建的 server 中运行 `pnpm jim plan .agents/skills/jim-crud/references/resource.json`，或读取 `jim://codegen/examples/resource` 后调用 `inspect_module`。默认只规划。导出时 `--modules` 选择模块，`--with-examples` 仅复制可移除脚本。未选的 CMS、会员在空库不建表，勿清除旧库历史。
 
 写入后分别报告 written、skipped、failed。后两项任一非空就停下，保留手改、检查差异再预览。停用或恢复时先核对并应用声明，再重新预览和应用整体 `jim sync`，两个摘要不能混用。

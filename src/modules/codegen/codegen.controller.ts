@@ -1,3 +1,4 @@
+import type { Request } from 'express';
 import { PermissionRegistry } from '../../core/permission/permission-registry.js';
 import { inventory } from '../../scripts/inventory.js';
 import { CrudSchema } from '../../core/crud/crud-schema.js';
@@ -17,7 +18,7 @@ import {
   SpecTable,
   SpecFieldType,
 } from './codegen.dto.js';
-import { Body, HttpCode, Post, StreamableFile } from '@nestjs/common';
+import { Body, Req, HttpCode, Post, StreamableFile } from '@nestjs/common';
 import { RawResponse } from '../../core/decorators/raw-response.decorator.js';
 import {
   ApiBearerAuth,
@@ -333,8 +334,11 @@ export class CodegenController {
   })
   @ApiResult(SpecPreviewResult)
   @ApiErrors(400, 401, 403)
-  previewSpec(@Body() b: SpecBody) {
-    return this.codegen.previewSpec(b.spec);
+  previewSpec(@Body() b: SpecBody, @Req() req: Request) {
+    return this.codegen.previewSpec(
+      b.spec,
+      req.acceptsLanguages('zh', 'en') === 'en' ? 'en' : 'zh',
+    );
   }
 
   @Post('write-spec')
@@ -346,8 +350,13 @@ export class CodegenController {
   })
   @ApiResult(SpecWriteResult)
   @ApiErrors(400, 401, 403, 409)
-  writeSpec(@Body() b: WriteSpecBody) {
-    return this.codegen.writeSpec(b.spec, b.fingerprint, b.overwrite ?? []);
+  writeSpec(@Body() b: WriteSpecBody, @Req() req: Request) {
+    return this.codegen.writeSpec(
+      b.spec,
+      b.fingerprint,
+      b.overwrite ?? [],
+      req.acceptsLanguages('zh', 'en') === 'en' ? 'en' : 'zh',
+    );
   }
 
   @Post('schema-spec')

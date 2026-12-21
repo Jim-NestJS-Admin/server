@@ -21,7 +21,7 @@ cleanup() {
   if [[ "$COMPOSE_PROJECT_NAME" =~ ^jimtest[0-9]+$ && -f deploy/stack/.env ]]; then
     COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME}9" stack --profile split down -v --remove-orphans
     stack --profile split down -v --remove-orphans
-    docker image rm "jim-server:$JIM_VERSION" "jim-admin:$JIM_VERSION" "jim-server:$JIM_VERSION-base" 2>/dev/null || true
+    docker image rm "jim-server:$JIM_VERSION" "jim-admin:$JIM_VERSION" "jim-server:$JIM_VERSION-base" "jim-admin:$JIM_VERSION-base" "jim-server:$JIM_VERSION-legacy" 2>/dev/null || true
   fi
   rm -f deploy/stack/.env deploy/stack/tls/{privkey,fullchain}.pem
   rmdir deploy/stack/tls || true
@@ -51,12 +51,20 @@ for option in NODE_ENV= NODE_ENV=development NODE_ENV=test SWAGGER_ENABLED=true 
     -e AUTH_ADMIN_ORIGINS=https://jim.test "jim-server:$JIM_VERSION" >"$work/blocked" 2>&1; then exit 1; fi
   grep -q "${option%=*}" "$work/blocked"
 done
-# Compare the last accepted server to this candidate using the same build recipe.
-mkdir "$work/base"
-git archive 3c6c31379a757fc63879c0631e507dc60abb12ff src package.json pnpm-lock.yaml nest-cli.json tsconfig.json tsconfig.build.json | tar -C "$work/base" -xf -
-cp Dockerfile .dockerignore "$work/base/"
-docker build -t "jim-server:$JIM_VERSION-base" "$work/base"
-stack up --no-build -d --wait --wait-timeout 240
+# 先用上版后端实际初始化空库。前端复用本次静态资源，数据读写由旧 API 执行。
+build_previous() {
+  local revision="$1" tag="$2"
+  # 构建目录与升级前保存的会话文件分开，legacy 同时也是旧镜像的标签。
+  local build_dir="$work/build-$tag"
+  mkdir "$build_dir"
+  git archive "$revision" src package.json pnpm-lock.yaml nest-cli.json tsconfig.json tsconfig.build.json | tar -C "$build_dir" -xf -
+  cp Dockerfile .dockerignore "$build_dir/"
+  docker build -t "jim-server:$JIM_VERSION-$tag" "$build_dir"
+}
+build_previous 479e1188b12437d0ca653d46e25fbbef6472ded2 base
+build_previous 3c6c31379a757fc63879c0631e507dc60abb12ff legacy
+docker tag "jim-admin:$JIM_VERSION" "jim-admin:$JIM_VERSION-base"
+JIM_VERSION="$JIM_VERSION-base" stack up --no-build -d --wait --wait-timeout 240
 if node "$panel_dir/panel.mjs" --check >"$work/conflict" 2>&1; then exit 1; fi
 grep -q PANEL_PROJECT_CONFLICT "$work/conflict"
 stack exec -T api sh -ec 'test "$(id -u)" != 0 && test -w /app/private && test ! -e .env && test -z "$BOOTSTRAP_PASSWORD"'
@@ -73,7 +81,7 @@ for path in order/test/page codegen/module/page; do
 done
 # Reuse the same data and session for all three application revisions.
 old_api() {
-  JIM_VERSION="$JIM_VERSION-base" stack up --no-deps --no-build --wait --wait-timeout 100 -d api
+  JIM_VERSION="$JIM_VERSION-${1:-base}" stack up --no-deps --no-build --wait --wait-timeout 100 -d api
   sleep 6
 }
 # 旧版仅提供 API，保留一条尚未消费的任务进入备份和升级流程。
@@ -92,9 +100,21 @@ done
 export JIM_MODE=upgrade
 sed -i -e '/^PLATFORM_PASSWORD=/d' -e '/^BOOTSTRAP_PASSWORD=/d' -e 's/^JIM_MODE=.*/JIM_MODE=upgrade/' deploy/stack/.env
 stack up --no-build --wait --wait-timeout 180 -d
+# 第二次升级必须保持迁移历史完全一致，不能重复建表或写入历史。
+history_names() {
+  stack exec -T mysql sh -ec 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N jim_admin -e "SELECT id,timestamp,name FROM migrations ORDER BY id"'
+}
+history_names > "$work/upgraded"
+test -s "$work/upgraded"
+stack run --no-deps --rm migrate
+history_names > "$work/repeated"
+cmp "$work/upgraded" "$work/repeated"
 JIM_TEST_STATE="$work/legacy" smoke consume
 JIM_TEST_STATE="$work/legacy" smoke replay
 old_api
+smoke read
+# 在升级后的库上继续验证更早的 API，沿用同一会话和附件。
+old_api legacy
 smoke read
 stack stop web api
 export JIM_ROLE=api

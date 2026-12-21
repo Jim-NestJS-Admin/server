@@ -18,6 +18,7 @@ export async function callCodegenTool(
   name: LocalTool,
   args: {
     spec?: unknown;
+    lang?: 'zh' | 'en';
     table?: string;
     fingerprint?: string;
     overwrite?: string[];
@@ -27,6 +28,7 @@ export async function callCodegenTool(
     name,
     args as {
       spec?: ModuleSpec;
+      lang?: 'zh' | 'en';
       table?: string;
       fingerprint?: string;
       overwrite?: string[];
@@ -49,6 +51,7 @@ export function createCodegenMcp(tools?: LocalCodegenTools) {
   const server = new McpServer({ name: 'jim-local-codegen', version: '1.0.0' });
   registerGuide(server, !!tools);
   if (!tools) return server;
+  const lang = z.enum(['zh', 'en']).optional();
   for (const name of LOCAL_TOOLS) {
     const inputSchema =
       name === 'describe_table'
@@ -59,13 +62,18 @@ export function createCodegenMcp(tools?: LocalCodegenTools) {
           ? z
               .object({
                 spec: z.record(z.string(), z.unknown()),
+                lang,
                 fingerprint: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
                 overwrite: z.array(z.string()).max(50).optional(),
               })
               .strict()
-          : ['validate_spec', 'preview_spec'].includes(name)
-            ? z.object({ spec: z.record(z.string(), z.unknown()) }).strict()
-            : z.object({}).strict();
+          : name === 'preview_spec'
+            ? z
+                .object({ spec: z.record(z.string(), z.unknown()), lang })
+                .strict()
+            : name === 'validate_spec'
+              ? z.object({ spec: z.record(z.string(), z.unknown()) }).strict()
+              : z.object({}).strict();
     server.registerTool(
       name,
       {

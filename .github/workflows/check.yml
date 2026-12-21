@@ -118,7 +118,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Jim-NestJS-Admin/admin
-          ref: 224ac36a4bfa582733a5b348c8fd14c713185a59
+          ref: b31dcd1555b4d5d4f5e273fb5f2d3bde58ce3542
           path: admin
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -130,4 +130,6 @@ jobs:
           JIM_STACK_TEST: '1'
         run: |
           corepack pnpm install --frozen-lockfile
+          corepack pnpm build
+          NODE_ENV=test node test/project-export.mjs
           bash test/compose-stack.sh

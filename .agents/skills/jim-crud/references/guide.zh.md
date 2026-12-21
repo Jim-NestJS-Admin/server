@@ -5,6 +5,8 @@
 可选演示，导出时加 --with-examples。用 jim://codegen/examples/receiving 规划两行采购。查看 document.pricing，按分复算并保存送审快照。供应商归属要在事务中校验，核准后入库须另外按租户和单据去重。用 node examples/delivery/check.mjs 演练中断与回执。
 核价单据选择 3–20 项，必须同时选中并映射整数 quantity 与两位小数金额 unitPrice。参考 jim://codegen/examples/supply。服务器计算行小计和总额。两类明细均禁止自审，驳回重提后应核对两次送审快照。
 ## generator 生成与安装
+
+要查看英文步骤，在 `pnpm codegen` 的预览和写入命令中加 `--lang en`。完整开发 MCP 的 `preview_spec` 和 `write_spec` 传 `"lang": "en"`。省略时用中文。预览和写入沿用同一规格，文件变动后须重新预览并核对指纹。
 默认用 jim://codegen/examples/resource 或 pnpm jim plan .agents/skills/jim-crud/references/resource.json。skipped 或 failed 非空时，先检查 written，保留手工修改再预览。
 先 module_dependencies 查看依赖，例如 member 需要 cms。用 inspect_module 或 pnpm jim plan spec.json 核对 installation.steps。--approval 只附加接入建议，生成审批需要显式设置 reviewFields。离线工具不会读取数据库。
 核对本机开发库与生成目录，设置 NODE_ENV=development、CODEGEN_ENABLED=true，去掉 --offline 并重连，再用 validate_spec 和 preview_spec 复核差异。仅经确认后将同一规格和指纹交给 write_spec。登记模块、迁移、菜单、导航与双语文案，更新 OpenAPI 和客户端。迁移执行和权限变更需独立授权。

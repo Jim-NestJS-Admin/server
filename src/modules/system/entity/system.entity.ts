@@ -14,6 +14,7 @@ import {
   Matches,
   Max,
   Min,
+  ValidateIf,
 } from 'class-validator';
 import { BaseEntity } from '../../../core/crud/base.entity.js';
 import { CrudField } from '../../../core/crud/crud-field.decorator.js';
@@ -137,6 +138,7 @@ export class SystemRole extends BaseEntity {
   @Column({ type: 'varchar', length: 100 })
   name: string;
   @CrudField({ label: '启用', form: { component: 'switch' } })
+  @ValidateIf((_, value) => value !== undefined)
   @IsBoolean()
   @Column({ type: 'boolean', default: true })
   enabled: boolean;
@@ -167,6 +169,7 @@ export class SystemRole extends BaseEntity {
   dataScope: DataScopeKind;
   @ApiProperty({ type: [String] })
   @CrudField({ label: '自定义组织', list: false })
+  @ValidateIf((_, value) => value !== undefined)
   @IsArray()
   @ArrayMaxSize(500)
   @ArrayUnique()
