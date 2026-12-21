@@ -1,3 +1,4 @@
+import { loadGenerated } from '../../../test/support/generated-code.js';
 import type { CodegenConfig } from './codegen.types.js';
 import { renderServer } from './render-server.js';
 
@@ -22,6 +23,35 @@ const config: CodegenConfig = {
 };
 
 describe('后端代码渲染（T21）', () => {
+  it('可空标量显式保留 OpenAPI 类型，普通字段与 JSON 不额外声明类型', () => {
+    const fields = (
+      ['string', 'int', 'boolean', 'datetime', 'json'] as const
+    ).map((type, i) => ({
+      name: 'field' + i,
+      column: 'field' + i,
+      label: '字段' + i,
+      type,
+      nullable: true,
+    }));
+    const entity = (input: CodegenConfig) =>
+      renderServer(input, 1800000000000).find((file) =>
+        file.path.endsWith('.entity.ts'),
+      )!;
+    const file = entity({ ...config, fields });
+    const model = loadGenerated([file]).get(file.path)!
+      .CustomerEntity as Function;
+    for (const [i, type] of [String, Number, Boolean, Date, Object].entries()) {
+      expect(
+        Reflect.getMetadata(
+          'swagger/apiModelProperties',
+          model.prototype,
+          'field' + i,
+        ),
+      ).toMatchObject({ type, nullable: true, required: false });
+    }
+    expect(entity(config).content).not.toContain('ApiProperty');
+  });
+
   it('动态字典生成实际dictCode引用，sys.前缀不会被去掉', () => {
     const files = renderServer(
       {

@@ -1,3 +1,4 @@
+import { ApiProperty } from '@nestjs/swagger';
 import ts from 'typescript';
 import * as orm from 'typeorm';
 import * as validator from 'class-validator';
@@ -32,6 +33,7 @@ export function loadGenerated(files: GeneratedFile[]) {
       );
     const exports: Record<string, unknown> = {};
     const require = (name: string) => {
+      if (name === '@nestjs/swagger') return { ApiProperty };
       if (name === 'typeorm') return orm;
       if (name === 'class-validator') return validator;
       if (name.endsWith('/core/crud/index.js')) return crud;

@@ -144,7 +144,11 @@ export function projectDoctor(server: string, audit?: Audit) {
 }
 
 // 仅匹配 bootstrap 中实际启用的迁移，绝不导入或执行初始化脚本。
-export function registeredMigrations(bootstrap: string, examples: string) {
+export function registeredMigrations(
+  bootstrap: string,
+  examples: string,
+  installed?: string,
+) {
   const body = bootstrap
     .split('migrations: process.argv')[1]
     ?.split('namingStrategy:')[0];
@@ -157,7 +161,15 @@ export function registeredMigrations(bootstrap: string, examples: string) {
         ? list
         : '',
   );
-  return [...new Set(active.match(/\b[A-Za-z]\w*\d{13}\b/g) ?? [])];
+  // 只看启用模块的登记数组，包含新增表及后续升级，不把残留导入当作待执行迁移。
+  const entries = installed?.match(
+    /export\s+const\s+installedMigrations\s*=\s*\[([^\]]*)\]/,
+  )?.[1];
+  if (installed !== undefined && entries === undefined) return [];
+  const names = (active + '\n' + (entries ?? '')).match(
+    /\b[A-Za-z]\w*\d{13}\b/g,
+  );
+  return [...new Set(names ?? [])];
 }
 export async function localChecks(server: string): Promise<Check[]> {
   let env: ReturnType<typeof validateEnv>;
@@ -199,10 +211,7 @@ export async function localChecks(server: string): Promise<Check[]> {
       const registered = registeredMigrations(
         readFileSync(join(server, 'src/scripts/bootstrap-local.ts'), 'utf8'),
         readFileSync(join(server, 'src/examples.ts'), 'utf8'),
-      );
-      const installed = readFileSync(join(server, 'src/installed.ts'), 'utf8');
-      registered.push(
-        ...new Set(installed.match(/\bCreate\w+\d{13}\b/g) ?? []),
+        readFileSync(join(server, 'src/installed.ts'), 'utf8'),
       );
       const missing = registered.filter(
         (name) => !applied.some((row) => row.name === name),
@@ -211,18 +220,27 @@ export async function localChecks(server: string): Promise<Check[]> {
         check(
           'migrations',
           !!registered.length && !missing.length,
-          '核对迁移注册及缺失项 ' + missing.join(', '),
+          registered.length
+            ? '核对迁移注册及缺失项 ' + missing.join(', ')
+            : '无法识别迁移登记，请核对 bootstrap-local.ts 和 installed.ts',
         ),
       );
     } finally {
       db.destroy();
     }
-  } catch {
+  } catch (error) {
+    const missingTable =
+      checks.length > 0 &&
+      error instanceof Error &&
+      'code' in error &&
+      error.code === 'ER_NO_SUCH_TABLE';
     checks.push(
       check(
         checks.length ? 'migrations' : 'mysql',
         false,
-        '检查本机 MySQL 连接和 migrations 表只读访问权限',
+        missingTable
+          ? '未找到 migrations 表。确认是全新本机空库后运行 pnpm bootstrap:local。已有数据请停止并核对目标库与迁移历史。'
+          : '检查本机 MySQL 连接和 migrations 表只读访问权限',
       ),
     );
   }
