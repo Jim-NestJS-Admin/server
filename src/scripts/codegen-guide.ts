@@ -1,6 +1,7 @@
 import { profile } from './profile.js';
 import { inspectRuntime, observeRuntime } from './runtime-check.js';
 import { inspectDeployment } from './deployment-check.js';
+import { reconcileRecovery } from './recovery-check.js';
 import { inventory } from './inventory.js';
 import {
   planComposition,
@@ -75,6 +76,27 @@ const guide = [
 ].join('\n');
 export function registerGuide(server: McpServer, allowLive = false) {
   registerLocalGuide(server);
+  server.registerTool(
+    'compare_recovery',
+    {
+      description:
+        '只读比较同范围脱敏清单 expected 与 actual，核对文件、存储用量、任务、业务标记及迁移顺序。仅接受内联清单，不读取路径，不代表运行时已验证。',
+      inputSchema: z
+        .object({
+          expected: z.record(z.string(), z.unknown()),
+          actual: z.record(z.string(), z.unknown()),
+        })
+        .strict(),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async (args) => {
+      const data = reconcileRecovery(args);
+      return {
+        structuredContent: data,
+        content: [{ type: 'text' as const, text: JSON.stringify(data) }],
+      };
+    },
+  );
   server.registerTool(
     'inspect_deployment',
     {

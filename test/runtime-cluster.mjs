@@ -49,6 +49,8 @@ assert(
     'upgrade',
     'outage',
     'recover',
+    'uploads',
+    'access',
     'handover',
     'load',
   ].includes(process.argv[2]),
@@ -182,8 +184,14 @@ async function call(node, path, session = {}, data, status = 200, key) {
   if (path.endsWith('/download')) return Buffer.from(await res.arrayBuffer());
   return (await res.json()).data;
 }
-async function login(a, b, tenant = 'default', prefix = env.REDIS_KEY_PREFIX) {
-  const username = env.BOOTSTRAP_USERNAME || 'admin';
+async function login(
+  a,
+  b,
+  tenant = 'default',
+  prefix = env.REDIS_KEY_PREFIX,
+  credentials,
+) {
+  const username = credentials?.username ?? (env.BOOTSTRAP_USERNAME || 'admin');
   const { captchaId } = await call(
     a,
     'auth/captcha?purpose=login&account=' + encodeURIComponent(username),
@@ -200,7 +208,7 @@ async function login(a, b, tenant = 'default', prefix = env.REDIS_KEY_PREFIX) {
     { tenant },
     {
       username,
-      password: env.BOOTSTRAP_PASSWORD,
+      password: credentials?.password ?? env.BOOTSTRAP_PASSWORD,
       captchaId,
       captchaCode: JSON.parse(challenge).answer,
     },
@@ -466,7 +474,13 @@ async function run() {
 try {
   capture();
   const harness = { launch, stop, call, login, origin, redis };
-  if (process.argv[2] === 'handover') {
+  if (process.argv[2] === 'access') {
+    const { accessRace } = await import('./runtime-access.mjs');
+    await accessRace(harness);
+  } else if (process.argv[2] === 'uploads') {
+    const { uploads } = await import('./runtime-uploads.mjs');
+    await uploads(harness);
+  } else if (process.argv[2] === 'handover') {
     const { handover } = await import('./runtime-handover.mjs');
     await handover(harness);
   } else if (browser) {
