@@ -118,7 +118,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Jim-NestJS-Admin/admin
-          ref: b31dcd1555b4d5d4f5e273fb5f2d3bde58ce3542
+          ref: 7c4ea994be6ae947d6f5fa17f2ddb6e647f14c51
           path: admin
           persist-credentials: false
       - uses: actions/setup-node@v4
