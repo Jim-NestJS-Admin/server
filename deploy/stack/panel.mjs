@@ -76,14 +76,15 @@ const containers = docker(
   .filter(Boolean);
 const states = new Map();
 for (const id of containers) {
-  const [workdir, service, status, exit, health, image, mounts] = JSON.parse(
-    docker(
-      'inspect',
-      '--format',
-      '[{{json (index .Config.Labels "com.docker.compose.project.working_dir")}},{{json (index .Config.Labels "com.docker.compose.service")}},{{json .State.Status}},{{.State.ExitCode}},{{if .State.Health}}{{json .State.Health.Status}}{{else}}null{{end}},{{json .Config.Image}},{{json .Mounts}}]',
-      id,
-    ),
-  );
+  const [workdir, service, status, exit, health, image, idUsed, mounts] =
+    JSON.parse(
+      docker(
+        'inspect',
+        '--format',
+        '[{{json (index .Config.Labels "com.docker.compose.project.working_dir")}},{{json (index .Config.Labels "com.docker.compose.service")}},{{json .State.Status}},{{.State.ExitCode}},{{if .State.Health}}{{json .State.Health.Status}}{{else}}null{{end}},{{json .Config.Image}},{{json .Image}},{{json .Mounts}}]',
+        id,
+      ),
+    );
   if (
     workdir !== dir ||
     !Object.hasOwn(config.services, service) ||
@@ -101,7 +102,7 @@ for (const id of containers) {
     )
       throw Error('PANEL_MOUNT 运行容器挂载与项目不一致');
   }
-  states.set(service, { status, exit, health, image });
+  states.set(service, { status, exit, health, image, idUsed });
 }
 const fresh = mode === 'init' && action !== '--status';
 if (fresh && states.size)
@@ -179,11 +180,27 @@ if (action === '--generate') {
       if (item?.status !== 'running' || item.health !== 'healthy')
         throw Error('PANEL_NOT_READY 常驻服务尚未全部健康');
     }
+    // 同一标签可能已被新构建覆盖。逐一核对迁移、API 和前端实际启动的镜像。
+    const images = new Map();
     for (const key of ['api', 'migrate', 'web']) {
       const expected = key === 'web' ? 'jim-admin' : 'jim-server';
-      if (states.get(key).image !== expected + ':' + env.JIM_VERSION)
-        throw Error('PANEL_VERSION 容器版本与配置不一致');
+      const tag = expected + ':' + env.JIM_VERSION;
+      const item = states.get(key);
+      if (item.image !== tag) throw Error('PANEL_VERSION 容器版本与配置不一致');
+      if (!images.has(tag)) {
+        try {
+          images.set(
+            tag,
+            docker('image', 'inspect', '--format', '{{.Id}}', tag),
+          );
+        } catch {
+          throw Error('PANEL_IMAGE 无法核验本地镜像，请检查发布记录');
+        }
+      }
+      if (!item.idUsed || item.idUsed !== images.get(tag))
+        throw Error('PANEL_IMAGE 容器镜像与本地标签不一致，停止切流');
     }
-    console.log('迁移退出 0，4/4 常驻服务健康，版本与挂载一致');
+    console.log('迁移退出 0，4/4 常驻服务健康，版本、镜像 ID 与挂载一致');
+    for (const [tag, id] of images) console.log(tag, id);
   } else console.log('编排与卷归属预检通过，尚未验证运行状态');
 }

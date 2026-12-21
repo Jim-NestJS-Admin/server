@@ -92,3 +92,5 @@ node dist/scripts/jim.js upgrade v2.json v3.json --history history.json --audit 
 新生成的增量迁移在第一条 DDL 前读取一次表结构，核对待新增列、待改列原定义、待建索引及待删索引的名称、列顺序和唯一性。发现差异后停止，核实登记与执行顺序，从独立备份恢复并验证旧单据、审批快照后再续跑。不要修改既有迁移或补造执行记录。预检无法回滚 MySQL DDL，也无法排除检查后的并发结构变化。
 
 Docker 交付先运行 pnpm jim deployment 或开发 MCP inspect_deployment。它们仅检查 deploy/stack 下的本地输入。请勿发送凭据。初始化与升级分开，记录容器启动、HTTPS 和独立备份恢复的实测结果。
+
+从客户档案练习字段权限。规格在 server/.agents/skills/jim-crud/references/customer.json，若安装在项目根目录，改从 ../.agents/skills 读取。先运行 pnpm jim plan 对照 code、name、phone、enabled。电话默认 masked，不加入搜索或精确过滤。只给普通角色 page 和 info，分别验证列表、详情、搜索和导出。两个租户可用同一编号，管理员导出不得含另一租户数据。撤权后用原页面及原令牌再验。先完成套餐、角色及会话刷新。

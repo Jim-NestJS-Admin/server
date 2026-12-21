@@ -79,7 +79,7 @@ export function registerGuide(server: McpServer, allowLive = false) {
     'inspect_deployment',
     {
       description:
-        '离线核对 Docker 配置、初始化凭据退役、证书与域名、1Panel 项目名、卷声明与只读挂载。无参数，不调用 Docker。实际卷归属与迁移结果须在主机另验。',
+        '离线核对 Docker 配置、初始化凭据退役、证书与域名、1Panel 项目名、卷声明与只读挂载。无参数，不调用 Docker。卷归属、迁移与镜像 ID 在主机核验，恢复后另做增量对账。',
       inputSchema: z.object({}).strict(),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },

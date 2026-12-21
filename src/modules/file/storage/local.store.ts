@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { mkdir, realpath, open, unlink, lstat, access } from 'node:fs/promises';
 import { BusinessException } from '../../../core/exceptions/business.exception.js';
@@ -44,6 +45,9 @@ export class LocalBlobStore extends BlobStore {
     try {
       await this.directory(this.root, false);
       await access(this.root, constants.R_OK | constants.W_OK);
+      // NFS 可能从缓存返回卷标及目录属性。查询一次性名称，避免复用旧的
+      // 目录项。只读探测也受 checkVolume 的同一超时与并发合并约束。
+      await this.checkLookup();
       const path = resolve(this.root, '.jim-volume');
       const stat = await lstat(path);
       if (!stat.isFile() || stat.size > 100) throw new Error();
@@ -69,6 +73,15 @@ export class LocalBlobStore extends BlobStore {
     } catch {
       throw this.unavailable();
     }
+  }
+  private async checkLookup() {
+    try {
+      await lstat(resolve(this.root, '.jim-probe-' + randomUUID()));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw error;
+    }
+    throw this.unavailable();
   }
   private async path(key: string, create = false): Promise<string> {
     assertBlobKey(key);

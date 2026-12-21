@@ -173,6 +173,8 @@ export function inspectDeployment(server: string) {
     issues,
     mode: mode === 'init' ? 'init' : 'upgrade',
     runtimeVerified: false,
+    imageIdentityVerified: false,
+    recoveryReconciled: false,
     rollbackVerified: false,
   };
 }
