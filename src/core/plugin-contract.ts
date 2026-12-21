@@ -76,6 +76,12 @@ export const entry = z
   })
   .strict();
 export type Entry = z.infer<typeof entry>;
+/** 只用于比对已执行的历史。停用模块的迁移不能加入待执行列表。 */
+export function inactiveMigrationNames(entries: readonly Entry[]) {
+  return entries.flatMap((item) =>
+    item.enabled ? [] : item.migrations.map(migrationClass),
+  );
+}
 export const menuSchema = z.object({
   page: z.object({
     title: text,

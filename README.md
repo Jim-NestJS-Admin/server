@@ -1,10 +1,18 @@
 # jim-nestjs-admin-server
 
-## 采购、会员内容与工单 / Business exercises
+## 从最小项目开始 / Start small
 
-在独立工程按[采购示例](examples/delivery/README.md)核对两级审批和入库。Node 22.13+ 可运行 `node examples/delivery/check.mjs`，只使用临时账本和本机通知接收器。[会员帮助页](examples/nuxt-member/README.md)逐次检查会话和附件。工单转派与超时见 `test/stage6-smoke.e2e-spec.ts`，仅在独立测试库运行。
+在并排的干净源码仓中构建 server，确认本机开发环境，在 server 运行 `pnpm jim init ../base --setup`。核对 `selected` 仅含 `file`、`withExamples` 为 false，再追加 `--apply`。在新项目安装并构建后运行 `pnpm jim plan .agents/skills/jim-crud/references/resource.json`。按[创建指南](https://jim-nestjs-admin.github.io/doc/cli/create.html)生成、登记和验证权限。选会员会带上 CMS。未选的 CMS 和会员不会在空库建表，已有库保留历史和数据。
 
-Use the [local replay](examples/delivery/README.md) for purchase receipts and notification recovery. The [private help example](examples/nuxt-member/README.md) keeps site credentials on the server. These examples add no services to single-node deployments.
+Use `--modules` to select modules and `--with-examples` to copy removable scripts. The latter activates no modules. Read the [setup guide](https://jim-nestjs-admin.github.io/doc/en/cli/create.html) for CLI and MCP steps. Inspect `written`, keep manual edits and preview again before retrying `skipped` or `failed`. Never remove migration history to force an upgrade.
+
+## 可选演示 / Optional exercises
+
+演示脚本需用源仓或在创建时加 `--with-examples`。
+
+在独立工程按[采购示例](https://github.com/Jim-NestJS-Admin/server/blob/main/examples/delivery/README.md)核对两级审批和入库。Node 22.13+ 可运行 `node examples/delivery/check.mjs`，只使用临时账本和本机通知接收器。[会员帮助页](https://github.com/Jim-NestJS-Admin/server/blob/main/examples/nuxt-member/README.md)逐次检查会话和附件。工单转派与超时见 `test/stage6-smoke.e2e-spec.ts`，仅在独立测试库运行。
+
+Use the [local replay](https://github.com/Jim-NestJS-Admin/server/blob/main/examples/delivery/README.md) for purchase receipts and notification recovery. The [private help example](https://github.com/Jim-NestJS-Admin/server/blob/main/examples/nuxt-member/README.md) keeps site credentials on the server. These examples add no services to single-node deployments.
 
 ## 设备台账与客户端撤权 / Device register and client revocation
 

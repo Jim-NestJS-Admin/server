@@ -209,7 +209,6 @@ export function modulePlan(input: unknown, approval = false) {
                     maxTotal: '99999999999999.99',
                     source: 'submitted-unit-price',
                     serverRecomputed: true,
-                    stockPosting: false,
                     verify: [
                       'reference-scope',
                       'price-source',

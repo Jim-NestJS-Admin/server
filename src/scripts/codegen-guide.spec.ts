@@ -250,12 +250,18 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
       arguments: { requirement: '采购管理' },
     }),
   ).toContain('采购管理');
+  const basic = await request('tools/call', {
+    name: 'get_development_guide',
+    arguments: {},
+  });
+  expect(basic).toContain('catalog_entry');
+  expect(basic).not.toMatch(/purchasing_supplier|采购|领用单|库存/);
+  const resource = await request('resources/read', {
+    uri: 'jim://codegen/examples/resource',
+  });
   expect(
-    await request('tools/call', {
-      name: 'get_development_guide',
-      arguments: {},
-    }),
-  ).toContain('purchasing_supplier');
+    validateSpec(JSON.parse(JSON.parse(resource).contents[0].text)),
+  ).toEqual([]);
   expect(
     await request('tools/call', {
       name: 'plan_pipeline',
@@ -300,11 +306,10 @@ it('MCP 资源、提示词和兼容工具共用可校验的供应商示例，不
     expect(plan.document.checks.includes('totals')).toBe(priced);
     expect(plan.document.preventSelfReview).toBe(true);
     expect(!!plan.document.pricing).toBe(priced);
-    if (priced)
-      expect(plan.document.pricing).toMatchObject({
-        scale: 2,
-        stockPosting: false,
-      });
+    if (priced) {
+      expect(plan.document.pricing).toMatchObject({ scale: 2 });
+      expect(plan.document.pricing).not.toHaveProperty('stockPosting');
+    }
     expect(plan.checks.some((command) => command.startsWith('doc:'))).toBe(
       false,
     );

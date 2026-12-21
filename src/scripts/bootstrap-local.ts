@@ -8,6 +8,7 @@ import { CompositionMonitor1814906215548 } from '../database/migrations/18149062
 import { CompositionRun1814906215547 } from '../database/migrations/1814906215547-CompositionRun.js';
 import { ModuleArchive1814906215546 } from '../database/migrations/1814906215546-ModuleArchive.js';
 import { plugins } from '../core/plugins.js';
+import { inactiveMigrationNames } from '../core/plugin-contract.js';
 import { installedMigrations } from '../installed.js';
 import { migrationExamples as examples } from '../examples.js';
 import { WorkflowSnapshot1814906215545 } from '../database/migrations/1814906215545-WorkflowSnapshot.js';
@@ -195,11 +196,15 @@ export async function prepareDatabase(
           SystemUserFullName1814906215526,
           SocialLogin1814906215527,
           TaskCenter1814906215528,
-          CmsSites1814906215529,
-          CmsChannels1814906215531,
-          CmsContent1814906215532,
-          CmsSites1814906215533,
-          Members1814906215534,
+          ...(examples.includes('cms')
+            ? [
+                CmsSites1814906215529,
+                CmsChannels1814906215531,
+                CmsContent1814906215532,
+                CmsSites1814906215533,
+              ]
+            : []),
+          ...(examples.includes('member') ? [Members1814906215534] : []),
           WorkflowBusiness1814906215535,
           FormTaskEntry1814906215536,
           FormAttachment1814906215537,
@@ -251,9 +256,20 @@ export async function prepareDatabase(
         executor.transaction =
           migration.options.migrationsTransactionMode ?? 'all';
         if (deployment) {
-          const known = new Set(
-            migration.migrations.map((m) => m.name ?? m.constructor.name),
-          );
+          const known = new Set([
+            ...migration.migrations.map((m) => m.name ?? m.constructor.name),
+            // 旧版本即使未选模块也执行过这五项。只认可历史，不补建或删除表。
+            CmsSites1814906215529.name,
+            CmsChannels1814906215531.name,
+            CmsContent1814906215532.name,
+            CmsSites1814906215533.name,
+            Members1814906215534.name,
+            // 按需模块可能已执行过迁移，停用后保留精确的历史类名。
+            CreatePurchasingSupplier1814906215544.name,
+            CreateOrderTest1814906215522.name,
+            OrderApproval1814906215539.name,
+            ...inactiveMigrationNames(plugins.entries),
+          ]);
           if (
             (await executor.getExecutedMigrations()).some(
               (m) => !known.has(m.name),

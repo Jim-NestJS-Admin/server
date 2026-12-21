@@ -14,7 +14,7 @@ import { assertTestDatabase } from './support/test-database.js';
 import { clearTestRedis, rawRedis } from './support/test-redis.js';
 import { randomBytes, createHash } from 'node:crypto';
 import { BlobStore } from '../src/modules/file/storage/blob-store.js';
-import { privateHelp } from '../examples/nuxt-member/private-help.js';
+import { existsSync } from 'node:fs';
 import { decodeProtectedHeader } from 'jose';
 await vi.hoisted(async () => {
   process.env.INTEGRATION_MASTER_KEY = (await import('node:crypto'))
@@ -183,7 +183,10 @@ describe('T80 会员入口', () => {
   afterAll(async () => {
     await app?.close();
   });
-  it('会员帮助页逐次授权，同路径双站、跨租户、语言回退与撤回旧媒体', async () => {
+  const helper = '../examples/nuxt-member/private-help.ts';
+  it('会员帮助页逐次授权，同路径双站、跨租户、语言回退与撤回旧媒体', async (ctx) => {
+    if (!existsSync(new URL(helper, import.meta.url))) ctx.skip();
+    const { privateHelp } = await import(helper);
     await app.listen(0, '127.0.0.1');
     const apiRoot = await app.getUrl();
     const png = Buffer.from(
