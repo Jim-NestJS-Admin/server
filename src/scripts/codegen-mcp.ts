@@ -1,3 +1,4 @@
+import { APP_VERSION } from '../app.version.js';
 import { incompleteResult } from './codegen-result.js';
 import { assertDevelopmentTool } from './development-context.js';
 import { registerGuide } from './codegen-guide.js';
@@ -48,7 +49,10 @@ export async function callCodegenTool(
 }
 
 export function createCodegenMcp(tools?: LocalCodegenTools) {
-  const server = new McpServer({ name: 'jim-local-codegen', version: '1.0.0' });
+  const server = new McpServer({
+    name: 'jim-local-codegen',
+    version: APP_VERSION,
+  });
   registerGuide(server, !!tools);
   if (!tools) return server;
   const lang = z.enum(['zh', 'en']).optional();

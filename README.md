@@ -1,5 +1,7 @@
 # jim-nestjs-admin-server
 
+**Jim NestJS Admin v1.0.0** · [四仓配套版本](https://jim-nestjs-admin.github.io/doc/changelog/releases.html) · [Compatible versions](https://jim-nestjs-admin.github.io/doc/en/changelog/releases.html)
+
 ## 从最小项目开始 / Start small
 
 在开发库预览和写入时可加 `--lang en`。完整开发 MCP 的 `preview_spec`、`write_spec` 接收相同的 `lang`。生成内容和指纹不随语言改变。

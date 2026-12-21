@@ -1,5 +1,6 @@
 import { WorkflowModule } from '../workflow/workflow.module.js';
 import { visibility } from './service/mcp-visibility.js';
+import { APP_VERSION } from '../../app.version.js';
 import { Module } from '@nestjs/common';
 import { McpModule as NestMcpModule } from '@nestjs/mcp';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -29,7 +30,7 @@ import {
   imports: [
     NestMcpModule.forRoot({
       name: 'jim-admin',
-      version: '1.0.0',
+      version: APP_VERSION,
       // 现有入口负责精确 Origin 白名单、OAuth 校验和限流，再交给官方传输服务。
       path: false,
       include: [McpModule],

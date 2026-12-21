@@ -18,6 +18,7 @@ import {
   type OAuthDelegation,
 } from '../../oauth/service/oauth-runtime.service.js';
 import { OAuthScopesService } from '../../oauth/service/oauth-scopes.service.js';
+import { APP_VERSION } from '../../../app.version.js';
 import { buildOpenApiDocument } from '../../../core/swagger/swagger.js';
 import { expose } from './mcp-visibility.js';
 import { McpService } from './mcp.service.js';
@@ -48,7 +49,7 @@ export class McpRuntimeService {
   }
 
   mount(app: INestApplication) {
-    this.mcp.registry.document = () => buildOpenApiDocument(app, '1.0.0');
+    this.mcp.registry.document = () => buildOpenApiDocument(app, APP_VERSION);
     const instance = app.getHttpAdapter().getInstance() as {
       get(
         path: string,
