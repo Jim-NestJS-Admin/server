@@ -1,6 +1,6 @@
 {
   "name": "jim-nestjs-admin-server",
-  "version": "0.0.1",
+  "version": "1.0.0",
   "description": "jim-nestjs-admin 后端（NestJS）",
   "author": "Jimmy",
   "private": true,
