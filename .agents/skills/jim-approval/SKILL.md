@@ -73,3 +73,9 @@ description: 在 Jim NestJS Admin 中给已有 CRUD 单据接入审批或审查�
 送审确认在写入事务中复核客户端、授权、账号、组织成员和角色。验证撤权先提交时拒绝写入，送审先提交时重试仍只有一条流程。菜单同步后按需授予 `notify:message:review`，同时要求本人消息详情权限。核对投递时区分未发出 `unsent`、明确拒绝 `rejected` 和结果未知 `review`。仅在核实回执后选择已收到、未收到并重试或停止。操作按记录版本互斥，原因与操作人随事务审计。重试前复核任务和收件权限。渠道失去去重能力时暂停自动重试。
 
 设备领用按 `asset/access` 发布流程，申请人与审批人分开。退回后编辑再重提，核对原快照。归还用新申请引用原单，保管人核对后按版本更新位置，禁止改写已通过单据。编号文本无法强制核销。升级前留一条待办，新增可空位置后继续办理，重复预览不得再建迁移。
+
+## 采购核价与入库演练
+
+在含 supplier 的独立工程读取 [采购规格](references/receiving.json)。使用开发 MCP 的 `jim://codegen/examples/receiving` 与 `inspect_module`，或在 server 执行 `pnpm jim plan .agents/skills/jim-approval/references/receiving.json`。核对 `document.pricing`、`preventSelfReview` 和供应商校验。示例采用同租户共享启用供应商、申请人报价和两人分级复核。生成器只产生采购单，供应商校验要接入写事务，入库另行实现。
+
+两行由 2 × 1.25 和 3 × 0.10 改为 4 × 1.25 和 3 × 0.10。核对旧快照 2.80 和新快照 5.30。只按核准快照入库，重试先验权，换键也要按租户与业务单据去重。在 server 用 Node 22.13+ 执行 `node examples/delivery/check.mjs` 验证合成账本，独立核对真实审批与撤权。

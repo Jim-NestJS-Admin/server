@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "moduleName": "receiving",
+  "businessName": "request",
+  "title": "采购入库",
+  "permissionPrefix": "receiving:request",
+  "tableName": "receiving_request",
+  "template": "masterDetail",
+  "options": {
+    "scopeEnabled": true,
+    "deleteMode": "soft",
+    "exportEnabled": false,
+    "reviewFields": [
+      "orderNo",
+      "supplierId"
+    ],
+    "reviewLines": {
+      "fields": [
+        "item",
+        "quantity",
+        "unitPrice"
+      ],
+      "quantity": "quantity",
+      "unitPrice": "unitPrice"
+    }
+  },
+  "fields": [
+    {
+      "property": "orderNo",
+      "column": "order_no",
+      "label": "采购单号",
+      "type": "string",
+      "length": 64,
+      "unique": true
+    },
+    {
+      "property": "supplierId",
+      "column": "supplier_id",
+      "label": "供应商 ID",
+      "type": "string",
+      "length": 20
+    },
+    {
+      "property": "enabled",
+      "column": "enabled",
+      "label": "启用",
+      "type": "boolean",
+      "defaultValue": true
+    }
+  ],
+  "children": [
+    {
+      "tableName": "receiving_line",
+      "foreignKey": "requestId",
+      "title": "采购明细",
+      "fields": [
+        {
+          "property": "item",
+          "column": "item",
+          "label": "物资名称",
+          "type": "string",
+          "length": 100
+        },
+        {
+          "property": "quantity",
+          "column": "quantity",
+          "label": "数量",
+          "type": "int"
+        },
+        {
+          "property": "unitPrice",
+          "column": "unit_price",
+          "label": "单价（元）",
+          "type": "money",
+          "precision": 12,
+          "scale": 2
+        }
+      ]
+    }
+  ]
+}

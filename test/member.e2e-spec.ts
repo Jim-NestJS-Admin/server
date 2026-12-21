@@ -12,7 +12,9 @@ import { WechatExchange } from '../src/modules/member/service/login.js';
 import { createTestModule } from './support/test-auth.js';
 import { assertTestDatabase } from './support/test-database.js';
 import { clearTestRedis, rawRedis } from './support/test-redis.js';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
+import { BlobStore } from '../src/modules/file/storage/blob-store.js';
+import { privateHelp } from '../examples/nuxt-member/private-help.js';
 import { decodeProtectedHeader } from 'jose';
 await vi.hoisted(async () => {
   process.env.INTEGRATION_MASTER_KEY = (await import('node:crypto'))
@@ -71,9 +73,20 @@ describe('T80 会员入口', () => {
     return { phone, code, binding, consent: true };
   };
   beforeAll(async () => {
+    const blobs = new Map<string, Buffer>();
     const m = await createTestModule({ imports: [AppModule] })
+      .overrideProvider(BlobStore)
+      .useValue({
+        put: async (key: string, value: Buffer) => {
+          blobs.set(key, value);
+        },
+        get: async (key: string) => blobs.get(key),
+      })
       .overrideProvider(TenantQuotaService)
-      .useValue({ siteLimit: async () => 10 })
+      .useValue({
+        siteLimit: async () => 10,
+        assertStorage: async () => undefined,
+      })
       .overrideProvider(MemberSms)
       .useValue({
         send: (_channel: unknown, _phone: string, otp: string) => {
@@ -92,6 +105,14 @@ describe('T80 会员入口', () => {
       'member_identity',
       'member_account',
       'member_client',
+      'cms_content_i18n',
+      'cms_content_version',
+      'cms_content',
+      'cms_content_type',
+      'cms_media',
+      'cms_delivery',
+      'cms_event',
+      'cms_channel',
       'cms_site',
       'cms_locale',
     ])
@@ -100,6 +121,11 @@ describe('T80 会员入口', () => {
       await admin(
         'cms/locale/add',
         { data: { code: 'en', name: 'English' } },
+        tenant,
+      ).expect(200);
+      await admin(
+        'cms/locale/add',
+        { data: { code: 'zh', name: '中文', fallback: 'en' } },
         tenant,
       ).expect(200);
       for (const entry of ['au', 'sg', 'mini', 'app']) {
@@ -114,7 +140,7 @@ describe('T80 会员入口', () => {
                     code: entry,
                     name: entry,
                     domains: [entry + '.example.com'],
-                    locales: ['en'],
+                    locales: ['en', 'zh'],
                     defaultLocale: 'en',
                     timezone: 'UTC',
                   },
@@ -157,6 +183,195 @@ describe('T80 会员入口', () => {
   afterAll(async () => {
     await app?.close();
   });
+  it('会员帮助页逐次授权，同路径双站、跨租户、语言回退与撤回旧媒体', async () => {
+    await app.listen(0, '127.0.0.1');
+    const apiRoot = await app.getUrl();
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4VsAAAAASUVORK5CYII=',
+      'base64',
+    );
+    const fileId = (
+      await request(app.getHttpServer())
+        .post('/admin/file/asset/upload')
+        .set('x-test-user', '1')
+        .set('x-test-tenant', '1')
+        .attach('file', png, { filename: 'help.png', contentType: 'image/png' })
+        .expect(200)
+    ).body.data.id;
+    async function publish(entry: string, t = '1', withImage = false) {
+      const post = async (path: string, data: object = {}) =>
+        (await admin('cms/' + path, data, t).expect(200)).body.data;
+      const siteId = (await post('site/page')).list.find(
+        (s: { code: string }) => s.code === entry,
+      ).id;
+      const channelId = (
+        await post('channel/add', {
+          data: { siteId, name: '帮助', slug: 'help', type: 'page', sort: 0 },
+        })
+      ).id;
+      const typeId = (
+        await post('content/type', {
+          code: 'post' + entry,
+          name: entry,
+          enabled: true,
+        })
+      ).id;
+      const key = randomBytes(32).toString('hex');
+      await post('content/configure', {
+        siteId,
+        keyHash: createHash('sha256').update(key).digest('hex'),
+        version: 0,
+        webhook: '',
+      });
+      const mediaIds = withImage
+        ? [
+            (
+              await post('content/media', {
+                siteId,
+                fileId,
+                name: 'help.png',
+                folder: 'help',
+                alt: { en: 'Help' },
+              })
+            ).id,
+          ]
+        : [];
+      const config = {
+        api: apiRoot,
+        entry,
+        origin: 'https://' + entry + '.example.com',
+        tenant: t === '1' ? 'default' : 'platform',
+        cmsToken: 'cms.' + t + '.' + siteId + '.' + key,
+      };
+      const draft = {
+        siteId,
+        channelId,
+        typeId,
+        sort: 0,
+        slug: 'help',
+        locale: 'en',
+        title: entry + t,
+        body: '<p>' + entry + t + '</p>',
+        summary: 'help',
+        extra: {},
+        seo: {},
+        mediaIds,
+        translateStatus: 'reviewed',
+        version: 0,
+      };
+      const contentId = (await post('content/save', draft)).id;
+      const query = { siteId, contentId, locale: 'en' };
+      const path = '/open/v1/' + entry + '/en/contents/help';
+      const read = () =>
+        request(app.getHttpServer())
+          .get(path)
+          .set('Authorization', 'Bearer ' + config.cmsToken);
+      await read().expect(404);
+      await post('content/action', { ...query, action: 'publish', version: 1 });
+      await post('content/save', {
+        ...draft,
+        contentId,
+        title: 'Draft',
+        version: 2,
+      });
+      expect((await read().expect(200)).body.data.title).toBe(entry + t);
+
+      await post('content/save', {
+        ...draft,
+        contentId,
+        title: '中文' + entry + t,
+        locale: 'zh',
+      });
+      await post('content/action', {
+        ...query,
+        locale: 'zh',
+        action: 'publish',
+        version: 1,
+      });
+      if (withImage) {
+        const zh = await request(app.getHttpServer())
+          .get(path.replace('/en/', '/zh/'))
+          .set('Authorization', 'Bearer ' + config.cmsToken)
+          .expect(200);
+        expect(zh.body.data.title).toBe('中文' + entry + t);
+        await post('content/action', {
+          ...query,
+          locale: 'zh',
+          action: 'offline',
+          version: 2,
+        });
+      }
+      return {
+        config,
+        path,
+        offline: () =>
+          post('content/action', { ...query, action: 'offline', version: 3 }),
+      };
+    }
+    const au = await publish('au', '1', true),
+      sg = await publish('sg'),
+      other = await publish('au', '0');
+    const login = async (entry: string, tenant = 'default') =>
+      (
+        await api(entry, 'auth/login', await otp(entry, tenant), tenant).expect(
+          200,
+        )
+      ).body.data.accessToken;
+    const token = await login('au');
+    await skipCooldown();
+    const sgToken = await login('sg'),
+      otherToken = await login('au', 'platform');
+    const read = (key: string, media?: string) =>
+      privateHelp(au.config, 'Bearer ' + key, 'zh', media);
+    const res = await read(token);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    const body = await res.json();
+    expect(body).toMatchObject({ title: 'au1', locale: 'en' });
+    expect(JSON.stringify(body)).not.toContain(au.config.cmsToken);
+    const id = body.media[0].split('/').pop();
+    const image = await read(token, id);
+    expect(image.status).toBe(200);
+    expect(Buffer.from(await image.arrayBuffer())).toEqual(png);
+    for (const key of ['', sgToken, otherToken]) {
+      for (const asset of [undefined, id])
+        expect((await read(key, asset)).status).toBe(401);
+    }
+    for (const path of [au.path, au.path + '/media/' + id]) {
+      await request(app.getHttpServer()).get(path).expect(401);
+      await request(app.getHttpServer())
+        .get(path)
+        .set('Authorization', 'Bearer ' + sg.config.cmsToken)
+        .expect(401);
+    }
+    expect(
+      (
+        await (
+          await privateHelp(other.config, 'Bearer ' + otherToken, 'zh')
+        ).json()
+      ).title,
+    ).toBe('中文au0');
+    await api('sg', 'me/logout', {}, 'default', sgToken).expect(200);
+    const sgRead = (key: string) =>
+      privateHelp(sg.config, 'Bearer ' + key, 'zh');
+    expect((await sgRead(sgToken)).status).toBe(401);
+    await skipCooldown();
+    const next = await login('sg');
+    await au.offline();
+    for (const asset of [undefined, id])
+      expect((await read(token, asset)).status).toBe(404);
+    expect((await (await sgRead(next)).json()).title).toBe('中文sg1');
+    const { id: account, version } = (
+      await admin('member/account/page').expect(200)
+    ).body.data.list[0];
+    await admin('member/account/state', {
+      id: account,
+      version,
+      enabled: false,
+    }).expect(200);
+    expect((await sgRead(next)).status).toBe(401);
+    expect((await read(token, id)).status).toBe(401);
+  }, 45000);
   it('未同意协议不能自动注册，未知入口和错误来源被拒绝', async () => {
     await api('unknown', 'auth/options').expect(401);
     await api('au', 'auth/options')

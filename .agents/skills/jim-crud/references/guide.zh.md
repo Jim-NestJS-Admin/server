@@ -2,6 +2,7 @@
 ## approval 单据审批
 在代码生成的「选项」中开启业务单据审批。主表保留必填布尔字段 enabled、组织范围和软删除。reviewFields 选择 1–20 个必要的公开字段。单张明细表的 reviewLines.fields 应列出不重复、非空、公开的字段。
 非金额单据选择 1–20 项，省略 quantity 和 unitPrice。设备巡检示例 jim://codegen/examples/inspection 使用 item 和 result。总目录安装时在 server 运行 `pnpm jim plan ../.agents/skills/jim-crud/references/inspection.json --approval`。使用 server 自带副本时，把下文所有 `../.agents/` 换成 `.agents/`。两份不一致时只使用当前技能旁的规格。
+用 jim://codegen/examples/receiving 规划两行采购。查看 document.pricing，按分复算并保存送审快照。供应商归属要在事务中校验，核准后入库须另外按租户和单据去重。用 node examples/delivery/check.mjs 演练中断与回执。
 核价单据选择 3–20 项，必须同时选中并映射整数 quantity 与两位小数金额 unitPrice。参考 jim://codegen/examples/supply。服务器计算行小计和总额。两类明细均禁止自审，驳回重提后应核对两次送审快照。
 ## generator 生成与安装
 先 module_dependencies 查看依赖，例如 member 需要 cms。用 inspect_module 或 pnpm jim plan spec.json 核对 installation.steps。--approval 只附加接入建议，生成审批需要显式设置 reviewFields。离线工具不会读取数据库。

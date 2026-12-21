@@ -582,6 +582,7 @@ export function runJim(argv: string[], server = process.cwd()) {
       '7. pnpm jim sync 检查 *.jim.json 的登记计划。Review all affected modules and permissions before applying. Never push or deploy automatically.',
       '8. pnpm jim modules member → pnpm jim docs approval --lang en → pnpm jim read approval --lang en. 查看依赖与当前版本的本地指南。',
       '9. 复验增量升级 / Repeat an upgrade. diagnostics v3 separates column and index evidence (history.observed and history.indexes) and binds the target spec and optional preview fingerprint. Supply --preview, --audit and --history for offline review. 旧报告或预览变更后请重新生成。 In server, copy .agents/skills/jim-crud/references/inspection.json to inspection-v2.json and append the nullable location field described in README.md. Run pnpm jim upgrade .agents/skills/jim-crud/references/inspection.json inspection-v2.json --from 1.0.0 --to 1.1.0. Compare the result with plan_upgrade in offline MCP. 可用 --history history.json 或 MCP history 核对本模块登记文件与已执行类名。Compare registered filenames with applied class names in execution order. 规格比较不代表迁移已经执行。确认旧单据、快照、双语标签和回退条件后，按 README 在专用环境运行 pnpm test:inspection。',
+      '10. 采购与回执 / Run `pnpm jim plan .agents/skills/jim-approval/references/receiving.json` and inspect document.pricing. 在 server 用 `node examples/delivery/check.mjs` 验证本机合成数据。No stock module or real notifications are enabled.',
       'Skills: https://github.com/Jim-NestJS-Admin/skills',
     ].join('\n') + '\n',
     { flag: 'wx' },

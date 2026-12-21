@@ -51,6 +51,7 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: node test/production-tools.mjs
+      - run: node examples/delivery/check.mjs
       - run: pnpm test:e2e
         env:
           NODE_ENV: test
@@ -117,7 +118,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Jim-NestJS-Admin/admin
-          ref: f108e9a220a3db2d7abb65c504e7e4b3d979a55d
+          ref: f46cf04437c4107554a2694c234f6ef5aa46fc9b
           path: admin
           persist-credentials: false
       - uses: actions/setup-node@v4
