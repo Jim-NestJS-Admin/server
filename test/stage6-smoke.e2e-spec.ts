@@ -7007,6 +7007,9 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       'before-lock',
       'late-role',
       'late-membership',
+      'late-pair-role-first',
+      'late-pair-org-first',
+      'after-pair-role-first',
       'late-user',
       'late-client',
       'after-membership',
@@ -7121,7 +7124,47 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         );
         const change = async (restore: boolean) =>
           within(async () => {
-            if (scenario.endsWith('-client')) {
+            if (scenario.includes('-pair-')) {
+              // T290 两个管理员分别提交全局角色降权、移除签发组织成员。
+              // 每次事务后独立失效缓存，避免把两次管理操作当成原子变更。
+              const global = original.find((g) => g.scopeOrgId === null)!;
+              const member = original.find((g) => g.scopeOrgId === orgs[0])!;
+              const downgrade = () =>
+                db.transaction((manager) =>
+                  roles.update(
+                    [global.id],
+                    {
+                      roleId: restore ? global.roleId : restricted.id,
+                    },
+                    manager,
+                  ),
+                );
+              const membership = () =>
+                db.transaction(async (manager) => {
+                  if (restore) {
+                    member.id = await roles.insert(
+                      {
+                        userId: users[0],
+                        roleId: member.roleId,
+                        scopeOrgId: member.scopeOrgId,
+                      },
+                      manager,
+                    );
+                  } else
+                    expect(await roles.remove([member.id], manager)).toBe(1);
+                });
+              const steps = scenario.endsWith('role-first')
+                ? [downgrade, membership]
+                : [membership, downgrade];
+              const before = await app.get(PermissionService).version(tenantId);
+              for (const step of restore ? steps.reverse() : steps) {
+                await step();
+                await bump();
+              }
+              expect(await app.get(PermissionService).version(tenantId)).toBe(
+                before + 2,
+              );
+            } else if (scenario.endsWith('-client')) {
               await repos
                 .for(OAuthClient)
                 .update([created.body.data.id], { enabled: restore });

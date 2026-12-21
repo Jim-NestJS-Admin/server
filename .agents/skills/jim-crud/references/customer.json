@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "moduleName": "crm",
+  "businessName": "customer",
+  "title": "客户档案",
+  "permissionPrefix": "crm:customer",
+  "tableName": "crm_customer",
+  "template": "single",
+  "options": {
+    "scopeEnabled": true,
+    "deleteMode": "soft",
+    "exportEnabled": true
+  },
+  "fields": [
+    {
+      "property": "code",
+      "column": "code",
+      "label": "客户编号",
+      "type": "string",
+      "length": 40,
+      "unique": true
+    },
+    {
+      "property": "name",
+      "column": "name",
+      "label": "客户名称",
+      "type": "string",
+      "length": 100
+    },
+    {
+      "property": "phone",
+      "column": "phone",
+      "label": "电话",
+      "type": "string",
+      "length": 20,
+      "fieldPerm": {
+        "default": "masked",
+        "mask": "phone"
+      }
+    },
+    {
+      "property": "enabled",
+      "column": "enabled",
+      "label": "启用",
+      "type": "boolean",
+      "defaultValue": true
+    }
+  ]
+}

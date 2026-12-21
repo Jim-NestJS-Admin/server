@@ -1,5 +1,6 @@
 import {
   mkdtemp,
+  readdir,
   rm,
   symlink,
   unlink,
@@ -102,6 +103,21 @@ it('运行中卷标识失配时拒绝读写和清理，恢复正确挂载后重�
   await expect(store.put(key(), png)).rejects.toThrow('共享存储');
   await writeFile(path, 'shared-01');
   expect(await store.get(id, 1024)).toEqual(png);
+});
+it('卷标仍可读时也要检查目录查询，失败不能开始写入或留下探测文件', async () => {
+  const root = await temp();
+  await writeFile(join(root, '.jim-volume'), 'shared-01');
+  const store = new LocalBlobStore(root, 'shared-01');
+  await store.checkVolume();
+  const lookup = vi.spyOn(
+    store as unknown as { checkLookup(): Promise<void> },
+    'checkLookup',
+  );
+  lookup.mockRejectedValueOnce(new Error('NFS'));
+  await expect(store.put(key(), png)).rejects.toThrow('共享存储');
+  await store.checkVolume();
+  expect(lookup).toHaveBeenCalledTimes(2);
+  expect(await readdir(root)).toEqual(['.jim-volume']);
 });
 it('共享探测超时后拒绝读写且不堆积探测，底层恢复后重新验证', async () => {
   const root = await temp();

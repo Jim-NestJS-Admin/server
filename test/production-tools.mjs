@@ -79,6 +79,25 @@ try {
   assert.equal(canary.status, 0);
   assert.equal(canary.effects, 'database');
   assert.equal(received, 1);
+  // 每个拦截点须能独立报告尝试，避免把观测失效当成没有副作用。
+  for (const [effect, code] of [
+    ['dns', "require('node:dns').lookup('localhost',()=>{})"],
+    ['dns', "require('node:dns/promises').resolve4('localhost')"],
+    [
+      'dns',
+      "new (require('node:dns').Resolver)().resolve4('localhost',()=>{})",
+    ],
+    [
+      'send',
+      "require('node:dgram').createSocket('udp4').send('test',1,'127.0.0.1')",
+    ],
+    ['spawn', "require('node:child_process').spawn(process.execPath,['-v'])"],
+    ['queue', "require('node:net').connect({host:'127.0.0.1',port:1})"],
+  ]) {
+    const blocked = await run(['-e', code], { REDIS_PORT: '1' });
+    assert.equal(blocked.effects, effect);
+    assert.equal(blocked.status, 1);
+  }
   for (const production of ['process', 'project']) {
     const file = join(root, '.env');
     const content =

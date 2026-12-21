@@ -10,6 +10,10 @@ Follow the [device tutorial](https://jim-nestjs-admin.github.io/doc/en/quick/man
 
 ## Docker 部署与回退 / Deploy and recover
 
+[1Panel 升级](https://jim-nestjs-admin.github.io/doc/deployment/panel.html)后运行 `node deploy/stack/panel.mjs --status`，再与发布记录逐项比较镜像 ID。离线 CLI 和开发 MCP 的 `imageIdentityVerified`、`recoveryReconciled` 始终为 false。[回切前](https://jim-nestjs-admin.github.io/doc/deployment/failover.html)核对实际业务记录与附件，超时写入先查结果。
+
+After a [1Panel upgrade](https://jim-nestjs-admin.github.io/doc/en/deployment/panel.html), compare image IDs from `node deploy/stack/panel.mjs --status` with the release record. CLI and development MCP leave both verification flags false. [Before failback](https://jim-nestjs-admin.github.io/doc/en/deployment/failover.html), reconcile confirmed writes, attachments and timed-out operations.
+
 启动时明确设置 `NODE_ENV`，发布镜像只接受 `production`。Linux 部署预检若提示 `RUNTIME_ACCOUNT_PERMISSIONS`，核对非敏感初始化脚本的 0644 权限，保持私钥和环境文件受限。跨机部署设置 `SHARED_VOLUME_ID` 并核对 [共享卷与主备切换](https://jim-nestjs-admin.github.io/doc/deployment/scale.html)。
 
 Set `NODE_ENV` explicitly. The release image requires `production`. Keep the MySQL init script readable by the container user and restrict secrets. For shared volumes configure `SHARED_VOLUME_ID` and follow the [cross-host drill](https://jim-nestjs-admin.github.io/doc/en/deployment/scale.html).

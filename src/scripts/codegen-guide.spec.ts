@@ -54,6 +54,8 @@ it('离线部署检查与 CLI 一致，不能把配置通过当成运行或恢�
   expect(result.structuredContent).toEqual(runJim(['deployment']));
   expect(result.structuredContent).toMatchObject({
     runtimeVerified: false,
+    imageIdentityVerified: false,
+    recoveryReconciled: false,
     rollbackVerified: false,
   });
   expect(call).not.toHaveBeenCalled();
