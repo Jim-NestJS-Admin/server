@@ -149,33 +149,48 @@ export function manualSteps(
     moduleRegistered: boolean;
     viewRegistered: boolean;
   },
+  lang: 'zh' | 'en' = 'zh',
 ): string[] {
   const key = adminComponentKey(c);
   return [
     ...(!state?.moduleRegistered || !state?.viewRegistered
       ? [
-          '登记：核对生成的 .jim.json，在 server 运行 pnpm jim sync 预览整批影响，核对后追加 --apply DIGEST。旧项目用 pnpm jim install spec.json --adopt 单独预览接管。',
+          lang === 'en'
+            ? `Registration. Review .jim.json and run pnpm jim sync in server. Check the preview before adding --apply DIGEST. For a legacy module, preview pnpm jim install spec.json --adopt separately.`
+            : '登记：核对生成的 .jim.json，在 server 运行 pnpm jim sync 预览整批影响，核对后追加 --apply DIGEST。旧项目用 pnpm jim install spec.json --adopt 单独预览接管。',
         ]
       : []),
     ...(!state ||
     state.files.some((file) => file.startsWith('src/database/migrations/'))
       ? [
-          `后端：确认后执行迁移（src/database/migrations 里本次生成的文件，先核对登记列表），生成器不会自动执行`,
+          lang === 'en'
+            ? `Server. Review the migration registry and generated src/database/migrations files. Run migrations only after approval.`
+            : `后端：确认后执行迁移（src/database/migrations 里本次生成的文件，先核对登记列表），生成器不会自动执行`,
         ]
       : []),
     ...(c.options?.reviewFields
       ? [
-          `前端：在 locales/zh-CN.yaml 和 locales/en.yaml 补 documents.${key.replaceAll('/', '.')} 的 title 与业务字段；复用 businessDoc.fields、_display 和历次送审。`,
+          lang === 'en'
+            ? `Admin. Add the title and fields under documents.${key.replaceAll('/', '.')} in locales/zh-CN.yaml and locales/en.yaml. Reuse businessDoc.fields, _display and submission history.`
+            : `前端：在 locales/zh-CN.yaml 和 locales/en.yaml 补 documents.${key.replaceAll('/', '.')} 的 title 与业务字段；复用 businessDoc.fields、_display 和历次送审。`,
         ]
       : []),
-    `后端：运行 pnpm openapi:export 并提交 openapi/admin.json`,
-    `前端：运行 pnpm gen:api 重新生成接口代码`,
+    lang === 'en'
+      ? `Server. Run pnpm openapi:export, review and commit openapi/admin.json.`
+      : `后端：运行 pnpm openapi:export 并提交 openapi/admin.json`,
+    lang === 'en'
+      ? `Admin. Run pnpm gen:api to regenerate the client.`
+      : `前端：运行 pnpm gen:api 重新生成接口代码`,
     ...(!state || state.files.some((file) => file.endsWith('.menu.json'))
       ? [
-          `菜单：按 src/modules/${c.module}/${c.business}.menu.json 初始化菜单和按钮权限（组件键 ${key}），再给角色授权`,
+          lang === 'en'
+            ? `Menus. Use src/modules/${c.module}/${c.business}.menu.json for menus and button permissions (component ${key}). Review the role grants.`
+            : `菜单：按 src/modules/${c.module}/${c.business}.menu.json 初始化菜单和按钮权限（组件键 ${key}），再给角色授权`,
         ]
       : []),
-    `后端：重新构建并重启服务后联调`,
+    lang === 'en'
+      ? `Rebuild and restart the server before testing.`
+      : `后端：重新构建并重启服务后联调`,
   ];
 }
 
@@ -184,6 +199,7 @@ export async function contextualSteps(
   c: CodegenConfig,
   roots: Record<'server' | 'admin', string>,
   files: string[],
+  lang: 'zh' | 'en' = 'zh',
 ): Promise<string[]> {
   const { default: ts } = await import('typescript');
   const read = async (path: string) =>
@@ -254,5 +270,5 @@ export async function contextualSteps(
       }
     },
   );
-  return manualSteps(c, { files, moduleRegistered, viewRegistered });
+  return manualSteps(c, { files, moduleRegistered, viewRegistered }, lang);
 }

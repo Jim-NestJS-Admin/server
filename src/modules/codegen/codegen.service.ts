@@ -63,7 +63,11 @@ export class CodegenService {
   ) {}
 
   /** 预览、写入、下载共用同一份文件集合：后端文件 + 前端文件（模板来自前端项目 codegen-templates/） */
-  private async render(spec: ModuleSpec, stamp: number) {
+  private async render(
+    spec: ModuleSpec,
+    stamp: number,
+    lang: 'zh' | 'en' = 'zh',
+  ) {
     const config = specToConfig(spec);
     let templates;
     try {
@@ -85,6 +89,7 @@ export class CodegenService {
         config,
         stamp,
         existsSync(folder) ? await readdir(folder) : [],
+        lang,
       );
       const declaration =
         'src/modules/' + config.module + '/' + config.business + '.jim.json';
@@ -199,11 +204,15 @@ export class CodegenService {
     return this.buildPlan(this.storedSpec(row.config), row);
   }
 
-  private async buildPlan(spec: ModuleSpec, row: CodegenEntity | null) {
+  private async buildPlan(
+    spec: ModuleSpec,
+    row: CodegenEntity | null,
+    lang: 'zh' | 'en' = 'zh',
+  ) {
     this.assertSpec(spec);
     const config = specToConfig(spec);
     const stamp = this.stamp(spec, row);
-    const { files, migrations } = await this.render(spec, stamp);
+    const { files, migrations } = await this.render(spec, stamp, lang);
     const roots = this.roots();
     const last = row?.fingerprints ?? {};
     const items = [];
@@ -263,6 +272,7 @@ export class CodegenService {
       items,
       token,
       spec,
+      lang,
       sql: migrations.map((plan) => plan.sql.join('\n')),
       steps: await contextualSteps(
         config,
@@ -270,6 +280,7 @@ export class CodegenService {
         items
           .filter((item) => item.action !== 'unchanged')
           .map((item) => item.path),
+        lang,
       ),
     };
   }
@@ -316,6 +327,7 @@ export class CodegenService {
     token,
     spec,
     sql,
+    lang,
     steps,
   }: Awaited<ReturnType<CodegenService['buildPlan']>>) {
     return {
@@ -332,7 +344,10 @@ export class CodegenService {
         previous: i.previous,
         diff: i.diff,
       })),
-      note: `写入后还要人工完成：${steps.join('；')}`,
+      note:
+        lang === 'en'
+          ? `After writing files, complete these steps manually. ${steps.join(' ')}`
+          : `写入后还要人工完成：${steps.join('；')}`,
       manualSteps: steps,
     };
   }
@@ -419,7 +434,9 @@ export class CodegenService {
       });
     return {
       recovery:
-        '文件不会自动回滚；按 written 检查 Git 差异，保留所需修改，再预览重试 failed/skipped。不会执行迁移或提交。',
+        plan.lang === 'en'
+          ? 'Review written files in Git. Keep manual edits and preview again before retrying skipped or failed files. No automatic rollback, migration or commit.'
+          : '文件不会自动回滚；按 written 检查 Git 差异，保留所需修改，再预览重试 failed/skipped。不会执行迁移或提交。',
       written,
       skipped,
       failed,
@@ -427,6 +444,7 @@ export class CodegenService {
         specToConfig(spec),
         this.roots(),
         written,
+        plan.lang,
       ),
     };
   }
@@ -569,7 +587,7 @@ export class CodegenService {
     return fingerprint(stableStringify(specToConfig(spec)));
   }
 
-  private async specPlan(spec: ModuleSpec) {
+  private async specPlan(spec: ModuleSpec, lang: 'zh' | 'en' = 'zh') {
     this.assertSpec(spec);
     const row = await this.repo()
       .query('g')
@@ -577,7 +595,7 @@ export class CodegenService {
         name: `${spec.moduleName}.${spec.businessName}`,
       })
       .getOne();
-    return this.buildPlan(spec, row);
+    return this.buildPlan(spec, row, lang);
   }
 
   async saveSpec(id: string | null, version: number | null, spec: ModuleSpec) {
@@ -617,11 +635,16 @@ export class CodegenService {
     }
   }
 
-  async previewSpec(spec: ModuleSpec) {
-    return this.previewResult(await this.specPlan(spec));
+  async previewSpec(spec: ModuleSpec, lang: 'zh' | 'en' = 'zh') {
+    return this.previewResult(await this.specPlan(spec, lang));
   }
-  async writeSpec(spec: ModuleSpec, token: string, overwrite: string[] = []) {
-    return this.writePlan(await this.specPlan(spec), token, overwrite);
+  async writeSpec(
+    spec: ModuleSpec,
+    token: string,
+    overwrite: string[] = [],
+    lang: 'zh' | 'en' = 'zh',
+  ) {
+    return this.writePlan(await this.specPlan(spec, lang), token, overwrite);
   }
 
   async schemaSpec(spec: ModuleSpec) {

@@ -2,6 +2,10 @@
 
 ## 从最小项目开始 / Start small
 
+在开发库预览和写入时可加 `--lang en`。完整开发 MCP 的 `preview_spec`、`write_spec` 接收相同的 `lang`。生成内容和指纹不随语言改变。
+
+Use `--lang en` for English steps in codegen previews and writes. For the development MCP, pass `"lang": "en"`. With both source repositories clean, build the server and run `pnpm test:export` to verify the three export modes offline.
+
 在并排的干净源码仓中构建 server，确认本机开发环境，在 server 运行 `pnpm jim init ../base --setup`。核对 `selected` 仅含 `file`、`withExamples` 为 false，再追加 `--apply`。在新项目安装并构建后运行 `pnpm jim plan .agents/skills/jim-crud/references/resource.json`。按[创建指南](https://jim-nestjs-admin.github.io/doc/cli/create.html)生成、登记和验证权限。选会员会带上 CMS。未选的 CMS 和会员不会在空库建表，已有库保留历史和数据。
 
 Use `--modules` to select modules and `--with-examples` to copy removable scripts. The latter activates no modules. Read the [setup guide](https://jim-nestjs-admin.github.io/doc/en/cli/create.html) for CLI and MCP steps. Inspect `written`, keep manual edits and preview again before retrying `skipped` or `failed`. Never remove migration history to force an upgrade.

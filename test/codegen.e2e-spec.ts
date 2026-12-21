@@ -733,6 +733,26 @@ describe('T28 规格到代码完整链路', () => {
         ),
       ).toContain('purchasingSupplier');
       const cli = await runCodegen([file, '--preview'], tools);
+      const english = await runCodegen(
+        [file, '--preview', '--lang', 'en'],
+        tools,
+      );
+      if (!('fingerprint' in english) || !('fingerprint' in cli))
+        throw Error('缺少预览');
+      expect(english.files).toEqual(cli.files);
+      expect(english.fingerprint).toBe(cli.fingerprint);
+      expect(english.manualSteps.join(' ')).toContain('pnpm gen:api');
+      expect(english.manualSteps.join(' ')).not.toMatch(/[\u4e00-\u9fff]/);
+      const enMcp = await callCodegenTool(tools, 'preview_spec', {
+        spec,
+        lang: 'en',
+      });
+      expect(JSON.parse(enMcp.content[0].text)).toEqual(
+        JSON.parse(JSON.stringify(english)),
+      );
+      await expect(
+        runCodegen([file, '--preview', '--lang', 'xx'], tools),
+      ).rejects.toThrow('用法');
       const mcp = await callCodegenTool(tools, 'preview_spec', { spec });
       expect(JSON.parse(mcp.content[0].text)).toEqual(
         JSON.parse(JSON.stringify(cli)),

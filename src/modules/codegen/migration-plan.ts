@@ -206,6 +206,7 @@ export async function planMigrations(
   config: CodegenConfig,
   stamp: number,
   files: string[] = [],
+  lang: 'zh' | 'en' = 'zh',
 ): Promise<TableMigrationPlan[]> {
   const definitions = [
     tableDefinition(
@@ -375,7 +376,7 @@ export async function planMigrations(
           (query) =>
             query.query +
             (query.parameters?.length
-              ? `; -- 参数：${JSON.stringify(query.parameters)}`
+              ? `; -- ${lang === 'en' ? 'Parameters: ' : '参数：'}${JSON.stringify(query.parameters)}`
               : ';'),
         );
       result.push({
@@ -384,7 +385,11 @@ export async function planMigrations(
         snapshot,
         sql: sql.length
           ? sql
-          : [`-- ${wanted.name} 已存在且结构匹配，无需变更表结构。`],
+          : [
+              lang === 'en'
+                ? `-- ${wanted.name} already matches the requested schema. No changes required.`
+                : `-- ${wanted.name} 已存在且结构匹配，无需变更表结构。`,
+            ],
         ...(current
           ? {
               file: renderIncremental(

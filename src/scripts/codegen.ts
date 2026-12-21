@@ -9,10 +9,11 @@ import { openLocalCodegen } from './codegen-runtime.js';
 export async function runCodegen(args: string[], tools: LocalCodegenTools) {
   const [file, ...flags] = args;
   let mode: string | undefined, fingerprint: string | undefined;
+  let lang: 'zh' | 'en' | undefined;
   const overwrite: string[] = [];
   const usage = () =>
     new Error(
-      '用法：pnpm codegen <spec.json> --check | --preview | --write --confirm <指纹> [--overwrite <project:path>] [--json]',
+      '用法：pnpm codegen <spec.json> --check | --preview | --write --confirm <指纹> [--overwrite <project:path>] [--lang zh|en] [--json]',
     );
   if (!file || file.startsWith('--')) throw usage();
   for (let i = 0; i < flags.length; i++) {
@@ -20,6 +21,10 @@ export async function runCodegen(args: string[], tools: LocalCodegenTools) {
     if (['--check', '--preview', '--write'].includes(flag)) {
       if (mode) throw usage();
       mode = flag;
+    } else if (flag === '--lang') {
+      const value = flags[++i];
+      if (lang || (value !== 'zh' && value !== 'en')) throw usage();
+      lang = value;
     } else if (flag === '--confirm' || flag === '--overwrite') {
       const value = flags[++i];
       if (!value || value.startsWith('--')) throw usage();
@@ -33,9 +38,9 @@ export async function runCodegen(args: string[], tools: LocalCodegenTools) {
     throw usage();
   const spec = JSON.parse(await readFile(file, 'utf8')) as ModuleSpec;
   if (mode === '--check') return tools.call('validate_spec', { spec });
-  if (mode === '--preview') return tools.call('preview_spec', { spec });
+  if (mode === '--preview') return tools.call('preview_spec', { spec, lang });
   if (!fingerprint) throw new Error('写入必须用 --confirm 携带预览指纹');
-  return tools.call('write_spec', { spec, fingerprint, overwrite });
+  return tools.call('write_spec', { spec, fingerprint, overwrite, lang });
 }
 
 if (
@@ -49,7 +54,10 @@ if (
     console.log(
       process.argv.includes('--json')
         ? JSON.stringify(result)
-        : `代码生成结果（写入后先用 pnpm jim sync 预览登记，再核对迁移）：\n${JSON.stringify(result, null, 2)}`,
+        : process.argv.includes('--lang') &&
+            process.argv[process.argv.indexOf('--lang') + 1] === 'en'
+          ? `Generation result. Review pnpm jim sync before migrating.\n${JSON.stringify(result, null, 2)}`
+          : `代码生成结果（写入后先用 pnpm jim sync 预览登记，再核对迁移）：\n${JSON.stringify(result, null, 2)}`,
     );
     if (incompleteResult(result)) process.exitCode = 1;
   } catch (error) {

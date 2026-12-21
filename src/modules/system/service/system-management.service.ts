@@ -416,6 +416,8 @@ export class SystemRoleService extends SystemCrudService<SystemRole> {
     data: Partial<SystemRole>,
     tx: CrudTx,
   ): Promise<void> {
+    data.enabled ??= true;
+    data.customOrgIds ??= [];
     await this.validateRole(data, tx);
   }
   protected override async beforeUpdate(
