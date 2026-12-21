@@ -28,6 +28,7 @@ const cases = [
     'verify',
   ].map((name) => ['jim', name, '--apply']),
   ['jim', 'runtime', '--live'],
+  ['jim', 'reconcile', 'manifest.json'],
   ['codegen', 'test.json', '--write'],
   ['codegen-mcp', '--offline'],
   ['codegen-mcp'],

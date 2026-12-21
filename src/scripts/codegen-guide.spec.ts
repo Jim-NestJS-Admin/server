@@ -52,6 +52,27 @@ it('离线部署检查与 CLI 一致，不能把配置通过当成运行或恢�
     await request('tools/call', { name: 'inspect_deployment', arguments: {} }),
   );
   expect(result.structuredContent).toEqual(runJim(['deployment']));
+  const snapshot = {
+    complete: true,
+    scope: 'lab',
+    files: [],
+    objects: [],
+    usedBytes: 0,
+    tasks: [],
+    markers: ['a'],
+    migrations: ['m1'],
+  };
+  const comparison = JSON.parse(
+    await request('tools/call', {
+      name: 'compare_recovery',
+      arguments: { expected: snapshot, actual: snapshot },
+    }),
+  );
+  expect(comparison.structuredContent).toMatchObject({
+    valid: true,
+    status: 'match',
+    runtimeVerified: false,
+  });
   expect(result.structuredContent).toMatchObject({
     runtimeVerified: false,
     imageIdentityVerified: false,

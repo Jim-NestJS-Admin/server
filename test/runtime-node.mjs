@@ -29,6 +29,26 @@ assert.equal(loaded, role !== 'api');
 if (http) await http.listen(0, '127.0.0.1');
 const db = context.get(DataSource);
 const realtime = context.get(RealtimeService);
+// 仅在隔离的 API 子进程内暂停上传，父进程将模拟进程故障。
+if (role === 'api' && process.env.JIM_UPLOAD_STOP) {
+  const { BlobStore } =
+    await import('../dist/modules/file/storage/blob-store.js');
+  const { FileAssetService } =
+    await import('../dist/modules/file/service/file-asset.service.js');
+  const stage = process.env.JIM_UPLOAD_STOP;
+  assert(['before', 'object', 'receipt'].includes(stage));
+  const target =
+    stage === 'receipt'
+      ? context.get(FileAssetService)
+      : context.get(BlobStore);
+  const method = stage === 'receipt' ? 'insert' : 'put';
+  const original = target[method].bind(target);
+  target[method] = async (...args) => {
+    if (stage !== 'before') await original(...args);
+    process.send({ stage });
+    await new Promise(() => {});
+  };
+}
 // 仅测试子进程安装故障点。等待父进程硬终止，绝不在生产服务里读取故障开关。
 if (role === 'worker' && process.env.JIM_STOP_AT) {
   const storage = new AsyncLocalStorage();

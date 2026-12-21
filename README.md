@@ -549,3 +549,10 @@ node dist/scripts/jim.js upgrade v2.json v3.json --history history.json --audit 
 | `node test/runtime-cluster.mjs load` | 只使用含 supplier 的全量合成快照，恢复到独立测试实例。DB_NAME 和 DB_USER 必须同名，例如 jimload123_test。账号只授权该测试库。使用独立 Redis、REDIS_KEY_PREFIX=cluster-jimload123: 和私有临时目录。长测命令拒绝开发库。默认每种模式 3 轮，每轮 1800 秒，可用 `JIM_SAMPLE_ROUNDS`、`JIM_SAMPLE_SECONDS` 缩短。测试令牌寿命应覆盖一轮，独立环境每分钟 IP 限额应容纳约 1200 次请求。ms 数组依次为 P50、P95、P99。请求按固定间隔发出，吞吐仅用于同负载对照，资源合计含消费者 |
 
 构建后设置 `JIM_RECOVERY_E2E=1` 运行 `pnpm test:e2e` 可跨进程竞争审批认领。带已生成巡检模块的独立项目在同一开关下运行巡检专项，还可复验计时器竞争。常规安装无需上述测试开关。结束后停止专用服务，清理本轮临时凭据、旧版构建和隔离数据。
+
+### 双节点专项验收
+
+沿用 `.github/workflows/check.yml` 的 cluster 隔离配置。仅在一次性本机开发专库、非默认端口、专用 Redis 前缀和独立共享目录中运行。先构建、初始化并确认无其他写入方。
+
+- 上传故障实验需要空附件表和空目录。设置 `JIM_UPLOAD_LAB=1`，执行 `node test/runtime-cluster.mjs uploads`。子进程会被强制中断，等待幂等锁自然过期，预期六条记录和两个故意留下的孤立对象。仅在销毁实验环境时一并清理。
+- 送审竞争需要独立导出项目，先按设备示例登记 `asset/access`、同步菜单、授予默认租户套餐并发布流程，审批人为默认租户管理员。设置 `JIM_ACCESS_LAB=1`，执行 `node test/runtime-cluster.mjs access`。会创建临时申请人、角色和单据，交换两个 API 验证撤权与重试顺序。
