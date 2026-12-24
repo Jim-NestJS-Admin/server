@@ -93,14 +93,11 @@ export class TenantQuotaService implements FileStorageQuota {
     }
     return (await this.quota(tenantId, manager)).maxSites ?? null;
   }
-  /** AI预占事务先锁租户，再锁月度用量；套餐变化立即生效。 */
-  async aiTokenLimit(
-    tenantId: string,
-    manager: EntityManager,
-  ): Promise<number | null> {
+  /** OAuth 客户端变更与租户状态变更串行，锁定后校验租户和套餐。 */
+  async lockTenant(tenantId: string, manager: EntityManager): Promise<void> {
     if (!manager.queryRunner?.isTransactionActive)
-      throw new Error('配额检查必须在事务内');
-    return (await this.quota(tenantId, manager)).aiTokensMonthly ?? null;
+      throw new Error('租户锁必须在事务内');
+    await this.quota(tenantId, manager);
   }
   async mcpCallLimit(
     tenantId: string,

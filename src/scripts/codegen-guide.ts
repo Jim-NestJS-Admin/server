@@ -14,6 +14,7 @@ import { readiness, boundaries } from './readiness.js';
 import { projectDoctor } from './project-doctor.js';
 import { auditEvidence, auditModule } from './module-audit.js';
 import { registerLocalGuide } from './local-guide.js';
+import { registerServiceGuide } from './service-guide.js';
 import { planPipeline, pipeline } from './mcp-pipeline.js';
 import { installation, moduleTarget, syncModules } from './module-install.js';
 import { checkWorkflow, checkInput } from './workflow-check.js';
@@ -61,6 +62,7 @@ export const supplier: ModuleSpec = {
 };
 import { delivery } from './module-delivery.js';
 const guide = [
+  '业务插件先用 read_guide 读取 plugin，inspect_plugin 只检查去掉脚本及文件引用的声明。严禁代签、传包或改变运行状态。',
   'project_doctor 的 bootstrap 只检查本机 .env 中的初始化凭据，不返回值。完整 bootstrap:local 需要合规密码，迁移或菜单同步无需保留初始化密码。',
   '离线模式（--offline）用 inspect_module 规划，不能查库、预览文件或写入。确认本机数据库及生成目录，设置 NODE_ENV=development、CODEGEN_ENABLED=true，去掉 --offline 并重连后才能调用 list_tables、validate_spec、preview_spec、write_spec 等完整开发工具。',
   '用 inspect_import 或 jim import-plan 核对导入列、新增权限、previewCounts 与 recovery。错误预览按非空数据行计，校验通过按主记录计。先核实原任务状态再恢复，禁止向 MCP 传工作簿。发布前用 compare_benchmark 只读对照本机健康检查样本。',
@@ -77,6 +79,7 @@ const guide = [
 ].join('\n');
 export function registerGuide(server: McpServer, allowLive = false) {
   registerLocalGuide(server);
+  registerServiceGuide(server);
   server.registerTool(
     'compare_recovery',
     {
@@ -247,6 +250,8 @@ export function registerGuide(server: McpServer, allowLive = false) {
       '采购明细核价规格，供应商校验和入库需另行接入',
     ],
     ['inspection', 'jim-crud', '无金额的设备巡检明细审批规格'],
+    ['service', 'jim-crud', '可独立运行的包裹计算服务规格'],
+    ['module', 'jim-crud', '可独立运行的履约订单 CRUD 模块规格'],
   ] as const) {
     const file = new URL(
       '../../.agents/skills/' + skill + '/references/' + name + '.json',

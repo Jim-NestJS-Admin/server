@@ -12,968 +12,6 @@
         ],
         "type": "object"
       },
-      "AiBatchBody": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/AiSubmitBody"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "items"
-        ],
-        "type": "object"
-      },
-      "AiBatchResult": {
-        "properties": {
-          "ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "ids"
-        ],
-        "type": "object"
-      },
-      "AiConfigResult": {
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          },
-          "encryptionReady": {
-            "type": "boolean"
-          },
-          "hasPlatformKey": {
-            "type": "boolean"
-          },
-          "hasTenantKey": {
-            "type": "boolean"
-          },
-          "maxOutputTokens": {
-            "type": "number"
-          },
-          "model": {
-            "type": "string"
-          },
-          "version": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "enabled",
-          "model",
-          "maxOutputTokens",
-          "version",
-          "hasTenantKey",
-          "hasPlatformKey",
-          "encryptionReady"
-        ],
-        "type": "object"
-      },
-      "AiConfigSaveBody": {
-        "properties": {
-          "apiKey": {
-            "type": "string",
-            "writeOnly": true
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "maxOutputTokens": {
-            "type": "number"
-          },
-          "model": {
-            "type": "string"
-          },
-          "usePlatformKey": {
-            "type": "boolean"
-          },
-          "version": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "enabled",
-          "model",
-          "maxOutputTokens"
-        ],
-        "type": "object"
-      },
-      "AiReceipt": {
-        "properties": {
-          "id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "type": "object"
-      },
-      "AiReconcileBody": {
-        "properties": {
-          "charged": {
-            "type": "boolean"
-          },
-          "evidence": {
-            "description": "提供方账单或请求核对依据，不填写密钥/正文",
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "inputTokens": {
-            "type": "number"
-          },
-          "outputTokens": {
-            "type": "number"
-          },
-          "version": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "id",
-          "version",
-          "charged",
-          "inputTokens",
-          "outputTokens",
-          "evidence"
-        ],
-        "type": "object"
-      },
-      "AiReconciliationInfoBody": {
-        "properties": {
-          "id": {
-            "example": "1",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "type": "object"
-      },
-      "AiReconciliationPageBody": {
-        "properties": {
-          "eq": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/AiReconciliationPageEq"
-              }
-            ],
-            "description": "按等于筛选"
-          },
-          "keyword": {
-            "description": "搜索框，模糊匹配：evidence",
-            "maxLength": 100,
-            "type": "string"
-          },
-          "page": {
-            "default": 1,
-            "minimum": 1,
-            "type": "number"
-          },
-          "size": {
-            "default": 20,
-            "maximum": 500,
-            "minimum": 1,
-            "type": "number"
-          },
-          "sort": {
-            "items": {
-              "$ref": "#/components/schemas/AiReconciliationPageSort"
-            },
-            "maxItems": 5,
-            "type": "array"
-          },
-          "where": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/QueryGroupDto"
-              }
-            ],
-            "description": "高级查询：最多 3 层、20 个条件（契约 query.md）"
-          }
-        },
-        "type": "object"
-      },
-      "AiReconciliationPageEq": {
-        "properties": {
-          "charged": {
-            "description": "确认已计费",
-            "type": "boolean"
-          },
-          "taskId": {
-            "description": "任务编号",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "AiReconciliationPageResult": {
-        "properties": {
-          "list": {
-            "items": {
-              "$ref": "#/components/schemas/AiReconciliationRow"
-            },
-            "type": "array"
-          },
-          "page": {
-            "type": "number"
-          },
-          "size": {
-            "type": "number"
-          },
-          "total": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "list",
-          "total",
-          "page",
-          "size"
-        ],
-        "type": "object"
-      },
-      "AiReconciliationPageSort": {
-        "properties": {
-          "field": {
-            "description": "排序字段",
-            "enum": [
-              "id",
-              "createdAt",
-              "updatedAt"
-            ],
-            "type": "string"
-          },
-          "order": {
-            "enum": [
-              "asc",
-              "desc"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "field",
-          "order"
-        ],
-        "type": "object"
-      },
-      "AiReconciliationRow": {
-        "properties": {
-          "_display": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "编号字段的显示名：createdBy / updatedBy 是用户名称，orgId 是组织名称；查不到的不返回",
-            "type": "object"
-          },
-          "_fieldState": {
-            "additionalProperties": {
-              "enum": [
-                "readonly",
-                "masked",
-                "hidden"
-              ],
-              "type": "string"
-            },
-            "description": "这一行上不是「可编辑」的字段：readonly 只读、masked 值已打码、hidden 不返回（契约 field-perm.md 3.1）",
-            "type": "object"
-          },
-          "charged": {
-            "description": "确认已计费",
-            "type": "boolean"
-          },
-          "createdAt": {
-            "description": "创建时间",
-            "format": "date-time",
-            "type": "string"
-          },
-          "createdBy": {
-            "description": "创建人",
-            "nullable": true,
-            "type": "string"
-          },
-          "evidence": {
-            "description": "核对依据",
-            "type": "string"
-          },
-          "id": {
-            "description": "编号",
-            "example": "1",
-            "type": "string"
-          },
-          "inputTokens": {
-            "description": "输入Token",
-            "type": "number"
-          },
-          "orgId": {
-            "description": "所属组织（新增时取当前组织，数据权限按它过滤）",
-            "nullable": true,
-            "type": "string"
-          },
-          "outputTokens": {
-            "description": "输出Token",
-            "type": "number"
-          },
-          "taskId": {
-            "description": "任务编号",
-            "type": "string"
-          },
-          "updatedAt": {
-            "description": "修改时间",
-            "format": "date-time",
-            "type": "string"
-          },
-          "updatedBy": {
-            "description": "修改人",
-            "nullable": true,
-            "type": "string"
-          },
-          "version": {
-            "description": "版本号，修改时原样带回",
-            "type": "number"
-          }
-        },
-        "required": [
-          "id",
-          "orgId",
-          "createdBy",
-          "updatedBy",
-          "createdAt",
-          "updatedAt",
-          "version"
-        ],
-        "type": "object"
-      },
-      "AiSubmitBody": {
-        "properties": {
-          "feature": {
-            "enum": [
-              "generate",
-              "rewrite",
-              "translate"
-            ],
-            "type": "string"
-          },
-          "instruction": {
-            "type": "string"
-          },
-          "language": {
-            "type": "string"
-          },
-          "text": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "feature",
-          "text"
-        ],
-        "type": "object"
-      },
-      "AiTaskIdBody": {
-        "properties": {
-          "id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "type": "object"
-      },
-      "AiTaskInfoBody": {
-        "properties": {
-          "id": {
-            "example": "1",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "type": "object"
-      },
-      "AiTaskPageBody": {
-        "properties": {
-          "eq": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/AiTaskPageEq"
-              }
-            ],
-            "description": "按等于筛选"
-          },
-          "keyword": {
-            "description": "搜索框，模糊匹配：model、error",
-            "maxLength": 100,
-            "type": "string"
-          },
-          "page": {
-            "default": 1,
-            "minimum": 1,
-            "type": "number"
-          },
-          "size": {
-            "default": 20,
-            "maximum": 500,
-            "minimum": 1,
-            "type": "number"
-          },
-          "sort": {
-            "items": {
-              "$ref": "#/components/schemas/AiTaskPageSort"
-            },
-            "maxItems": 5,
-            "type": "array"
-          },
-          "where": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/QueryGroupDto"
-              }
-            ],
-            "description": "高级查询：最多 3 层、20 个条件（契约 query.md）"
-          }
-        },
-        "type": "object"
-      },
-      "AiTaskPageEq": {
-        "properties": {
-          "feature": {
-            "description": "功能",
-            "type": "string"
-          },
-          "model": {
-            "description": "模型",
-            "type": "string"
-          },
-          "status": {
-            "description": "状态",
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "AiTaskPageResult": {
-        "properties": {
-          "list": {
-            "items": {
-              "$ref": "#/components/schemas/AiTaskRow"
-            },
-            "type": "array"
-          },
-          "page": {
-            "type": "number"
-          },
-          "size": {
-            "type": "number"
-          },
-          "total": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "list",
-          "total",
-          "page",
-          "size"
-        ],
-        "type": "object"
-      },
-      "AiTaskPageSort": {
-        "properties": {
-          "field": {
-            "description": "排序字段",
-            "enum": [
-              "id",
-              "createdAt",
-              "updatedAt"
-            ],
-            "type": "string"
-          },
-          "order": {
-            "enum": [
-              "asc",
-              "desc"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "field",
-          "order"
-        ],
-        "type": "object"
-      },
-      "AiTaskResult": {
-        "properties": {
-          "error": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "queued",
-              "running",
-              "succeeded",
-              "failed",
-              "uncertain"
-            ],
-            "type": "string"
-          },
-          "text": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "status",
-          "text",
-          "error"
-        ],
-        "type": "object"
-      },
-      "AiTaskRow": {
-        "properties": {
-          "_display": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "编号字段的显示名：createdBy / updatedBy 是用户名称，orgId 是组织名称；查不到的不返回",
-            "type": "object"
-          },
-          "_fieldState": {
-            "additionalProperties": {
-              "enum": [
-                "readonly",
-                "masked",
-                "hidden"
-              ],
-              "type": "string"
-            },
-            "description": "这一行上不是「可编辑」的字段：readonly 只读、masked 值已打码、hidden 不返回（契约 field-perm.md 3.1）",
-            "type": "object"
-          },
-          "createdAt": {
-            "description": "创建时间",
-            "format": "date-time",
-            "type": "string"
-          },
-          "createdBy": {
-            "description": "创建人",
-            "nullable": true,
-            "type": "string"
-          },
-          "durationMs": {
-            "description": "耗时毫秒",
-            "type": "number"
-          },
-          "error": {
-            "description": "错误说明",
-            "type": "string"
-          },
-          "feature": {
-            "description": "功能",
-            "type": "string"
-          },
-          "id": {
-            "description": "编号",
-            "example": "1",
-            "type": "string"
-          },
-          "inputTokens": {
-            "description": "输入Token",
-            "type": "number"
-          },
-          "model": {
-            "description": "模型",
-            "type": "string"
-          },
-          "orgId": {
-            "description": "所属组织（新增时取当前组织，数据权限按它过滤）",
-            "nullable": true,
-            "type": "string"
-          },
-          "outputTokens": {
-            "description": "输出Token",
-            "type": "number"
-          },
-          "reservedTokens": {
-            "description": "预占Token",
-            "type": "string"
-          },
-          "status": {
-            "description": "状态",
-            "type": "string"
-          },
-          "templateRevision": {
-            "description": "模板修订",
-            "type": "number"
-          },
-          "updatedAt": {
-            "description": "修改时间",
-            "format": "date-time",
-            "type": "string"
-          },
-          "updatedBy": {
-            "description": "修改人",
-            "nullable": true,
-            "type": "string"
-          },
-          "version": {
-            "description": "版本号，修改时原样带回",
-            "type": "number"
-          }
-        },
-        "required": [
-          "id",
-          "orgId",
-          "createdBy",
-          "updatedBy",
-          "createdAt",
-          "updatedAt",
-          "version"
-        ],
-        "type": "object"
-      },
-      "AiTemplateChoice": {
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "content": {
-            "type": "string"
-          },
-          "revision": {
-            "type": "number"
-          },
-          "tenantRevision": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "code",
-          "content",
-          "revision",
-          "tenantRevision"
-        ],
-        "type": "object"
-      },
-      "AiTemplateInfoBody": {
-        "properties": {
-          "id": {
-            "example": "1",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "type": "object"
-      },
-      "AiTemplatePageBody": {
-        "properties": {
-          "eq": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/AiTemplatePageEq"
-              }
-            ],
-            "description": "按等于筛选"
-          },
-          "keyword": {
-            "description": "搜索框，模糊匹配：code、content",
-            "maxLength": 100,
-            "type": "string"
-          },
-          "page": {
-            "default": 1,
-            "minimum": 1,
-            "type": "number"
-          },
-          "size": {
-            "default": 20,
-            "maximum": 500,
-            "minimum": 1,
-            "type": "number"
-          },
-          "sort": {
-            "items": {
-              "$ref": "#/components/schemas/AiTemplatePageSort"
-            },
-            "maxItems": 5,
-            "type": "array"
-          },
-          "where": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/QueryGroupDto"
-              }
-            ],
-            "description": "高级查询：最多 3 层、20 个条件（契约 query.md）"
-          }
-        },
-        "type": "object"
-      },
-      "AiTemplatePageEq": {
-        "properties": {
-          "code": {
-            "description": "功能",
-            "type": "string"
-          },
-          "revision": {
-            "description": "修订",
-            "type": "number"
-          }
-        },
-        "type": "object"
-      },
-      "AiTemplatePageResult": {
-        "properties": {
-          "list": {
-            "items": {
-              "$ref": "#/components/schemas/AiTemplateRow"
-            },
-            "type": "array"
-          },
-          "page": {
-            "type": "number"
-          },
-          "size": {
-            "type": "number"
-          },
-          "total": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "list",
-          "total",
-          "page",
-          "size"
-        ],
-        "type": "object"
-      },
-      "AiTemplatePageSort": {
-        "properties": {
-          "field": {
-            "description": "排序字段",
-            "enum": [
-              "id",
-              "createdAt",
-              "updatedAt"
-            ],
-            "type": "string"
-          },
-          "order": {
-            "enum": [
-              "asc",
-              "desc"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "field",
-          "order"
-        ],
-        "type": "object"
-      },
-      "AiTemplateRow": {
-        "properties": {
-          "_display": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "编号字段的显示名：createdBy / updatedBy 是用户名称，orgId 是组织名称；查不到的不返回",
-            "type": "object"
-          },
-          "_fieldState": {
-            "additionalProperties": {
-              "enum": [
-                "readonly",
-                "masked",
-                "hidden"
-              ],
-              "type": "string"
-            },
-            "description": "这一行上不是「可编辑」的字段：readonly 只读、masked 值已打码、hidden 不返回（契约 field-perm.md 3.1）",
-            "type": "object"
-          },
-          "code": {
-            "description": "功能",
-            "type": "string"
-          },
-          "content": {
-            "description": "提示词",
-            "type": "string"
-          },
-          "createdAt": {
-            "description": "创建时间",
-            "format": "date-time",
-            "type": "string"
-          },
-          "createdBy": {
-            "description": "创建人",
-            "nullable": true,
-            "type": "string"
-          },
-          "id": {
-            "description": "编号",
-            "example": "1",
-            "type": "string"
-          },
-          "orgId": {
-            "description": "所属组织（新增时取当前组织，数据权限按它过滤）",
-            "nullable": true,
-            "type": "string"
-          },
-          "revision": {
-            "description": "修订",
-            "type": "number"
-          },
-          "updatedAt": {
-            "description": "修改时间",
-            "format": "date-time",
-            "type": "string"
-          },
-          "updatedBy": {
-            "description": "修改人",
-            "nullable": true,
-            "type": "string"
-          },
-          "version": {
-            "description": "版本号，修改时原样带回",
-            "type": "number"
-          }
-        },
-        "required": [
-          "id",
-          "orgId",
-          "createdBy",
-          "updatedBy",
-          "createdAt",
-          "updatedAt",
-          "version"
-        ],
-        "type": "object"
-      },
-      "AiTemplateSaveBody": {
-        "properties": {
-          "code": {
-            "enum": [
-              "generate",
-              "rewrite",
-              "translate"
-            ],
-            "type": "string"
-          },
-          "content": {
-            "type": "string"
-          },
-          "revision": {
-            "description": "本租户最新修订号；无覆盖时为0",
-            "type": "number"
-          }
-        },
-        "required": [
-          "code",
-          "content",
-          "revision"
-        ],
-        "type": "object"
-      },
-      "AiTemplatesResult": {
-        "properties": {
-          "list": {
-            "items": {
-              "$ref": "#/components/schemas/AiTemplateChoice"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "list"
-        ],
-        "type": "object"
-      },
-      "AiUncertainItem": {
-        "properties": {
-          "createdAt": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "model": {
-            "type": "string"
-          },
-          "reservedTokens": {
-            "type": "string"
-          },
-          "version": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "id",
-          "version",
-          "model",
-          "reservedTokens",
-          "createdAt"
-        ],
-        "type": "object"
-      },
-      "AiUncertainResult": {
-        "properties": {
-          "list": {
-            "items": {
-              "$ref": "#/components/schemas/AiUncertainItem"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "list"
-        ],
-        "type": "object"
-      },
-      "AiUsageResult": {
-        "properties": {
-          "limit": {
-            "nullable": true,
-            "type": "number"
-          },
-          "month": {
-            "type": "string"
-          },
-          "reservedTokens": {
-            "type": "string"
-          },
-          "usedTokens": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "month",
-          "usedTokens",
-          "reservedTokens",
-          "limit"
-        ],
-        "type": "object"
-      },
       "ApiErrorBody": {
         "properties": {
           "code": {
@@ -4427,6 +3465,58 @@
         },
         "type": "object"
       },
+      "DashboardRange": {
+        "properties": {
+          "end": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "number"
+          },
+          "start": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "offset"
+        ],
+        "type": "object"
+      },
+      "DashboardSeries": {
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "daily": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "ranking": {
+            "items": {
+              "$ref": "#/components/schemas/Rank"
+            },
+            "type": "array"
+          },
+          "today": {
+            "type": "number"
+          },
+          "yesterday": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "available",
+          "today",
+          "yesterday",
+          "daily",
+          "ranking"
+        ],
+        "type": "object"
+      },
       "DelegationBody": {
         "properties": {
           "delegateId": {
@@ -6877,6 +5967,46 @@
         },
         "required": [
           "designer"
+        ],
+        "type": "object"
+      },
+      "InstalledPlugin": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "packages": {
+            "items": {
+              "$ref": "#/components/schemas/PluginArtifact"
+            },
+            "type": "array"
+          },
+          "previous": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "absent",
+              "installed",
+              "running",
+              "fault"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "version",
+          "previous",
+          "state",
+          "packages"
         ],
         "type": "object"
       },
@@ -12006,6 +11136,147 @@
         },
         "type": "object"
       },
+      "PluginArtifact": {
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/PluginManifest"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "digest",
+          "manifest"
+        ],
+        "type": "object"
+      },
+      "PluginExport": {
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename",
+          "content"
+        ],
+        "type": "object"
+      },
+      "PluginField": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "string",
+              "integer",
+              "boolean"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "type",
+          "required"
+        ],
+        "type": "object"
+      },
+      "PluginInventory": {
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InstalledPlugin"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "configured",
+          "items"
+        ],
+        "type": "object"
+      },
+      "PluginManifest": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "resources": {
+            "items": {
+              "$ref": "#/components/schemas/PluginResource"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "version",
+          "resources"
+        ],
+        "type": "object"
+      },
+      "PluginResource": {
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/PluginField"
+            },
+            "type": "array"
+          },
+          "key": {
+            "type": "string"
+          },
+          "page": {
+            "type": "string"
+          },
+          "search": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          },
+          "validate": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "fields",
+          "search"
+        ],
+        "type": "object"
+      },
       "PluginSummary": {
         "properties": {
           "blocked": {
@@ -12084,6 +11355,37 @@
           "blocked",
           "permissions",
           "dictionaries"
+        ],
+        "type": "object"
+      },
+      "PluginTarget": {
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "digest"
+        ],
+        "type": "object"
+      },
+      "PluginUpload": {
+        "properties": {
+          "content": {
+            "maxLength": 716800,
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
         ],
         "type": "object"
       },
@@ -12879,6 +12181,21 @@
         ],
         "type": "object"
       },
+      "Rank": {
+        "properties": {
+          "count": {
+            "type": "number"
+          },
+          "resource": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource",
+          "count"
+        ],
+        "type": "object"
+      },
       "RealtimeConfig": {
         "properties": {
           "approvals": {
@@ -13282,8 +12599,16 @@
       },
       "RuntimeSnapshot": {
         "properties": {
+          "cpuPercent": {
+            "nullable": true,
+            "type": "number"
+          },
           "database": {
             "type": "boolean"
+          },
+          "diskPercent": {
+            "nullable": true,
+            "type": "number"
           },
           "elapsedMs": {
             "type": "number"
@@ -13292,6 +12617,9 @@
             "type": "number"
           },
           "heapUsedBytes": {
+            "type": "number"
+          },
+          "memoryPercent": {
             "type": "number"
           },
           "redis": {
@@ -13303,11 +12631,21 @@
           "sampledAt": {
             "type": "string"
           },
+          "services": {
+            "items": {
+              "$ref": "#/components/schemas/ServiceSnapshot"
+            },
+            "type": "array"
+          },
           "uptimeSeconds": {
             "type": "number"
           }
         },
         "required": [
+          "cpuPercent",
+          "diskPercent",
+          "memoryPercent",
+          "services",
           "sampledAt",
           "uptimeSeconds",
           "rssBytes",
@@ -13509,6 +12847,61 @@
           "ordinal",
           "clamp",
           "cron"
+        ],
+        "type": "object"
+      },
+      "ServiceSnapshot": {
+        "properties": {
+          "active": {
+            "type": "string"
+          },
+          "calls": {
+            "type": "number"
+          },
+          "contract": {
+            "type": "string"
+          },
+          "fallback": {
+            "type": "boolean"
+          },
+          "inFlight": {
+            "type": "number"
+          },
+          "kind": {
+            "enum": [
+              "service",
+              "module"
+            ],
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "local",
+              "remote"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "writesBlocked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "writesBlocked",
+          "name",
+          "version",
+          "contract",
+          "active",
+          "mode",
+          "fallback",
+          "calls",
+          "inFlight"
         ],
         "type": "object"
       },
@@ -14097,6 +13490,10 @@
             },
             "type": "array"
           },
+          "moduleEnabled": {
+            "description": "生成可独立部署、共享数据库的业务模块，默认关闭",
+            "type": "boolean"
+          },
           "reviewFields": {
             "items": {
               "type": "string"
@@ -14107,6 +13504,10 @@
             "$ref": "#/components/schemas/SpecReviewLines"
           },
           "scopeEnabled": {
+            "type": "boolean"
+          },
+          "serviceEnabled": {
+            "description": "生成可独立运行的纯计算服务和带权限的试算接口，默认关闭",
             "type": "boolean"
           }
         },
@@ -20727,11 +20128,6 @@
       },
       "TenantQuotas": {
         "properties": {
-          "aiTokensMonthly": {
-            "default": null,
-            "nullable": true,
-            "type": "number"
-          },
           "maxSites": {
             "default": null,
             "nullable": true,
@@ -20757,7 +20153,6 @@
           "maxUsers",
           "storageMb",
           "maxSites",
-          "aiTokensMonthly",
           "mcpCallsMonthly"
         ],
         "type": "object"
@@ -20909,6 +20304,99 @@
           "email",
           "phone",
           "bio"
+        ],
+        "type": "object"
+      },
+      "UploadPolicyInfo": {
+        "properties": {
+          "extensions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "maxMiB": {
+            "type": "number"
+          },
+          "supported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "maxMiB",
+          "extensions",
+          "supported"
+        ],
+        "type": "object"
+      },
+      "UploadPolicySaveBody": {
+        "properties": {
+          "extensions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "maxMiB": {
+            "maximum": 1024,
+            "minimum": 1,
+            "type": "number"
+          }
+        },
+        "required": [
+          "maxMiB",
+          "extensions"
+        ],
+        "type": "object"
+      },
+      "UploadProgress": {
+        "properties": {
+          "offset": {
+            "type": "number"
+          },
+          "partSize": {
+            "type": "number"
+          },
+          "uploadId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "uploadId",
+          "offset",
+          "partSize"
+        ],
+        "type": "object"
+      },
+      "UploadSession": {
+        "properties": {
+          "uploadId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "uploadId"
+        ],
+        "type": "object"
+      },
+      "UploadStart": {
+        "properties": {
+          "bytes": {
+            "type": "number"
+          },
+          "extension": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha256",
+          "bytes"
         ],
         "type": "object"
       },
@@ -23396,1129 +22884,10 @@
     "contact": {},
     "description": "后台、APP、网站、开放接口。统一响应格式：{ code, data, message }，code 为 1000 表示成功。",
     "title": "jim-nestjs-admin 接口",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "openapi": "3.0.0",
   "paths": {
-    "/admin/ai/config": {
-      "get": {
-        "operationId": "aiConfigRead",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        1000
-                      ],
-                      "type": "integer"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/AiConfigResult"
-                    },
-                    "message": {
-                      "example": "ok",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "data",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "读取AI配置状态（无密钥）",
-        "tags": [
-          "AiConfig"
-        ],
-        "x-permission": {
-          "code": "ai:config:info",
-          "risk": "normal"
-        }
-      }
-    },
-    "/admin/ai/config/save": {
-      "post": {
-        "operationId": "aiConfigSave",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AiConfigSaveBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        1000
-                      ],
-                      "type": "integer"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/AiReceipt"
-                    },
-                    "message": {
-                      "example": "ok",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "data",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "保存AI配置与加密密钥",
-        "tags": [
-          "AiConfig"
-        ],
-        "x-permission": {
-          "code": "ai:config:update",
-          "risk": "high"
-        }
-      }
-    },
-    "/admin/ai/reconciliation/info": {
-      "post": {
-        "operationId": "aiReconciliationInfo",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AiReconciliationInfoBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        1000
-                      ],
-                      "type": "integer"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/AiReconciliationRow"
-                    },
-                    "message": {
-                      "example": "ok",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "data",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            },
-            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            },
-            "description": "4004：数据不存在或无权访问"
-          }
-        },
-        "summary": "AI账单核对记录详情",
-        "tags": [
-          "ai/reconciliation AI账单核对记录"
-        ],
-        "x-permission": {
-          "code": "ai:reconciliation:info",
-          "risk": "normal"
-        }
-      }
-    },
-    "/admin/ai/reconciliation/page": {
-      "post": {
-        "operationId": "aiReconciliationPage",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AiReconciliationPageBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        1000
-                      ],
-                      "type": "integer"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/AiReconciliationPageResult"
-                    },
-                    "message": {
-                      "example": "ok",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "data",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            },
-            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
-          }
-        },
-        "summary": "AI账单核对记录分页列表",
-        "tags": [
-          "ai/reconciliation AI账单核对记录"
-        ],
-        "x-permission": {
-          "code": "ai:reconciliation:page",
-          "risk": "normal"
-        }
-      }
-    },
-    "/admin/ai/reconciliation/schema": {
-      "get": {
-        "operationId": "aiReconciliationSchema",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        1000
-                      ],
-                      "type": "integer"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/CrudSchema"
-                    },
-                    "message": {
-                      "example": "ok",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "data",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "AI账单核对记录页面描述",
-        "tags": [
-          "ai/reconciliation AI账单核对记录"
-        ],
-        "x-permission": {
-          "code": "ai:reconciliation:page",
-          "risk": "normal"
-        }
-      }
-    },
-    "/admin/ai/reconciliation/settle": {
-      "post": {
-        "operationId": "aiReconcile",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AiReconcileBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        1000
-                      ],
-                      "type": "integer"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/AiReceipt"
-                    },
-                    "message": {
-                      "example": "ok",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "data",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "依据提供方账单结算或释放不确定预占",
-        "tags": [
-          "ai/reconciliation AI账单核对记录"
-        ],
-        "x-permission": {
-          "code": "ai:reconciliation:update",
-          "risk": "high"
-        }
-      }
-    },
-    "/admin/ai/reconciliation/uncertain": {
-      "get": {
-        "operationId": "aiUncertainTasks",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        1000
-                      ],
-                      "type": "integer"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/AiUncertainResult"
-                    },
-                    "message": {
-                      "example": "ok",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "data",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "待核对任务（不含正文）",
-        "tags": [
-          "ai/reconciliation AI账单核对记录"
-        ],
-        "x-permission": {
-          "code": "ai:reconciliation:page",
-          "risk": "normal"
-        }
-      }
-    },
-    "/admin/ai/task/batch": {
-      "post": {
-        "operationId": "aiTaskBatch",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AiBatchBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        1000
-                      ],
-                      "type": "integer"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/AiBatchResult"
-                    },
-                    "message": {
-                      "example": "ok",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "data",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "批量创建AI草稿任务（最多20项，同事务预占）",
-        "tags": [
-          "ai/task 我的AI任务"
-        ],
-        "x-permission": {
-          "code": "ai:task:add",
-          "risk": "normal"
-        }
-      }
-    },
-    "/admin/ai/task/events": {
-      "get": {
-        "operationId": "aiTaskEvents",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "text/event-stream": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "鉴权SSE草稿快照，断开不取消已入队任务",
-        "tags": [
-          "ai/task 我的AI任务"
-        ],
-        "x-permission": {
-          "code": "ai:task:info",
-          "risk": "normal"
-        }
-      }
-    },
-    "/admin/ai/task/info": {
-      "post": {
-        "operationId": "aiTaskInfo",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AiTaskInfoBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        1000
-                      ],
-                      "type": "integer"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/AiTaskRow"
-                    },
-                    "message": {
-                      "example": "ok",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "data",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            },
-            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            },
-            "description": "4004：数据不存在或无权访问"
-          }
-        },
-        "summary": "我的AI任务详情",
-        "tags": [
-          "ai/task 我的AI任务"
-        ],
-        "x-permission": {
-          "code": "ai:task:info",
-          "risk": "normal"
-        }
-      }
-    },
-    "/admin/ai/task/page": {
-      "post": {
-        "operationId": "aiTaskPage",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AiTaskPageBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        1000
-                      ],
-                      "type": "integer"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/AiTaskPageResult"
-                    },
-                    "message": {
-                      "example": "ok",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "data",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            },
-            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
-          }
-        },
-        "summary": "我的AI任务分页列表",
-        "tags": [
-          "ai/task 我的AI任务"
-        ],
-        "x-permission": {
-          "code": "ai:task:page",
-          "risk": "normal"
-        }
-      }
-    },
-    "/admin/ai/task/result": {
-      "post": {
-        "operationId": "aiTaskResult",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AiTaskIdBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        1000
-                      ],
-                      "type": "integer"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/AiTaskResult"
-                    },
-                    "message": {
-                      "example": "ok",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "data",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "读取本人当前组织的AI草稿",
-        "tags": [
-          "ai/task 我的AI任务"
-        ],
-        "x-permission": {
-          "code": "ai:task:info",
-          "risk": "normal"
-        }
-      }
-    },
-    "/admin/ai/task/schema": {
-      "get": {
-        "operationId": "aiTaskSchema",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        1000
-                      ],
-                      "type": "integer"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/CrudSchema"
-                    },
-                    "message": {
-                      "example": "ok",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "data",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "我的AI任务页面描述",
-        "tags": [
-          "ai/task 我的AI任务"
-        ],
-        "x-permission": {
-          "code": "ai:task:page",
-          "risk": "normal"
-        }
-      }
-    },
-    "/admin/ai/task/submit": {
-      "post": {
-        "operationId": "aiTaskSubmit",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AiSubmitBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        1000
-                      ],
-                      "type": "integer"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/AiReceipt"
-                    },
-                    "message": {
-                      "example": "ok",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "data",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "生成AI草稿任务（只返回编号）",
-        "tags": [
-          "ai/task 我的AI任务"
-        ],
-        "x-permission": {
-          "code": "ai:task:add",
-          "risk": "normal"
-        }
-      }
-    },
-    "/admin/ai/task/usage": {
-      "get": {
-        "operationId": "aiUsage",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        1000
-                      ],
-                      "type": "integer"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/AiUsageResult"
-                    },
-                    "message": {
-                      "example": "ok",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "data",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "租户本月UTC Token用量与预占",
-        "tags": [
-          "ai/task 我的AI任务"
-        ],
-        "x-permission": {
-          "code": "ai:task:page",
-          "risk": "normal"
-        }
-      }
-    },
-    "/admin/ai/template/available": {
-      "get": {
-        "operationId": "aiTemplatesAvailable",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        1000
-                      ],
-                      "type": "integer"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/AiTemplatesResult"
-                    },
-                    "message": {
-                      "example": "ok",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "data",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "平台默认模板与本租户覆盖",
-        "tags": [
-          "ai/template AI模板历史"
-        ],
-        "x-permission": {
-          "code": "ai:template:page",
-          "risk": "normal"
-        }
-      }
-    },
-    "/admin/ai/template/info": {
-      "post": {
-        "operationId": "aiTemplateInfo",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AiTemplateInfoBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        1000
-                      ],
-                      "type": "integer"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/AiTemplateRow"
-                    },
-                    "message": {
-                      "example": "ok",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "data",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            },
-            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            },
-            "description": "4004：数据不存在或无权访问"
-          }
-        },
-        "summary": "AI模板历史详情",
-        "tags": [
-          "ai/template AI模板历史"
-        ],
-        "x-permission": {
-          "code": "ai:template:info",
-          "risk": "normal"
-        }
-      }
-    },
-    "/admin/ai/template/page": {
-      "post": {
-        "operationId": "aiTemplatePage",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AiTemplatePageBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        1000
-                      ],
-                      "type": "integer"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/AiTemplatePageResult"
-                    },
-                    "message": {
-                      "example": "ok",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "data",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            },
-            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
-          }
-        },
-        "summary": "AI模板历史分页列表",
-        "tags": [
-          "ai/template AI模板历史"
-        ],
-        "x-permission": {
-          "code": "ai:template:page",
-          "risk": "normal"
-        }
-      }
-    },
-    "/admin/ai/template/save": {
-      "post": {
-        "operationId": "aiTemplateSave",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AiTemplateSaveBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        1000
-                      ],
-                      "type": "integer"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/AiReceipt"
-                    },
-                    "message": {
-                      "example": "ok",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "data",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "新增不可变模板修订",
-        "tags": [
-          "ai/template AI模板历史"
-        ],
-        "x-permission": {
-          "code": "ai:template:add",
-          "risk": "normal"
-        }
-      }
-    },
-    "/admin/ai/template/schema": {
-      "get": {
-        "operationId": "aiTemplateSchema",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "code": {
-                      "enum": [
-                        1000
-                      ],
-                      "type": "integer"
-                    },
-                    "data": {
-                      "$ref": "#/components/schemas/CrudSchema"
-                    },
-                    "message": {
-                      "example": "ok",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "code",
-                    "data",
-                    "message"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": ""
-          }
-        },
-        "summary": "AI模板历史页面描述",
-        "tags": [
-          "ai/template AI模板历史"
-        ],
-        "x-permission": {
-          "code": "ai:template:page",
-          "risk": "normal"
-        }
-      }
-    },
     "/admin/auth/captcha": {
       "get": {
         "description": "字母数字验证码，2 分钟有效，只能用一次（答错也作废，要重新获取）；account 传用户输入的账号",
@@ -27167,6 +25536,97 @@
         }
       }
     },
+    "/admin/dev/codegen/export-plugin": {
+      "post": {
+        "operationId": "devCodegenExportPlugin",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpecBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PluginExport"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4000：参数有误、唯一冲突等，字段错误在 data.errors"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4001：没有登录、访问令牌无效或会话已失效"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            },
+            "description": "4003：没有权限"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "导出未签名的插件声明，不写入工程或读取业务数据",
+        "tags": [
+          "dev 代码生成"
+        ],
+        "x-permission": {
+          "code": "dev:codegen:save",
+          "risk": "normal"
+        }
+      }
+    },
     "/admin/dev/codegen/field-types": {
       "post": {
         "operationId": "devCodegenFieldTypes",
@@ -29353,6 +27813,341 @@
         }
       }
     },
+    "/admin/file/asset/upload-cancel": {
+      "post": {
+        "operationId": "fileUploadCancel",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadSession"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/UploadSession"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "清理尚未提交的上传分片",
+        "tags": [
+          "文件"
+        ],
+        "x-permission": {
+          "code": "file:asset:upload",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/file/asset/upload-finish": {
+      "post": {
+        "operationId": "fileUploadFinish",
+        "parameters": [
+          {
+            "description": "与 uploadId 一致",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadSession"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/FileReceipt"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "校验合并分片并保存私有文件",
+        "tags": [
+          "文件"
+        ],
+        "x-permission": {
+          "code": "file:asset:upload",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/file/asset/upload-part": {
+      "post": {
+        "operationId": "fileUploadPart",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "uploadId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "checksum",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/UploadProgress"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "校验并追加文件分片",
+        "tags": [
+          "文件"
+        ],
+        "x-permission": {
+          "code": "file:asset:upload",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/file/asset/upload-policy": {
+      "get": {
+        "operationId": "fileUploadPolicy",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/UploadPolicyInfo"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "查询当前租户允许上传的文件类型和大小",
+        "tags": [
+          "UploadPolicy"
+        ],
+        "x-permission": {
+          "code": "file:asset:upload",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/file/asset/upload-start": {
+      "post": {
+        "operationId": "fileUploadStart",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/UploadProgress"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "开始或恢复同一文件的上传",
+        "tags": [
+          "文件"
+        ],
+        "x-permission": {
+          "code": "file:asset:upload",
+          "risk": "normal"
+        }
+      }
+    },
     "/admin/file/storage": {
       "get": {
         "operationId": "fileStorageInfo",
@@ -29448,6 +28243,106 @@
         "summary": "切换当前租户新文件的存储位置",
         "tags": [
           "FileStorage"
+        ],
+        "x-permission": {
+          "code": "file:storage:update",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/file/storage/upload-policy": {
+      "get": {
+        "operationId": "fileStoragePolicy",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/UploadPolicyInfo"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "读取当前租户上传策略",
+        "tags": [
+          "StoragePolicy"
+        ],
+        "x-permission": {
+          "code": "file:storage:info",
+          "risk": "normal"
+        }
+      },
+      "post": {
+        "operationId": "fileUploadPolicySave",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadPolicySaveBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/UploadPolicyInfo"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "更新当前租户上传策略",
+        "tags": [
+          "StoragePolicy"
         ],
         "x-permission": {
           "code": "file:storage:update",
@@ -35472,6 +34367,444 @@
         }
       }
     },
+    "/admin/platform/plugins/disable": {
+      "post": {
+        "operationId": "platformPluginsDisable",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginTarget"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PluginInventory"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "停用插件",
+        "tags": [
+          "PlatformPlugins"
+        ],
+        "x-permission": {
+          "code": "platform:plugins:disable",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/platform/plugins/enable": {
+      "post": {
+        "operationId": "platformPluginsEnable",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginTarget"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PluginInventory"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "启用插件",
+        "tags": [
+          "PlatformPlugins"
+        ],
+        "x-permission": {
+          "code": "platform:plugins:enable",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/platform/plugins/install": {
+      "post": {
+        "operationId": "platformPluginsInstall",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginTarget"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PluginInventory"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "安装插件",
+        "tags": [
+          "PlatformPlugins"
+        ],
+        "x-permission": {
+          "code": "platform:plugins:install",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/platform/plugins/list": {
+      "get": {
+        "operationId": "platformPluginsList",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PluginInventory"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "查看签名插件和安装状态",
+        "tags": [
+          "PlatformPlugins"
+        ],
+        "x-permission": {
+          "code": "platform:plugins:list",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/platform/plugins/rollback": {
+      "post": {
+        "operationId": "platformPluginsRollback",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginTarget"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PluginInventory"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "回滚插件",
+        "tags": [
+          "PlatformPlugins"
+        ],
+        "x-permission": {
+          "code": "platform:plugins:rollback",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/platform/plugins/uninstall": {
+      "post": {
+        "operationId": "platformPluginsUninstall",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginTarget"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PluginInventory"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "卸载插件",
+        "tags": [
+          "PlatformPlugins"
+        ],
+        "x-permission": {
+          "code": "platform:plugins:uninstall",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/platform/plugins/upgrade": {
+      "post": {
+        "operationId": "platformPluginsUpgrade",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginTarget"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PluginInventory"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "在线升级插件",
+        "tags": [
+          "PlatformPlugins"
+        ],
+        "x-permission": {
+          "code": "platform:plugins:upgrade",
+          "risk": "high"
+        }
+      }
+    },
+    "/admin/platform/plugins/upload": {
+      "post": {
+        "operationId": "platformPluginsUpload",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginUpload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PluginInventory"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "验签并暂存插件包",
+        "tags": [
+          "PlatformPlugins"
+        ],
+        "x-permission": {
+          "code": "platform:plugins:upload",
+          "risk": "high"
+        }
+      }
+    },
     "/admin/platform/realtime/info": {
       "get": {
         "operationId": "platformRealtimeInfo",
@@ -36249,6 +35582,84 @@
           "code": "platform:tenant:info",
           "risk": "normal"
         }
+      }
+    },
+    "/admin/plugin/{id}/{resource}/{action}": {
+      "post": {
+        "operationId": "pluginResourceExecute",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "resource",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "按当前插件资源权限调用已启用的业务接口",
+        "tags": [
+          "PluginResource"
+        ]
       }
     },
     "/admin/purchasing/supplier/add": {
@@ -40893,6 +40304,62 @@
         }
       }
     },
+    "/admin/system/login-log/dashboard": {
+      "post": {
+        "operationId": "systemLoginDashboard",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardRange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/DashboardSeries"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "工作台按日汇总登录人数",
+        "tags": [
+          "system/login-log 登录日志"
+        ],
+        "x-permission": {
+          "code": "system:login-log:page",
+          "risk": "normal"
+        }
+      }
+    },
     "/admin/system/login-log/export": {
       "post": {
         "operationId": "systemLoginLogExport",
@@ -41675,6 +41142,62 @@
         ],
         "x-permission": {
           "code": "system:menu:update",
+          "risk": "normal"
+        }
+      }
+    },
+    "/admin/system/operation-log/dashboard": {
+      "post": {
+        "operationId": "systemOperationDashboard",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardRange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        1000
+                      ],
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/DashboardSeries"
+                    },
+                    "message": {
+                      "example": "ok",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "data",
+                    "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "summary": "工作台按日汇总操作与资源排行",
+        "tags": [
+          "system/operation-log 操作日志"
+        ],
+        "x-permission": {
+          "code": "system:operation-log:page",
           "risk": "normal"
         }
       }
@@ -51436,32 +50959,6 @@
   "tags": [],
   "x-oauth-scopes": [
     {
-      "code": "ai:read",
-      "permissions": [
-        "ai:config:info",
-        "ai:reconciliation:info",
-        "ai:reconciliation:page",
-        "ai:task:info",
-        "ai:task:page",
-        "ai:template:info",
-        "ai:template:page"
-      ]
-    },
-    {
-      "code": "ai:risk",
-      "permissions": [
-        "ai:config:update",
-        "ai:reconciliation:update"
-      ]
-    },
-    {
-      "code": "ai:write",
-      "permissions": [
-        "ai:task:add",
-        "ai:template:add"
-      ]
-    },
-    {
       "code": "cms:write",
       "permissions": [
         "cms:channel:add",
@@ -51832,9 +51329,6 @@
     }
   ],
   "x-scopes": [
-    "ai:read",
-    "ai:risk",
-    "ai:write",
     "cms:write",
     "cms:risk",
     "cms:read",

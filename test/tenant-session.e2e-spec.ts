@@ -1,3 +1,7 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { ConfigService } from '@nestjs/config';
+import { vi } from 'vitest';
+import { SocialLoginAdapter } from '../src/modules/integration/service/social-login-adapter.js';
 import { assertTestDatabase } from './support/test-database.js';
 import { Get, Injectable, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -124,6 +128,8 @@ describe('T32 真实多租户认证和权限失效', () => {
   beforeEach(async () => {
     assertTestDatabase(ds.options.database, process.env.DB_NAME);
     for (const table of [
+      'sys_social_login_link',
+      'sys_social_login_app',
       'sys_user_role',
       'sys_user_supervisor',
       'sys_user',
@@ -214,6 +220,114 @@ describe('T32 真实多租户认证和权限失效', () => {
       );
   });
 
+  it('platform 企业微信扫码仅登录本人显式绑定的账号，隔离业务租户并拒绝重放', async () => {
+    const config = app.get(ConfigService);
+    const oldOrigins = config.get('AUTH_ADMIN_ORIGINS');
+    const oldKey = config.get('INTEGRATION_MASTER_KEY');
+    const site = 'https://admin.example';
+    const { token } = await signIn('platform');
+    const adapter = app.get(SocialLoginAdapter);
+    const verify = vi.spyOn(adapter, 'verify').mockResolvedValue(undefined);
+    const identity = vi
+      .spyOn(adapter, 'identity')
+      .mockResolvedValue(randomUUID());
+    const save = (platform: string, address = site) =>
+      authPost('social/config/save', token, {
+        platform,
+        origin: address,
+        enabled: true,
+        companyId: 'test-corp',
+        clientId: '1234',
+        secret: randomUUID(),
+      }).set('Idempotency-Key', randomUUID());
+    const start = async (flow: 'binding' | 'login') => {
+      const req = http()
+        .post('/admin/social/' + flow + '/start')
+        .set('Origin', site)
+        .set('X-Tenant-Code', 'platform')
+        .set('Idempotency-Key', randomUUID());
+      if (flow === 'binding') bearer(req, token);
+      const result = await req
+        .send({ platform: 'wecom', embedded: false })
+        .expect(200);
+      const url = new URL(result.body.data.url);
+      expect(url.host).toBe('open.work.weixin.qq.com');
+      expect(url.searchParams.get('agentid')).toBe('1234');
+      expect(url.searchParams.get('redirect_uri')).toBe(
+        site + '/?social=wecom&flow=' + (flow === 'binding' ? 'bind' : 'login'),
+      );
+      const cookies = result.headers['set-cookie'] as unknown as string[];
+      const body = {
+        platform: 'wecom',
+        code: randomUUID(),
+        state: url.searchParams.get('state'),
+      };
+      return (tenant = 'platform', cookie = cookies[0].split(';')[0]) => {
+        const exchange = http()
+          .post('/admin/social/' + flow + '/exchange')
+          .set('Origin', site)
+          .set('X-Tenant-Code', tenant)
+          .set('Cookie', cookie)
+          .set('Idempotency-Key', randomUUID());
+        if (flow === 'binding') bearer(exchange, token);
+        return exchange.send(body);
+      };
+    };
+    try {
+      config.set('AUTH_ADMIN_ORIGINS', origin + ',' + site);
+      config.set('INTEGRATION_MASTER_KEY', randomBytes(32).toString('hex'));
+      await save('dingtalk').expect(400);
+      await save('feishu').expect(400);
+      await save('wecom', 'https://unlisted.example').expect(400);
+      expect(verify).not.toHaveBeenCalled();
+      await save('wecom').expect(200);
+      const options = (code: string) =>
+        http()
+          .get('/admin/social/login/options')
+          .set('X-Tenant-Code', code)
+          .expect(200);
+      expect((await options('platform')).body.data.platforms).toEqual([
+        'wecom',
+      ]);
+      expect((await options('default')).body.data.platforms).not.toContain(
+        'wecom',
+      );
+      const configList = await bearer(
+        http().get('/admin/social/config'),
+        token,
+      ).expect(200);
+      expect(configList.body.data.list[0]).not.toHaveProperty('secret');
+      await (await start('login'))().expect(400);
+      const bind = await start('binding');
+      await bind().expect(200);
+      await bind().expect(400);
+      const login = await start('login');
+      await login('demo').expect(400);
+      await login('platform', '').expect(400);
+      const result = await login();
+      expect(result.status, result.body.message).toBe(200);
+      const actual = await profile(result.body.data.accessToken).expect(200);
+      const expected = await profile(token).expect(200);
+      expect(actual.body.data.tenant).toMatchObject({
+        id: '0',
+        code: 'platform',
+        platform: true,
+      });
+      expect(actual.body.data.currentOrg).toBeNull();
+      expect(actual.body.data.user.id).toBe(expected.body.data.user.id);
+      await login().expect(400);
+      await authPost('social/binding/unlink', token, { platform: 'wecom' })
+        .set('Origin', site)
+        .set('Idempotency-Key', randomUUID())
+        .expect(200);
+      await (await start('login'))().expect(400);
+    } finally {
+      verify.mockRestore();
+      identity.mockRestore();
+      config.set('AUTH_ADMIN_ORIGINS', oldOrigins);
+      config.set('INTEGRATION_MASTER_KEY', oldKey);
+    }
+  });
   for (const index of [0, 1]) {
     const other = 1 - index;
     it(`${codes[index]} → ${codes[other]}：真实令牌、域名、刷新、组织、资源均隔离`, async () => {

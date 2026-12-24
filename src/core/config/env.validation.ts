@@ -1,4 +1,5 @@
 import { plainToInstance, Transform } from 'class-transformer';
+import { isAbsolute } from 'node:path';
 import { runtimePlan, type AppRole } from './runtime.js';
 import {
   Matches,
@@ -47,6 +48,12 @@ export class EnvironmentVariables {
   APP_ROLE: AppRole = 'all';
   SHARED_FILE_ROOT?: string;
   SHARED_VOLUME_ID?: string;
+  @IsOptional() @IsString() JIM_SERVICES_CONFIG?: string;
+  @IsOptional() @IsString() JIM_MODULES_CONFIG?: string;
+  @Transform(({ value }) => (value === '' ? undefined : value))
+  @IsOptional()
+  @IsString()
+  JIM_PLUGINS?: string;
 
   @IsOptional() @IsString() OAUTH_LOGOUT_TARGETS?: string;
   @Transform(({ value }) => (value === '' ? undefined : value))
@@ -70,31 +77,6 @@ export class EnvironmentVariables {
   @IsOptional()
   @Matches(/^[1-9]\d{0,19}$/)
   OAUTH_DCR_TENANT_ID?: string;
-  /** AI专用加密主密钥，不复用登录或企业微信密钥。 */
-  @Transform(({ value }) => (value === '' ? undefined : value))
-  @IsOptional()
-  @Matches(/^[a-fA-F0-9]{64}$/)
-  AI_MASTER_KEY?: string;
-
-  @IsOptional()
-  @IsString()
-  AI_ANTHROPIC_API_KEY?: string;
-
-  @IsOptional()
-  @IsString()
-  AI_DEFAULT_MODEL?: string;
-
-  @Transform(({ value }) => Number(value))
-  @IsInt()
-  @Min(1)
-  @Max(8192)
-  AI_MAX_OUTPUT_TOKENS: number = 2048;
-
-  @Transform(({ value }) => Number(value))
-  @IsInt()
-  @Min(1000)
-  @Max(120000)
-  AI_TIMEOUT_MS: number = 60000;
   /** AES-256-GCM 主密钥：64位十六进制，独立于登录签名密钥。 */
   @Transform(({ value }) => (value === '' ? undefined : value))
   @IsOptional()
@@ -106,6 +88,21 @@ export class EnvironmentVariables {
   @IsOptional()
   @Matches(/^[a-zA-Z0-9_-]{2,100}$/)
   WECOM_CORP_ID?: string;
+
+  @Transform(({ value }) => (value === '' ? undefined : value))
+  @IsOptional()
+  @Matches(/^[a-zA-Z0-9]{3,32}$/)
+  WECHAT_MP_TOKEN?: string;
+
+  @Transform(({ value }) => (value === '' ? undefined : value))
+  @IsOptional()
+  @Matches(/^[1-9]\d{0,19}$/)
+  WECHAT_MP_TENANT_ID?: string;
+
+  @Transform(({ value }) => (value === '' ? undefined : value))
+  @IsOptional()
+  @Matches(/^[a-zA-Z0-9_-]{2,100}$/)
+  WECHAT_MP_ACCOUNT_ID?: string;
   @IsEnum(NodeEnv)
   NODE_ENV: NodeEnv = NodeEnv.Development;
 
@@ -343,6 +340,17 @@ export function validateEnv(
       .join('\n');
     throw new Error(`环境变量校验失败，服务不能启动：\n${detail}`);
   }
+  if (env.JIM_PLUGINS) {
+    if (!isAbsolute(env.JIM_PLUGINS) || env.JIM_PLUGINS.includes('\0'))
+      throw Error('JIM_PLUGINS 必须是私有信任清单的绝对路径');
+  }
+  const official = [
+    env.WECHAT_MP_TOKEN,
+    env.WECHAT_MP_TENANT_ID,
+    env.WECHAT_MP_ACCOUNT_ID,
+  ];
+  if (official.some(Boolean) && !official.every(Boolean))
+    throw new Error('公众号回调需同时配置 Token、原始 ID 和业务租户 ID');
   if (env.NODE_ENV === NodeEnv.Production) {
     for (const key of [
       'SWAGGER_ENABLED',

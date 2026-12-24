@@ -1,3 +1,4 @@
+import { activeMenus } from './active-menus.js';
 import { Injectable } from '@nestjs/common';
 import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.js';
 import { RequestContext } from '../../../core/tenant/request-context.js';
@@ -563,7 +564,8 @@ export class SystemDirectory {
         .andWhere('m.moduleArchived = false')
         .orderBy('m.rank', 'ASC')
         .addOrderBy('m.id', 'ASC')
-        .getMany(),
+        .getMany()
+        .then((rows) => activeMenus(rows)),
     );
   }
 }

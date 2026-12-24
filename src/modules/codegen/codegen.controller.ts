@@ -3,6 +3,7 @@ import { PermissionRegistry } from '../../core/permission/permission-registry.js
 import { inventory } from '../../scripts/inventory.js';
 import { CrudSchema } from '../../core/crud/crud-schema.js';
 import { validateSpec } from './module-spec.js';
+import { exportPlugin } from './export-plugin.js';
 import {
   ApiCodegenArray,
   SpecBody,
@@ -154,6 +155,10 @@ class ModuleImpact {
   @ApiProperty() changed!: boolean;
   @ApiProperty() applied!: boolean;
 }
+class PluginExport {
+  @ApiProperty() filename!: string;
+  @ApiProperty() content!: string;
+}
 class PluginSummary {
   @ApiPropertyOptional() source?: string;
   @ApiPropertyOptional() declaration?: string;
@@ -300,6 +305,19 @@ export class CodegenController {
   validateSpec(@Body() b: SpecBody) {
     const errors = validateSpec(b.spec);
     return { valid: !errors.length, errors };
+  }
+
+  @Post('export-plugin')
+  @HttpCode(200)
+  @Perms('dev:codegen:save')
+  @ApiOperation({
+    operationId: 'devCodegenExportPlugin',
+    summary: '导出未签名的插件声明，不写入工程或读取业务数据',
+  })
+  @ApiResult(PluginExport)
+  @ApiErrors(400, 401, 403)
+  exportPlugin(@Body() b: SpecBody): PluginExport {
+    return exportPlugin(b.spec);
   }
 
   @Post('import-spec')

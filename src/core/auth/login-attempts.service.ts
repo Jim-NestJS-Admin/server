@@ -61,7 +61,7 @@ export class LoginAttempts {
   }
 
   /**
-   * 人机验证难度：同一账号或同一 IP 输错越多，难度越高。
+   * 人机验证风险级别：升级时旧题失效，干扰线增加，字符数不变。
    * 账号输错 1 次升到 1 级、3 次升到 2 级；IP 输错 5 次升到 1 级、10 次升到 2 级。
    */
   async level(tenantId: string, username: string, ip: string): Promise<number> {

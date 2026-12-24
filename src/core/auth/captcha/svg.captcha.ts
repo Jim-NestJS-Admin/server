@@ -13,12 +13,8 @@ import {
 const TTL_SECONDS = 120;
 /** 去掉容易看混的字符 */
 const IGNORE = '0oO1ilIL';
-/** 难度级别：输错越多，字符越多、干扰线越多 */
-const LEVELS = [
-  { size: 4, noise: 2 },
-  { size: 5, noise: 3 },
-  { size: 6, noise: 4 },
-];
+/** 风险升级只增加干扰线，字符数固定为 4 位。 */
+const NOISE = [2, 3, 4];
 
 /**
  * 字母数字图形验证码（svg-captcha）。答案只存在 Redis（不区分大小写），图片发给前端。
@@ -38,10 +34,10 @@ export class SvgCaptcha extends CaptchaProvider {
     binding: CaptchaBinding,
     level: number,
   ): Promise<CaptchaChallenge> {
-    const lv = Math.min(Math.max(level, 0), LEVELS.length - 1);
+    const lv = Math.min(Math.max(level, 0), NOISE.length - 1);
     const c = svgCaptcha.create({
-      size: LEVELS[lv].size,
-      noise: LEVELS[lv].noise,
+      size: 4,
+      noise: NOISE[lv],
       ignoreChars: IGNORE,
       color: true,
       width: 120,

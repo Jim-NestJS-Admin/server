@@ -243,7 +243,11 @@ export class TenantPackageService extends BaseService<TenantPackage> {
     );
     return result;
   }
-  private async validatePackage(data: Partial<TenantPackage>, tx: CrudTx) {
+  private async validatePackage(
+    data: Partial<TenantPackage>,
+    tx: CrudTx,
+    retained?: readonly string[],
+  ) {
     const quotas = Object.assign(new TenantQuotas(), data.quotas);
     if (
       Object.keys(quotas).some(
@@ -256,7 +260,7 @@ export class TenantPackageService extends BaseService<TenantPackage> {
     )
       throw crudErrors.badRequest('配额只能是非负安全整数或null');
     data.quotas = quotas;
-    const menus = await this.system.platformMenus(tx.manager),
+    const menus = await this.system.platformMenus(tx.manager, retained),
       map = new Map(menus.map((menu) => [menu.id, menu]));
     const selected = new Set(data.menuIds ?? []);
     for (const id of selected) {
@@ -276,7 +280,7 @@ export class TenantPackageService extends BaseService<TenantPackage> {
     tx: CrudTx,
   ) {
     const value = Object.assign({}, row, data);
-    await this.validatePackage(value, tx);
+    await this.validatePackage(value, tx, row.menuIds);
     data.menuIds = value.menuIds;
     data.quotas = value.quotas;
   }

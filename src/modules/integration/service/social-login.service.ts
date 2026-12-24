@@ -5,6 +5,7 @@ import { AppConfigService } from '../../../core/config/app-config.service.js';
 import { crudErrors } from '../../../core/crud/crud.errors.js';
 import { RedisService } from '../../../core/redis/redis.service.js';
 import { IdempotencyLedger } from '../../../core/security/idempotency.ledger.js';
+import { PLATFORM_TENANT_ID } from '../../../core/tenant/tenant.constants.js';
 import { RequestContext } from '../../../core/tenant/request-context.js';
 import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.js';
 import type {
@@ -51,8 +52,16 @@ export class SocialLoginService {
     private readonly legacy: IntegrationAppService,
   ) {}
 
+  private get isPlatformTenant() {
+    return this.context.current().tenantId === PLATFORM_TENANT_ID;
+  }
+
   private apps(platform?: SocialPlatform, manager?: EntityManager) {
     const query = this.repos.for(SocialLoginApp).query('a', manager);
+    if (this.isPlatformTenant)
+      query.andWhere('a.platform = :allowedProvider', {
+        allowedProvider: 'wecom',
+      });
     return platform
       ? query.andWhere('a.platform = :platform', { platform })
       : query;
@@ -115,14 +124,15 @@ export class SocialLoginService {
       .filter((app) => app.enabled)
       .map((app) => app.platform);
     const legacyWecom =
+      !this.isPlatformTenant &&
       !configured.some((app) => app.platform === 'wecom') &&
       !!(await this.legacy.configured());
     return { platforms, legacyWecom };
   }
 
   async save(body: SocialConfigBody) {
-    if (this.context.current().tenantId === '0')
-      throw crudErrors.badRequest('请在业务租户配置第三方登录');
+    if (this.isPlatformTenant && body.platform !== 'wecom')
+      throw crudErrors.badRequest('平台租户仅支持企业微信登录');
     const origin = URL.parse(body.origin);
     if (
       !origin ||
@@ -189,8 +199,11 @@ export class SocialLoginService {
     const apps = await this.apps().getMany();
     const companyId =
       apps.find((app) => app.platform === 'wecom')?.companyId ??
-      (await this.legacy.configured())?.corpId;
+      (this.isPlatformTenant
+        ? undefined
+        : (await this.legacy.configured())?.corpId);
     const directoryManaged =
+      !this.isPlatformTenant &&
       !!companyId &&
       (await this.directoryLinks(companyId)
         .andWhere('s.userId = :userId', { userId: principal.userId })
@@ -201,17 +214,19 @@ export class SocialLoginService {
       .andWhere('l.userId = :userId', { userId: principal.userId })
       .getMany();
     return {
-      list: socialPlatforms.map((platform) => {
-        const app = apps.find((item) => item.platform === platform);
-        const synced = platform === 'wecom' && directoryManaged;
-        return {
-          platform,
-          enabled: app?.enabled ?? false,
-          linked:
-            synced || (!!app && links.some((link) => link.appId === app.id)),
-          directoryManaged: synced,
-        };
-      }),
+      list: socialPlatforms
+        .filter((p) => !this.isPlatformTenant || p === 'wecom')
+        .map((platform) => {
+          const app = apps.find((item) => item.platform === platform);
+          const synced = platform === 'wecom' && directoryManaged;
+          return {
+            platform,
+            enabled: app?.enabled ?? false,
+            linked:
+              synced || (!!app && links.some((link) => link.appId === app.id)),
+            directoryManaged: synced,
+          };
+        }),
     };
   }
 
@@ -294,6 +309,7 @@ export class SocialLoginService {
       body.code,
       this.callback(app, flow),
       attempt.verifier,
+      flow,
     );
     if (externalId.length > 150) throw invalid();
     return { app, externalId };
@@ -312,8 +328,9 @@ export class SocialLoginService {
     const link = await this.links(app.id)
       .andWhere('l.externalId = :externalId', { externalId })
       .getOne();
+    // 平台扫码只认本人显式绑定，通讯录关联不能授予平台身份。
     const synced =
-      app.platform === 'wecom'
+      !this.isPlatformTenant && app.platform === 'wecom'
         ? await this.directoryLinks(app.companyId)
             .andWhere('s.externalId = :externalId', { externalId })
             .getOne()
@@ -339,7 +356,7 @@ export class SocialLoginService {
         current.version !== app.version
       )
         throw crudErrors.versionConflict();
-      if (app.platform === 'wecom') {
+      if (!this.isPlatformTenant && app.platform === 'wecom') {
         const synced = await this.directoryLinks(app.companyId, manager)
           .andWhere('s.externalId = :externalId', { externalId })
           .getOne();

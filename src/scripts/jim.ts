@@ -49,8 +49,10 @@ import { delivery } from './module-delivery.js';
 import { inspectRuntime, observeRuntime } from './runtime-check.js';
 import { inspectDeployment } from './deployment-check.js';
 import { readRecoveryJson } from './recovery-check.js';
+import { serviceCommand, ServiceAdvice } from './service-cli.js';
+import { pluginCommand } from './plugin-cli.js';
 const help =
-  'npm run jim -- deployment | reconcile manifest.json | runtime [--live] | review | impact <server/src/...> ... | verify | upgrade-check <server-ref> [admin-ref] | compare-business <current.json> <baseline.json> | readiness [--check] | release-check <env-file> [--compare baseline.json current.json] | benchmark <port> [--baseline previous.json] | delivery [--check | --apply digest | --local digest] | sync [--module area/key --state enabled|disabled|archived] [--check | --apply digest] | compose plan.json [--policy policy.json] | profile [cms,member,file,order,supplier|none] [--apply digest] | pipeline plan.json | workflow-check flow.json | workflow [policy.json] | rollback <HEAD-sha> [--admin] [--apply digest] | upgrade before.json after.json [--from x.y.z --to x.y.z] [--preview preview.json] [--history history.json] [--audit audit.json] [--check] | install <spec.json> [--requires area/key,...] [--optional area/key,...] [--adopt] [--disable | --uninstall] [--apply digest] | discover | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | import-plan <supplier 或规格.json> | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,file,order,supplier] [--with-examples] [--setup] [--apply]';
+  'npm run jim -- plugin --help | service --help | module --help | deployment | reconcile manifest.json | runtime [--live] | review | impact <server/src/...> ... | verify | upgrade-check <server-ref> [admin-ref] | compare-business <current.json> <baseline.json> | readiness [--check] | release-check <env-file> [--compare baseline.json current.json] | benchmark <port> [--baseline previous.json] | delivery [--check | --apply digest | --local digest] | sync [--module area/key --state enabled|disabled|archived] [--check | --apply digest] | compose plan.json [--policy policy.json] | profile [cms,member,file,order,supplier|none] [--apply digest] | pipeline plan.json | workflow-check flow.json | workflow [policy.json] | rollback <HEAD-sha> [--admin] [--apply digest] | upgrade before.json after.json [--from x.y.z --to x.y.z] [--preview preview.json] [--history history.json] [--audit audit.json] [--check] | install <spec.json> [--requires area/key,...] [--optional area/key,...] [--adopt] [--disable | --uninstall] [--apply digest] | discover | modules [member,supplier] | docs [query] [--lang zh|en] | read <topic> [--lang zh|en] [--offset n] | doctor [spec.json] [--grants grants.json] [--evidence evidence.json] [--live] | audit <spec.json> [--approval] [--grants grants.json] [--evidence evidence.json] | import-plan <supplier 或规格.json> | plan <supplier 或规格.json> [--approval] | init <新目录> [--modules cms,member,file,order,supplier] [--with-examples] [--setup] [--apply]';
 export function selectModules(list: string | undefined) {
   const modules = new Set(
     list === undefined ? [] : list.split(',').map((s) => s.trim()),
@@ -148,6 +150,7 @@ export function runJim(argv: string[], server = process.cwd()) {
   assertJimCommand(argv, server);
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === '--help') return { help };
+  if (cmd === 'plugin') return pluginCommand(rest, server);
   if (cmd === 'deployment' && !rest.length) return inspectDeployment(server);
   if (cmd === 'reconcile' && rest.length === 1) {
     let input: string;
@@ -614,20 +617,22 @@ if (
     }
     const live = args[0] === 'doctor' && args.includes('--live');
     const result =
-      args.length === 2 && args[0] === 'runtime' && args[1] === '--live'
-        ? await observeRuntime(process.cwd())
-        : args.length === 1 && args[0] === 'verify'
-          ? await verify()
-          : args[0] === 'benchmark' &&
-              args.length === 4 &&
-              args[2] === '--baseline'
-            ? compareBenchmark(
-                await benchmark(Number(args[1])),
-                JSON.parse(readFileSync(args[3], 'utf8')),
-              )
-            : args[0] === 'benchmark' && args.length === 2
-              ? await benchmark(Number(args[1]))
-              : runJim(live ? args.filter((v) => v !== '--live') : args);
+      args[0] === 'service' || args[0] === 'module'
+        ? await serviceCommand(args.slice(1), process.cwd(), args[0])
+        : args.length === 2 && args[0] === 'runtime' && args[1] === '--live'
+          ? await observeRuntime(process.cwd())
+          : args.length === 1 && args[0] === 'verify'
+            ? await verify()
+            : args[0] === 'benchmark' &&
+                args.length === 4 &&
+                args[2] === '--baseline'
+              ? compareBenchmark(
+                  await benchmark(Number(args[1])),
+                  JSON.parse(readFileSync(args[3], 'utf8')),
+                )
+              : args[0] === 'benchmark' && args.length === 2
+                ? await benchmark(Number(args[1]))
+                : runJim(live ? args.filter((v) => v !== '--live') : args);
     if (live && 'checks' in result && 'sources' in result) {
       const extra = await localChecks(process.cwd());
       result.checks.push(...extra);
@@ -642,9 +647,13 @@ if (
       process.exitCode = 1;
   } catch (error) {
     console.error(
-      process.argv[2] === 'doctor' && !(error instanceof DevelopmentDenied)
-        ? '诊断失败，请检查参数、JSON 和项目目录。'
-        : (error as Error).message,
+      (process.argv[2] === 'service' || process.argv[2] === 'module') &&
+        !(error instanceof DevelopmentDenied) &&
+        !(error instanceof ServiceAdvice)
+        ? '服务操作失败，请检查声明、权限、锁、构建版本与目标探测。Service operation failed. Check declaration, permissions, lock, build and target.'
+        : process.argv[2] === 'doctor' && !(error instanceof DevelopmentDenied)
+          ? '诊断失败，请检查参数、JSON 和项目目录。'
+          : (error as Error).message,
     );
     process.exitCode = 1;
   }

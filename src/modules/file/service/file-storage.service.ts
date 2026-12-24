@@ -119,7 +119,7 @@ export class FileStorageService {
     }
   }
   /** 新上传使用当前版本，下载严格按对象记录的版本。云端异常不能降级到本地。 */
-  async open(id?: string) {
+  async open(id?: string, streaming = false) {
     const query = this.repos
       .for(FileStorage)
       .query('s')
@@ -154,7 +154,13 @@ export class FileStorageService {
         region: row.region,
         credentials: { accessKeyId, secretAccessKey: accessKeySecret },
         maxAttempts: 2,
-        requestHandler: { connectionTimeout: 5000, requestTimeout: 15000 },
+        requestHandler: {
+          connectionTimeout: 5000,
+          requestTimeout: streaming ? 900000 : 15000,
+        },
+        ...(streaming
+          ? { requestChecksumCalculation: 'WHEN_REQUIRED' as const }
+          : {}),
         ...(row.provider === 'cos'
           ? {
               endpoint: 'https://cos.' + row.region + '.myqcloud.com',

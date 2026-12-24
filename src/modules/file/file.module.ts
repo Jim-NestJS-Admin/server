@@ -10,6 +10,14 @@ import { FileStorageController } from './controller/admin/file-storage.controlle
 import { FileAssetController } from './controller/admin/file-asset.controller.js';
 import { FileController } from './controller/admin/file.controller.js';
 import { FileAssetEntity } from './entity/file-asset.entity.js';
+import { UploadSessionController } from './controller/admin/upload-session.controller.js';
+import { UploadSessionService } from './service/upload-session.service.js';
+import { UploadPolicyEntity } from './entity/upload-policy.entity.js';
+import { UploadPolicyService } from './service/upload-policy.service.js';
+import {
+  StoragePolicyController,
+  UploadPolicyController,
+} from './controller/admin/upload-policy.controller.js';
 import { FileGuard } from './file.guard.js';
 import {
   DenyFileAccess,
@@ -55,6 +63,7 @@ export class FileModule {
           ? [
               TypeOrmModule.forFeature([
                 FileAssetEntity,
+                UploadPolicyEntity,
                 ...(configurable ? [FileStorage] : []),
               ]),
             ]
@@ -74,14 +83,24 @@ export class FileModule {
           ? []
           : [
               FileController,
-              ...(configurable ? [FileStorageController] : []),
+              ...(database && options.access === 'session'
+                ? [UploadSessionController, UploadPolicyController]
+                : []),
+              ...(configurable
+                ? [FileStorageController, StoragePolicyController]
+                : []),
               ...(database ? [FileAssetController] : []),
             ],
       providers: [
-        ...(database ? [FileAssetService] : []),
+        ...(database ? [FileAssetService, UploadPolicyService] : []),
         ...(configurable ? [FileStorageService, IntegrationCrypto] : []),
         FileService,
         FileGuard,
+        ...(database &&
+        options.access === 'session' &&
+        options.endpoints !== false
+          ? [UploadSessionService]
+          : []),
         { provide: FILE_POLICY, useValue: policy },
         typeof options.store === 'function'
           ? {

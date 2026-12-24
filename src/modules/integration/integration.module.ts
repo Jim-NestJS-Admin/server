@@ -4,6 +4,8 @@ import { WorkflowModule } from '../workflow/workflow.module.js';
 import { IntegrationCard } from './entity/integration.entity.js';
 import { IntegrationCallbackService } from './service/integration-callback.service.js';
 import { IntegrationCallbackController } from './controller/admin/integration-callback.controller.js';
+import { OfficialCallbackController } from './controller/admin/official-callback.controller.js';
+import { OfficialCallbackService } from './service/official-callback.service.js';
 import { IntegrationSyncService } from './service/integration-sync.service.js';
 import { IntegrationLoginService } from './service/integration-login.service.js';
 import { IntegrationLoginController } from './controller/admin/integration-login.controller.js';
@@ -56,6 +58,7 @@ import {
   controllers: [
     IntegrationSyncLogController,
     IntegrationCallbackController,
+    OfficialCallbackController,
     IntegrationAppController,
     IntegrationLoginController,
     SocialBindingController,
@@ -66,6 +69,7 @@ import {
     IntegrationSyncLogService,
     IntegrationWorkerService,
     IntegrationCallbackService,
+    OfficialCallbackService,
     IntegrationSyncService,
     IntegrationLoginService,
     IntegrationAppService,

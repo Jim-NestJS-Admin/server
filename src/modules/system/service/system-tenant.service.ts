@@ -1,3 +1,4 @@
+import { activeMenus } from './active-menus.js';
 import type {
   TenantProvisioning,
   TenantMenus,
@@ -99,7 +100,7 @@ export class SystemTenantService
       query.setLock('pessimistic_read');
     return (await query.getMany()).length;
   }
-  async platformMenus(manager?: EntityManager) {
+  async platformMenus(manager?: EntityManager, retained?: readonly string[]) {
     return this.context.run({ tenantId: '0' }, () =>
       this.repos
         .for(SystemMenu)
@@ -107,7 +108,8 @@ export class SystemTenantService
         .andWhere('m.moduleArchived = false')
         .orderBy('m.rank', 'ASC')
         .addOrderBy('m.id', 'ASC')
-        .getMany(),
+        .getMany()
+        .then((rows) => activeMenus(rows, retained)),
     );
   }
 }

@@ -22,9 +22,6 @@ import {
   validateConfig,
   compatible,
   invalid,
-  renderCode,
-  periodKey,
-  maximum,
 } from '../../service/rule-config.js';
 
 @CrudController({
@@ -110,16 +107,7 @@ export class CodeRuleController extends BaseController<CodeRule> {
       if (!usage) invalid('请选择已注册的用途', 'usageKey');
       compatible(config, usage);
     }
-    const now = new Date(),
-      start = BigInt(config.start);
-    return {
-      codes: [0n, 1n, 2n]
-        .map((n) => start + n)
-        .filter((n) => n <= maximum(config))
-        .map((n) => renderCode(config, n, now)),
-      periodKey: periodKey(config, now),
-      consumes: false,
-    };
+    return this.rules.previewCodes(config, new Date());
   }
 }
 @CrudController({

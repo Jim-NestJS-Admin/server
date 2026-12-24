@@ -1,3 +1,11 @@
+import { Body, Post, HttpCode, Header } from '@nestjs/common';
+import { Perms } from '../../../../core/permission/perms.decorator.js';
+import {
+  LoginSeries,
+  OperationSeries,
+  DashboardSeries,
+  DashboardRange,
+} from '../../service/dashboard.js';
 import { BaseController } from '../../../../core/crud/base.controller.js';
 import { Get, Query } from '@nestjs/common';
 import {
@@ -90,17 +98,51 @@ export class SystemParameterController extends BaseController<SystemParameter> {
   prefix: 'system/login-log',
   label: '登录日志',
   entity: SystemLoginLog,
+  service: LoginSeries,
   api: ['export', 'page', 'info'],
   pageQuery: { keyWords: ['username'], fieldEq: ['event', 'success'] },
   systemColumns: { createdAt: '时间' },
 })
-export class SystemLoginLogController extends BaseController<SystemLoginLog> {}
+export class SystemLoginLogController extends BaseController<SystemLoginLog> {
+  constructor(private readonly series: LoginSeries) {
+    super();
+  }
+  @Post('dashboard')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @Perms('system:login-log:page', { effect: 'read' })
+  @ApiResult(DashboardSeries)
+  @ApiOperation({
+    operationId: 'systemLoginDashboard',
+    summary: '工作台按日汇总登录人数',
+  })
+  dashboard(@Body() body: DashboardRange) {
+    return this.series.summary(body);
+  }
+}
 @CrudController({
   prefix: 'system/operation-log',
   label: '操作日志',
   entity: SystemOperationLog,
+  service: OperationSeries,
   api: ['export', 'page', 'info'],
   pageQuery: { keyWords: ['action', 'resource'], fieldEq: ['success'] },
   systemColumns: { createdBy: '操作人', createdAt: '操作时间' },
 })
-export class SystemOperationLogController extends BaseController<SystemOperationLog> {}
+export class SystemOperationLogController extends BaseController<SystemOperationLog> {
+  constructor(private readonly series: OperationSeries) {
+    super();
+  }
+  @Post('dashboard')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @Perms('system:operation-log:page', { effect: 'read' })
+  @ApiResult(DashboardSeries)
+  @ApiOperation({
+    operationId: 'systemOperationDashboard',
+    summary: '工作台按日汇总操作与资源排行',
+  })
+  dashboard(@Body() body: DashboardRange) {
+    return this.series.summary(body);
+  }
+}

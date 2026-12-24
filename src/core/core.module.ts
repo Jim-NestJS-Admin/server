@@ -15,6 +15,8 @@ import { AllExceptionsFilter } from './filters/all-exceptions.filter.js';
 import { HealthController } from './health/health.controller.js';
 import { HealthService } from './health/health.service.js';
 import { HttpDrain } from './health/drain.js';
+import { JimServiceRegistry } from './services/index.js';
+import { JimModuleRegistry } from './module-runtime/index.js';
 import { ResponseInterceptor } from './interceptors/response.interceptor.js';
 import { buildLoggerOptions } from './logger/logger.options.js';
 import { CrudModule } from './crud/crud.module.js';
@@ -63,6 +65,8 @@ import { TenantRepositoryFactory } from './tenant/tenant-repository.js';
   ],
   controllers: [HealthController],
   providers: [
+    JimServiceRegistry,
+    JimModuleRegistry,
     AppConfigService,
     HealthService,
     HttpDrain,
@@ -76,12 +80,16 @@ import { TenantRepositoryFactory } from './tenant/tenant-repository.js';
     { provide: APP_GUARD, useClass: RateLimitGuard },
     { provide: APP_GUARD, useClass: EndpointGuard },
     { provide: APP_INTERCEPTOR, useClass: ResponseInterceptor },
+    // 守卫核验身份与权限后再分流。用户限流和事务幂等只在实际执行业务的一侧运行。
+    { provide: APP_INTERCEPTOR, useExisting: JimModuleRegistry },
     // 排在统一响应里面：保存和重放的是业务数据，外面再包统一结构
     { provide: APP_INTERCEPTOR, useClass: UserRateLimitInterceptor },
     { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
   ],
   exports: [
+    JimServiceRegistry,
+    JimModuleRegistry,
     AppConfigService,
     HealthService,
     HttpDrain,

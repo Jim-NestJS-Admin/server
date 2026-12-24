@@ -14,6 +14,7 @@ import {
 import { CODE_USAGES, CodeUsageRegistry } from './service/usage-registry.js';
 import { CodeUsageDiagnostics } from './service/usage-diagnostics.js';
 import { CodeSequenceStore } from './service/code-sequence.store.js';
+import { CodePreviewService } from './service/code-preview.service.js';
 import type { CodeUsage } from './service/rule-config.js';
 import {
   CodeRuleController,
@@ -40,6 +41,7 @@ export class CodeRuleModule {
         CodeUsageRegistry,
         CodeUsageDiagnostics,
         CodeSequenceStore,
+        CodePreviewService,
         CodeRuleService,
         CodeSequenceService,
       ],

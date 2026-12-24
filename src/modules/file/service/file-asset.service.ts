@@ -9,6 +9,8 @@ import { FileAssetEntity } from '../entity/file-asset.entity.js';
 import type { FileCatalog, StoredFile } from '../file.ports.js';
 import { FileMetadataWriteFailure, FileStorageQuota } from '../file.ports.js';
 import { assertBlobKey } from '../storage/blob-store.js';
+import { BASIC_MIMES } from '../file.policy.js';
+import { MAX_UPLOAD_BYTES, UPLOAD_MIMES } from '../upload-formats.js';
 
 /** 文件目录的数据库实现：读写统一复用 core 的上下文、租户范围和事务。 */
 @Injectable()
@@ -27,6 +29,10 @@ export class FileAssetService
       .andWhere('f.formAttachment = 0 AND f.id=:id AND f.createdBy=:uid', {
         id,
         uid,
+      })
+      .andWhere('f.mime IN (:...allowedMime)', { allowedMime: BASIC_MIMES })
+      .andWhere('f.bytes <= :attachmentLimit', {
+        attachmentLimit: 10 * 1024 * 1024,
       })
       .setLock('pessimistic_read')
       .getOne();
@@ -57,11 +63,12 @@ export class FileAssetService
     if (
       !Number.isSafeInteger(file.bytes) ||
       file.bytes < 1 ||
-      file.bytes > 20 * 1024 * 1024 ||
+      file.bytes >
+        (file.formAttachment ? 20 * 1024 * 1024 : MAX_UPLOAD_BYTES) ||
       !/^[0-9a-f]{64}$/.test(file.sha256) ||
-      !['image/png', 'image/jpeg', 'image/webp', 'application/pdf'].includes(
-        file.mime,
-      )
+      !(
+        file.formAttachment ? BASIC_MIMES : Object.values(UPLOAD_MIMES)
+      ).includes(file.mime)
     )
       throw new BusinessException(ErrorCode.BadRequest, '文件元数据无效');
     const values = {

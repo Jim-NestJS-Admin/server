@@ -1,6 +1,26 @@
 # jim-nestjs-admin-server
 
-**Jim NestJS Admin v1.0.0** · [四仓配套版本](https://jim-nestjs-admin.github.io/doc/changelog/releases.html) · [Compatible versions](https://jim-nestjs-admin.github.io/doc/en/changelog/releases.html)
+**Jim NestJS Admin v1.1.0** · [四仓配套版本](https://jim-nestjs-admin.github.io/doc/changelog/releases.html) · [Compatible versions](https://jim-nestjs-admin.github.io/doc/en/changelog/releases.html)
+
+**[本机快速启动](#快速开始)** · [使用现有 MySQL、Redis 或 Docker](https://jim-nestjs-admin.github.io/doc/guide/start.html) · [Run locally](https://jim-nestjs-admin.github.io/doc/en/guide/start.html)
+
+## 插件系统 / Plugins
+
+在平台管理 → 插件管理[安装和使用插件](https://jim-nestjs-admin.github.io/doc/modules/plugins.html)。在开发环境构建 server 后，用 `pnpm jim plugin create fulfillment ./my-plugin` [制作履约订单插件](https://jim-nestjs-admin.github.io/doc/modules/plugin-development.html)。只向主站提供签名包和已核对的公钥，私钥离线保管。
+
+[Install a plugin](https://jim-nestjs-admin.github.io/doc/en/modules/plugins.html) in Platform → Plugin management. [Build the order example](https://jim-nestjs-admin.github.io/doc/en/modules/plugin-development.html) with the CLI or export a manifest in the generator. Keep the signing key offline.
+
+## 业务微服务 / Business services
+
+含 `src/core/services` 的源码默认单机运行。用 `@JimService` 和 `@JimMethod` 声明可以安全重算的业务方法，或在生成规格中开启 `options.serviceEnabled`。构建后运行 `pnpm jim read service --lang zh` 查看包裹称重实例，运行 `pnpm jim service --help` 查看运维命令。私有清单 `.env.services.json` 不可提交或分享。运维修改清单并重启主站后，请在平台运行监控里确认实际服务版本。
+
+Start in the host and move selected pure calculations to workers. Use the decorators above or the generator option. After building, run `pnpm jim read service --lang en` for the parcel example. Keep the manifest private. Restart the host after configuration changes. Verify the active version in the platform runtime monitor. Database writes and permission checks stay in the host.
+
+### 整个业务模块独立运行 / Standalone business module
+
+按[履约订单示例](https://jim-nestjs-admin.github.io/doc/modules/order-service.html)开启 `options.moduleEnabled`，生成的 `@JimModule` 默认随主进程运行。登记、迁移并构建后，用 `pnpm jim module init fulfillment-order fulfillment/order` 预览独立进程配置。独立进程与主站共享 MySQL 和 Redis，使用兼容表结构。修改部署配置后重启主站。
+
+Follow the [fulfillment order example](https://jim-nestjs-admin.github.io/doc/en/modules/order-service.html) to generate a module with `options.moduleEnabled`. Run `pnpm jim module --help` after building. The optional worker listens on loopback and shares MySQL and Redis with the host. Keep both versions compatible with the same schema. Restart the host after changing the deployment target.
 
 ## 从最小项目开始 / Start small
 
@@ -117,35 +137,30 @@ Use [the handbook](https://jim-nestjs-admin.github.io/doc/en/deployment/docker.h
 
 ## 快速开始
 
-环境要求：Node.js 22+、pnpm 10（`corepack enable` 后自动使用）、Docker。
+准备 Git、Node.js 22.13+、pnpm 10.28.0，启动本机 MySQL 8、Redis，并在 MySQL 准备独立空库 `jim_admin_local`。仅首次配置使用以下步骤。
+
+Use Node.js 22.13+, pnpm 10.28.0, local MySQL 8 and Redis. Prepare an empty `jim_admin_local` database for development. Run these steps once in a fresh checkout.
 
 ```bash
 git clone https://github.com/Jim-NestJS-Admin/server.git
+git clone https://github.com/Jim-NestJS-Admin/admin.git
 cd server
-cp .env.example .env
+pnpm install --frozen-lockfile
+pnpm setup:local
 ```
 
-编辑 `.env`：
+输入 MySQL 和 Redis 的端口及凭据，向导只读检查本机空库和 Redis PING，生成 `server/.env`、`admin/.env.local`。已有配置不会覆盖。还没有两项服务时，改用[可选 Docker 方式](https://jim-nestjs-admin.github.io/doc/guide/start.html)。确认是独立开发空库后运行：
 
-- `DB_NAME` 改为 `jim_admin_local`（本地初始化脚本只允许这个库名）
-- 完整初始化前设置本机 `BOOTSTRAP_PASSWORD`，至少 8 位、最多 72 字节，含字母和数字，与账号不同。`BOOTSTRAP_USERNAME` 省略时为 `admin`。`jim init --setup` 在新项目生成随机密码。`jim doctor` 和 `project_doctor` 的 `bootstrap` 项只检查本机 `.env`，不会显示密码。已有账号不会被重置。初始化后可移除密码，单独迁移和菜单同步无须提供。
-- 修改 `DB_PASSWORD`、`MYSQL_ROOT_PASSWORD`、`REDIS_PASSWORD`
-- `AUTH_JWT_SECRET` 换成随机串：`node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`
-- `AUTH_ADMIN_ORIGINS` 填前端地址，默认前端为 `http://127.0.0.1:8851`
-
-然后启动：
+Enter local ports and credentials. The wizard checks for an empty database, pings Redis and creates both configuration files with random application secrets. For new containers see the [optional Docker instructions](https://jim-nestjs-admin.github.io/doc/en/guide/start.html). Confirm the database is isolated and empty before initializing it.
 
 ```bash
-docker compose --env-file .env -f deploy/docker-compose.yml up -d   # 启动 MySQL 和 Redis
-pnpm install
-pnpm bootstrap:local    # 执行迁移，初始化菜单、字典和管理员账号
-pnpm start:dev          # 开发模式启动，默认端口 3000
+pnpm bootstrap:local
+pnpm start:dev
 ```
 
-- 接口文档：http://localhost:3000/docs （仅开发环境）
-- 登录前端时租户编码填 `default`，使用首次初始化时设置的账号和密码。重新执行初始化不会更改已有密码。
+打开 [接口文档](http://127.0.0.1:3000/docs)。按[前端快速开始](https://github.com/Jim-NestJS-Admin/admin#快速开始)启动同级 admin，从本机 `server/.env` 查看 `BOOTSTRAP_PASSWORD`，使用租户 `default`、账号 `admin` 登录。初始化不会重置已有密码。保管好密码，勿提交配置。再次启动只需运行 `pnpm start:dev` 和前端 `pnpm dev`，并保持 MySQL 和 Redis 运行。
 
-> ⚠️ 完整初始化没有固定密码回退。`bootstrap:local` 只允许在 development 环境、本机地址和 `jim_admin_local` 库上运行，**请勿用于生产环境**；生产部署前务必修改密码和所有密钥。
+Leave the API running. In the sibling admin directory run `pnpm install --frozen-lockfile` and `pnpm dev`. Use tenant `default`, account `admin` and the private `BOOTSTRAP_PASSWORD` in `server/.env`. Never commit credentials.
 
 ## 常用命令
 
@@ -185,7 +200,6 @@ openapi/           # 导出的接口文档
 | 开发多语言网站和会员端 | [CMS](src/modules/cms) 管理站点、菜单与内容，[会员](src/modules/member) 管理独立身份与设备会话。 |
 | 接入第三方应用 | [企业集成](src/modules/integration)、[OAuth](src/modules/oauth) 和[运行时 MCP](src/modules/mcp) 按租户和权限开放能力。 |
 | 配置通知与后台任务 | [站内信](src/modules/notify)、[定时任务](src/modules/task) 和[可选实时推送](src/modules/realtime)。 |
-| 管理 AI 草稿、模板与用量 | 查看 [AI 模块](src/modules/ai) 和[配置指南](https://jim-nestjs-admin.github.io/doc/ai.html)。 |
 
 开发新模块时使用 [Skills](https://github.com/Jim-NestJS-Admin/skills)、离线 CLI 和本地开发 MCP。先用 `plan` 查看计划，再用 `inspect_module` 核对权限。确认本机开发库和生成目录后，在 `NODE_ENV=development`、`CODEGEN_ENABLED=true` 下去掉 `--offline` 并重连，用 `validate_spec` 和 `preview_spec` 检查文件差异。生成后运行 `audit` 或 `audit_module`，最后登录隔离环境验证。业务系统中的 MCP 设置仅用于运行时接入。
 
@@ -505,7 +519,7 @@ node dist/scripts/jim.js upgrade v2.json v3.json --history history.json --audit 
 
 在 admin 使用同一套本机数据库和 Redis 环境变量（显式设置 `REDIS_HOST=127.0.0.1`、`REDIS_PORT`、专用 `REDIS_KEY_PREFIX`，按需传入 `REDIS_PASSWORD`）、临时 `BOOTSTRAP_USERNAME` 和 `BOOTSTRAP_PASSWORD`。验收环境提供 Playwright，系统 Chrome 可设 `JNA_BROWSER_CHANNEL=chrome`。仅向测试进程传入 `JIM_LIVE_MENU=1` 后执行 `node test/live-menu.mjs`。脚本从专用 Redis 读取本次登录挑战并通过界面提交，预期初始 default、platform、demo 分别有 44、49、6 个页面。种子变化时先核对菜单差异。
 
-分别检查中文桌面与英文窄屏下的路由、接口错误、页面内容、整页溢出、组织标题和列名、平台 AI 用量请求边界。隐藏路由也计入访问次数。同一路径按账号和语言重复统计。新增、编辑、删除、导入导出、审批与撤权需另做操作验收。完成后关闭测试服务并清理临时凭据。
+分别检查中文桌面与英文窄屏下的路由、接口错误、页面内容、整页溢出、组织标题和列名。隐藏路由也计入访问次数。同一路径按账号和语言重复统计。新增、编辑、删除、导入导出、审批与撤权需另做操作验收。完成后关闭测试服务并清理临时凭据。
 
 ## 业务操作验收
 

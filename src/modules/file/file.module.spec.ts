@@ -16,7 +16,7 @@ it('关闭文件中心时移除全部入口，保留内部附件服务，重新�
     });
   const before = build(true);
   const disabled = build(false);
-  expect(before.controllers).toHaveLength(3);
+  expect(before.controllers).toHaveLength(6);
   expect(disabled.controllers).toEqual([]);
   expect(disabled.exports).toEqual(
     expect.arrayContaining([FileService, FileAssetService]),

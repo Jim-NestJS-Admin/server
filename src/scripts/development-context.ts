@@ -41,6 +41,7 @@ export function assertJimCommand(argv: string[], root: string) {
     return;
   const active =
     ['benchmark', 'verify'].includes(cmd) ||
+    (cmd === 'module' && argv[1] === 'start') ||
     argv.some((arg) => /^--(apply|live|local)(=|$)/.test(arg));
   assertDevelopmentTool(root, active);
 }

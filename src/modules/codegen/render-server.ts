@@ -1,4 +1,9 @@
-import type { CodegenConfig, CodegenField } from './codegen.types.js';
+import {
+  serviceName,
+  type CodegenConfig,
+  type CodegenField,
+} from './codegen.types.js';
+import { calculationFiles } from './render-calculation.js';
 import { crudResourceName } from '../../core/crud/crud-meta.js';
 import { tableDefinition } from './table-definition.js';
 import { uniqueIndexName } from './sql-values.js';
@@ -15,6 +20,8 @@ const pascal = (s: string) =>
   s.replace(/(^|_)([a-z0-9])/g, (_, __, c: string) => c.toUpperCase());
 const camel = (s: string) => pascal(s).replace(/^./, (c) => c.toLowerCase());
 const kebab = (s: string) => s.replace(/_/g, '-');
+const calculationName = (c: CodegenConfig) =>
+  pascal(c.module) + pascal(c.business);
 const snake = (s: string) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 /** 子表的业务名：表名去掉模块前缀，如 crm_customer_contact → customer_contact */
 export const childBusiness = (c: CodegenConfig, table: string) =>
@@ -223,6 +230,14 @@ function controller(c: CodegenConfig): string {
   const name = pascal(c.business);
   const operation = camel(crudResourceName(c.permPrefix.replace(/:/g, '/')));
   const review = c.options?.reviewFields;
+  const calculation =
+    c.options?.serviceEnabled === true ? calculationName(c) : '';
+  const dependencies = [
+    ...(review ? [`private readonly review:${name}Review`] : []),
+    ...(calculation
+      ? [`private readonly calculator:${calculation}Service`]
+      : []),
+  ];
   const tree = c.template === 'tree' ? c.tree : null;
   const treeOption = tree
     ? `\n  tree: { parentField: ${lit(tree.parentField)}, nameField: ${lit(tree.nameField)}${tree.sortField ? `, sortField: ${lit(tree.sortField)}` : ''} },`
@@ -265,16 +280,26 @@ import { BaseController, CrudController } from '../../../../core/crud/index.js';
 import { ${name}Entity } from '../../entity/${c.business}.entity.js';
 ${kidImports}
 ${
-  review
+  review || calculation
     ? `
 import {Body,HttpCode,Post} from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
 import {Perms} from '../../../../core/permission/perms.decorator.js';
-import {ApiResult} from '../../../../core/swagger/api-result.js';
+import {ApiResult} from '../../../../core/swagger/api-result.js';`
+    : ''
+}${
+    calculation
+      ? `
+import {${calculation}Service} from '../../service/${serviceName(c)}.service.js';
+import {${calculation}CalculationBody,${calculation}CalculationResult} from '../../dto/${c.business}-calculation.dto.js';`
+      : ''
+  }${
+    review
+      ? `
 import {OrderReviewBody,OrderReviewPlan,OrderReviewReceipt} from '../../../workflow/dto/document-review.dto.js';
 import {${name}Review} from '../../${c.business}.review.js';`
-    : ''
-}
+      : ''
+  }
 @CrudController({
   prefix: ${lit(c.permPrefix.replace(/:/g, '/'))},
   label: ${lit(c.label)},
@@ -287,9 +312,23 @@ import {${name}Review} from '../../${c.business}.review.js';`
   },${kidOptions}${treeOption}
 })
 export class ${name}Controller extends BaseController<${name}Entity> {${
+    dependencies.length
+      ? `
+constructor(${dependencies.join(',')}){super();}`
+      : ''
+  }${
+    calculation
+      ? `
+@Post('calculate') @HttpCode(200) @Perms(${lit(c.permPrefix + ':calculate')},{effect:'read'})
+@ApiOperation({operationId:${lit(operation + 'Calculate')},summary:'试算合计'}) @ApiResult(${calculation}CalculationResult)
+calculate(@Body() body:${calculation}CalculationBody){
+  return this.calculator.calculate({quantity:body.quantity,unitValue:body.unitValue});
+}
+`
+      : ''
+  }${
     review
       ? `
-constructor(private readonly review:${name}Review){super();}
 @Post('review-plan') @HttpCode(200) @Perms(${lit(c.permPrefix + ':submit')},{risk:'high'})
 @ApiOperation({operationId:${lit(operation + 'ReviewPlan')},summary:'查看审批流程'}) @ApiResult(OrderReviewPlan)
 plan(){return this.review.plan();}
@@ -304,6 +343,20 @@ submit(@Body() body:OrderReviewBody){return this.review.submit(body);}
 
 function module_(c: CodegenConfig): string {
   const name = pascal(c.business);
+  const annotation = name === 'Jim' ? 'JimModuleRuntime' : 'JimModule';
+  const runtime =
+    c.options?.moduleEnabled === true
+      ? `
+import { ${annotation === 'JimModule' ? annotation : 'JimModule as ' + annotation} } from '../../core/module-runtime/index.js';
+
+@${annotation}({ name: ${lit(serviceName(c))}, version: '1.0.0', contract: '1' })`
+      : '';
+  const calculation =
+    c.options?.serviceEnabled === true ? calculationName(c) : '';
+  const providers = [
+    ...(c.options?.reviewFields ? [name + 'Review'] : []),
+    ...(calculation ? [calculation + 'Service'] : []),
+  ];
   const kids = (c.template === 'master-detail' ? (c.children ?? []) : []).map(
     (k) => childBusiness(c, k.table),
   );
@@ -318,9 +371,14 @@ ${
     ? `import {WorkflowModule} from '../workflow/workflow.module.js';
 import {${name}Review} from './${c.business}.review.js';`
     : ''
-}
+}${
+    calculation
+      ? `
+import {${calculation}Service} from './service/${serviceName(c)}.service.js';`
+      : ''
+  }${runtime}
 @Module({
-  ${c.options?.reviewFields ? 'providers:[' + name + 'Review],' : ''}
+  ${providers.length ? 'providers:[' + providers.join(',') + '],' : ''}
   imports: [${c.options?.reviewFields ? 'WorkflowModule,' : ''}TypeOrmModule.forFeature([${[name, ...kids.map(pascal)].map((k) => `${k}Entity`).join(', ')}])],
   controllers: [${name}Controller],
 })
@@ -369,6 +427,7 @@ function menu(c: CodegenConfig): string {
       : ['recycle', 'restore', 'purge']),
     ...(c.options?.export ? ['export'] : []),
     ...(c.options?.reviewFields ? ['submit'] : []),
+    ...(c.options?.serviceEnabled === true ? ['calculate'] : []),
   ];
   const titles: Record<string, string> = {
     page: '查看',
@@ -381,6 +440,7 @@ function menu(c: CodegenConfig): string {
     purge: '彻底删除',
     export: '导出',
     submit: '送审',
+    calculate: '试算合计',
   };
   return (
     JSON.stringify(
@@ -436,6 +496,8 @@ export function reviewLineConfig(c: CodegenConfig) {
 export function renderServer(c: CodegenConfig, stamp: number): GeneratedFile[] {
   const base = `src/modules/${c.module}`;
   const kids: GeneratedFile[] = [];
+  if (c.options?.serviceEnabled === true)
+    kids.push(...calculationFiles(c, calculationName(c)));
   if (c.options?.reviewFields) {
     const name = pascal(c.business);
     const lines = reviewLineConfig(c);

@@ -1,9 +1,17 @@
 ---
 name: jim-crud
-description: 在 Jim NestJS Admin 中从需求或已有表设计、预览、生成和核验 CRUD 业务模块。用于 ModuleSpec、代码生成器、本地 MCP 和菜单权限接入。
+description: 在 Jim NestJS Admin 中设计、生成和核验业务插件及 CRUD 模块。用于 plugin.json、插件声明、代码生成器、开发 MCP、菜单权限接入和独立部署检查。
 ---
 
 # Jim CRUD 模块开发
+
+业务插件先读[插件指南](references/plugin.zh.md)或[英文版](references/plugin.en.md)。用 `read_guide` 读取 plugin，`inspect_plugin` 只接收去除脚本与文件引用的公开声明。平台管理员在插件管理中操作。禁止读取私钥、代签、上传或改变插件状态。
+
+## 独立部署
+
+将 CRUD 作为独立进程运行时，按[整模块指南](references/module.zh.md)或[英文版](references/module.en.md)检查[履约订单规格](references/module.json)，用 `inspect_modules` 与 `preview_module_change` 只读预览。由运维通过 CLI 确认并重启主站，写请求结果不明先核实。
+
+拆分纯计算前先读[服务指南](references/service.zh.md)或[英文版](references/service.en.md)，以[服务规格](references/service.json)调用 `inspect_module`。用 `inspect_services`、`preview_service_change` 只读核对，切换由运维在 CLI 手动确认并重启主站。
 
 ## 从最小资源开始
 

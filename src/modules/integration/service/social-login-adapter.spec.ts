@@ -85,6 +85,66 @@ describe('平台登录适配', () => {
     expect(fake).toHaveBeenCalledTimes(4);
   });
 
+  it.each([
+    [60020, '企业可信 IP'],
+    [40029, '授权码无效'],
+    [48002, '权限不足'],
+    [42001, '42001'],
+    [0, '企业成员身份'],
+  ] as const)(
+    '企微绑定只返回安全提示（%s），不泄露凭据和原始响应',
+    async (errcode, hint) => {
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockResolvedValueOnce(
+            Response.json({ errcode: 0, access_token: 'app-token' }),
+          )
+          .mockResolvedValueOnce(
+            Response.json({
+              errcode,
+              errmsg: 'private-detail',
+              openid: 'external-contact',
+            }),
+          ),
+      );
+      const result = adapter.identity(
+        fixture('wecom'),
+        'private-secret',
+        'private-code',
+        callback,
+        '',
+        'bind',
+      );
+      await expect(result).rejects.toThrow(hint);
+      await expect(result).rejects.not.toThrow(
+        /private|external-contact|app-token/,
+      );
+    },
+  );
+  it('企微凭据校验与绑定给出排查方向，匿名登录不暴露平台细节', async () => {
+    const app = fixture('wecom');
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ errcode: 60020 }))
+        .mockRejectedValueOnce(new Error('sensitive url'))
+        .mockResolvedValueOnce(
+          Response.json({ errcode: 0, access_token: 'token' }),
+        )
+        .mockResolvedValueOnce(Response.json({ errcode: 60020 })),
+    );
+    await expect(adapter.verify(app, 'test')).rejects.toThrow('企业可信 IP');
+    await expect(
+      adapter.identity(app, 'test', 'code', callback, '', 'bind'),
+    ).rejects.toThrow('网络连接');
+    await expect(
+      adapter.identity(app, 'test', 'code', callback, '', 'login'),
+    ).rejects.toThrow('无法验证该平台的企业成员身份');
+  });
+
   it('钉钉用本应用凭据查企业成员，忽略个人资料中的联系方式', async () => {
     const fake = vi
       .fn()

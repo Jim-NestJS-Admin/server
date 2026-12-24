@@ -89,6 +89,8 @@ export interface CodegenConfig {
     deleteMode?: 'soft' | 'hard';
     formMode?: 'dialog' | 'drawer';
     export?: boolean;
+    serviceEnabled?: boolean;
+    moduleEnabled?: boolean;
     reviewFields?: string[];
     reviewLines?: { fields: string[]; quantity?: string; unitPrice?: string };
     import?: boolean;
@@ -99,6 +101,10 @@ export interface CodegenConfig {
   };
   fields: CodegenField[];
 }
+
+/** 保留下划线，保证 a_b/c 与 a/b_c 的服务标识不同。 */
+export const serviceName = (c: Pick<CodegenConfig, 'module' | 'business'>) =>
+  `${c.module}-${c.business}`;
 
 const SNAKE = /^[a-z][a-z0-9_]{0,62}$/;
 const CAMEL = /^[a-z][A-Za-z0-9]{0,62}$/;
@@ -146,6 +152,17 @@ export function validateCodegenConfig(raw: unknown): Err[] {
     bad('permPrefix', '权限前缀格式：模块:资源，例如 crm:customer');
   if (typeof c.label !== 'string' || !c.label || c.label.length > 30)
     bad('label', '显示名称 1 到 30 字');
+  for (const k of ['serviceEnabled', 'moduleEnabled'] as const) {
+    if (c.options?.[k] !== undefined && typeof c.options[k] !== 'boolean')
+      bad(`options.${k}`, '必须是布尔值');
+    if (
+      c.options?.[k] === true &&
+      typeof c.module === 'string' &&
+      typeof c.business === 'string' &&
+      serviceName({ module: c.module, business: c.business }).length > 100
+    )
+      bad(`options.${k}`, '模块名和业务名加连接符不能超过 100 字符');
+  }
   if (!['single', 'tree', 'master-detail'].includes(c.template as string))
     bad('template', '模板只能是 single / tree / master-detail');
   const fields = (list: unknown, path: string) => {

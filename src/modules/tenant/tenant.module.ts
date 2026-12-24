@@ -1,3 +1,13 @@
+import { PluginManager } from './service/plugin-manager.js';
+import {
+  PlatformPluginsController,
+  PluginResourceController,
+} from './controller/admin/plugins.controller.js';
+import {
+  PluginDataService,
+  PLUGIN_MENU_ENTITY,
+} from '../../core/plugin-data/plugin-data.service.js';
+import { SystemMenu } from '../system/entity/system.entity.js';
 import { RuntimeMonitorController } from './controller/admin/monitor.controller.js';
 import { Module } from '@nestjs/common';
 import { TenantDirectoryModule } from './tenant-directory.module.js';
@@ -25,10 +35,15 @@ import { TenantSeedService } from './service/tenant-seed.service.js';
     TenantManagementService,
     TenantPackageService,
     PlatformOnlyGuard,
+    PluginManager,
+    PluginDataService,
+    { provide: PLUGIN_MENU_ENTITY, useValue: SystemMenu },
     TenantSeedService,
   ],
   controllers: [
     RuntimeMonitorController,
+    PlatformPluginsController,
+    PluginResourceController,
     PlatformTenantController,
     PlatformPackageController,
   ],

@@ -1,10 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
+import type { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { mkdir, realpath, open, unlink, lstat, access } from 'node:fs/promises';
 import { BusinessException } from '../../../core/exceptions/business.exception.js';
 import { ErrorCode } from '../../../core/exceptions/error-code.js';
 import { resolve, dirname, isAbsolute } from 'node:path';
-import { assertBlobKey, BlobStore, boundedBuffer } from './blob-store.js';
+import {
+  assertBlobKey,
+  BlobStore,
+  boundedBuffer,
+  verifiedChunks,
+  type BlobIntegrity,
+} from './blob-store.js';
 
 /** 根目录必须是管理员配置的私有目录，不能挂在 Express/Nginx 静态目录里。 */
 export class LocalBlobStore extends BlobStore {
@@ -117,10 +125,17 @@ export class LocalBlobStore extends BlobStore {
     }
   }
   async put(key: string, data: Buffer): Promise<void> {
+    return this.write(key, data);
+  }
+  async putStream(key: string, data: Readable): Promise<void> {
+    return this.write(key, data);
+  }
+  private async write(key: string, data: Buffer | Readable): Promise<void> {
     const target = await this.path(key, true);
     const handle = await open(target, 'wx', 0o600);
     try {
-      await handle.writeFile(data);
+      if (Buffer.isBuffer(data)) await handle.writeFile(data);
+      else await pipeline(data, handle.createWriteStream());
     } catch (error) {
       await handle.close();
       await unlink(target).catch(() => undefined);
@@ -128,9 +143,9 @@ export class LocalBlobStore extends BlobStore {
     }
     await handle.close();
   }
-  async get(key: string, maxBytes: number): Promise<Buffer> {
+  private async reader(key: string) {
     const target = await this.path(key);
-    if ((await lstat(target)).isSymbolicLink())
+    if (!(await lstat(target)).isFile())
       throw new Error('文件不能经过符号链接');
     const handle = await open(
       target,
@@ -138,6 +153,29 @@ export class LocalBlobStore extends BlobStore {
     );
     try {
       if (!(await handle.stat()).isFile()) throw new Error('目标不是普通文件');
+      return handle;
+    } catch (error) {
+      await handle.close();
+      throw error;
+    }
+  }
+  async getVerifiedStream(key: string, expected: BlobIntegrity) {
+    const handle = await this.reader(key);
+    try {
+      // 同一文件描述符校验并回放，避免校验后再次按路径打开。
+      const input = handle.createReadStream({ autoClose: false });
+      for await (const _chunk of verifiedChunks(input, expected)) {
+        // 校验阶段不向客户端输出任何内容。
+      }
+      return handle.createReadStream({ start: 0, end: expected.bytes - 1 });
+    } catch (error) {
+      await handle.close();
+      throw error;
+    }
+  }
+  async get(key: string, maxBytes: number): Promise<Buffer> {
+    const handle = await this.reader(key);
+    try {
       return await boundedBuffer(
         handle.createReadStream({ autoClose: false }),
         maxBytes,

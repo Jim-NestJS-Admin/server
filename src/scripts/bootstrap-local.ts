@@ -1,5 +1,7 @@
 import { assertDevelopmentTool } from './development-context.js';
 import { ImportJob1814906215553 } from '../database/migrations/1814906215553-ImportJob.js';
+import { FileOfficeMime1814906215554 } from '../database/migrations/1814906215554-FileOfficeMime.js';
+import { FileUploadPolicy1814906215555 } from '../database/migrations/1814906215555-FileUploadPolicy.js';
 import { RecoveryDelivery1814906215552 } from '../database/migrations/1814906215552-RecoveryDelivery.js';
 import { Authenticator1814906215551 } from '../database/migrations/1814906215551-Authenticator.js';
 import { CompositionOperations1814906215550 } from '../database/migrations/1814906215550-CompositionOperations.js';
@@ -47,8 +49,6 @@ import { TenantCatalog1794412800000 } from '../database/migrations/1794412800000
 import { PlatformMenus1794412800001 } from '../database/migrations/1794412800001-PlatformMenus.js';
 import { FormDefinition1794470400000 } from '../database/migrations/1794470400000-FormDefinition.js';
 import { NotifyIntegration1794715200000 } from '../database/migrations/1794715200000-NotifyIntegration.js';
-import { AiFoundation1794722400000 } from '../database/migrations/1794722400000-AiFoundation.js';
-import { AiReconciliation1794726000000 } from '../database/migrations/1794726000000-AiReconciliation.js';
 import { OAuthFoundation1794729600000 } from '../database/migrations/1794729600000-OAuthFoundation.js';
 import { OAuthScopes1794733200000 } from '../database/migrations/1794733200000-OAuthScopes.js';
 import { OAuthTokens1794736800000 } from '../database/migrations/1794736800000-OAuthTokens.js';
@@ -178,8 +178,6 @@ export async function prepareDatabase(
           WorkflowRuntime1794628800000,
           WorkflowLifecycle1794632400000,
           NotifyIntegration1794715200000,
-          AiFoundation1794722400000,
-          AiReconciliation1794726000000,
           OAuthFoundation1794729600000,
           OAuthScopes1794733200000,
           OAuthTokens1794736800000,
@@ -224,6 +222,8 @@ export async function prepareDatabase(
           Authenticator1814906215551,
           RecoveryDelivery1814906215552,
           ImportJob1814906215553,
+          FileOfficeMime1814906215554,
+          FileUploadPolicy1814906215555,
           FileStorage1814906215530,
         ],
     namingStrategy: new SnakeNamingStrategy(),
@@ -258,6 +258,9 @@ export async function prepareDatabase(
         if (deployment) {
           const known = new Set([
             ...migration.migrations.map((m) => m.name ?? m.constructor.name),
+            // 已移除的内置 AI 仅兼容旧迁移记录，不再建表。
+            'AiFoundation1794722400000',
+            'AiReconciliation1794726000000',
             // 旧版本即使未选模块也执行过这五项。只认可历史，不补建或删除表。
             CmsSites1814906215529.name,
             CmsChannels1814906215531.name,

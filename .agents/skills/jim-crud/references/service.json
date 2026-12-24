@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "moduleName": "warehouse",
+  "businessName": "parcel",
+  "title": "包裹台账",
+  "permissionPrefix": "warehouse:parcel",
+  "tableName": "warehouse_parcel",
+  "template": "single",
+  "options": {
+    "scopeEnabled": true,
+    "deleteMode": "soft",
+    "exportEnabled": false,
+    "serviceEnabled": true
+  },
+  "fields": [
+    {
+      "property": "parcelNo",
+      "column": "parcel_no",
+      "label": "包裹编号",
+      "type": "string",
+      "length": 40,
+      "unique": true
+    },
+    {
+      "property": "quantity",
+      "column": "quantity",
+      "label": "件数",
+      "type": "int"
+    },
+    {
+      "property": "unitValue",
+      "column": "unit_value",
+      "label": "单件重量（克）",
+      "type": "int"
+    },
+    {
+      "property": "enabled",
+      "column": "enabled",
+      "label": "启用",
+      "type": "boolean",
+      "defaultValue": true
+    }
+  ]
+}
