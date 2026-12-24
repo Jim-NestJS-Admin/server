@@ -11,7 +11,7 @@ export class FileAssetEntity extends BaseEntity {
   name: string;
 
   @CrudField({ label: '类型', edit: 'none', form: false })
-  @Column({ type: 'varchar', length: 64 })
+  @Column({ type: 'varchar', length: 128 })
   mime: string;
 
   @CrudField({

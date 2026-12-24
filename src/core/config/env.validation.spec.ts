@@ -1,4 +1,5 @@
 import { NodeEnv, validateEnv as validateRaw } from './env.validation.js';
+import { resolve } from 'node:path';
 
 /** 数据库连接信息是必填项；其他用例只关心各自的配置，统一补上 */
 const SECRET = 'x'.repeat(32);
@@ -13,6 +14,14 @@ const validateEnv = (raw: Record<string, unknown>) =>
   validateRaw({ ...DB, ...raw });
 
 describe('validateEnv', () => {
+  it('插件信任清单要求绝对路径', () => {
+    const file = resolve('private', 'trust.json');
+    expect(validateEnv({ JIM_PLUGINS: '' }).JIM_PLUGINS).toBeUndefined();
+    expect(validateEnv({ JIM_PLUGINS: file }).JIM_PLUGINS).toBe(file);
+    expect(() => validateEnv({ JIM_PLUGINS: 'trust.json' })).toThrow(
+      '绝对路径',
+    );
+  });
   it('默认单进程，分离角色需显式配置可访问的私有目录', () => {
     expect(validateEnv({}).APP_ROLE).toBe('all');
     expect(() => validateEnv({ APP_ROLE: 'unknown' })).toThrow(

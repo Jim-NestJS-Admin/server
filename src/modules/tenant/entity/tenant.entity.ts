@@ -26,7 +26,6 @@ export const QUOTA_FIELDS = [
   'maxUsers',
   'storageMb',
   'maxSites',
-  'aiTokensMonthly',
   'mcpCallsMonthly',
 ] as const;
 export class TenantQuotas {
@@ -45,11 +44,6 @@ export class TenantQuotas {
   @IsInt()
   @Min(0)
   maxSites: number | null = null;
-  @ApiProperty({ type: Number, nullable: true, default: null })
-  @IsOptional()
-  @IsInt()
-  @Min(0)
-  aiTokensMonthly: number | null = null;
   @ApiProperty({ type: Number, nullable: true, default: null })
   @IsOptional()
   @IsInt()
@@ -134,7 +128,17 @@ export class TenantPackage extends BaseEntity {
   @IsObject()
   @ValidateNested()
   @Type(() => TenantQuotas)
-  @Column({ type: 'json' })
+  @Column({
+    type: 'json',
+    transformer: {
+      to: (value: TenantQuotas) => value,
+      // 旧套餐可能含已下线的配额，避免编辑时将废弃字段回传到严格校验的 DTO。
+      from: (value: TenantQuotas) =>
+        Object.fromEntries(
+          QUOTA_FIELDS.map((key) => [key, value[key] ?? null]),
+        ),
+    },
+  })
   quotas!: TenantQuotas;
   @CrudField({ label: '备注', nullable: true, form: { component: 'textarea' } })
   @IsOptional()

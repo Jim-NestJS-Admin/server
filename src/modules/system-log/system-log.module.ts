@@ -1,3 +1,4 @@
+import { LoginSeries, OperationSeries } from './service/dashboard.js';
 import { SystemDictionaryService } from './service/system-dictionary.service.js';
 import { Global, Module } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
@@ -34,6 +35,8 @@ import {
     SystemOperationLogController,
   ],
   providers: [
+    LoginSeries,
+    OperationSeries,
     SystemDictionaryService,
     SystemDictTypeService,
     SystemDictItemService,

@@ -30,6 +30,7 @@ import {
   ApiResult,
 } from '../../../../core/swagger/api-result.js';
 import type {} from 'multer';
+import { Readable } from 'node:stream';
 import { FileIdBody, FileReceipt } from '../../dto/file.dto.js';
 import { FileGuard, FileOperation } from '../../file.guard.js';
 import { FileService } from '../../service/file.service.js';
@@ -114,10 +115,13 @@ export class FileController {
   @Header('Cache-Control', 'private, no-store')
   async download(@Body() body: FileIdBody): Promise<StreamableFile> {
     const file = await this.files.download(body.id);
-    return new StreamableFile(file.data, {
+    const stream = Buffer.isBuffer(file.data)
+      ? Readable.from(file.data)
+      : file.data;
+    return new StreamableFile(stream, {
       type: 'application/octet-stream',
       disposition: `attachment; filename="${file.name}"`,
-      length: file.data.length,
+      length: file.bytes,
     });
   }
 }

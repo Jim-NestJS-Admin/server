@@ -13,6 +13,8 @@ const SENSITIVE_QUERY = new Set([
   'code',
   'ticket',
   'nonce',
+  'echostr',
+  'openid',
   'sign',
   'sig',
   'key',

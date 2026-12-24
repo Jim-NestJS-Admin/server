@@ -3,6 +3,7 @@ import {
   validateSpec,
   type ModuleSpec,
 } from '../modules/codegen/module-spec.js';
+import { serviceName } from '../modules/codegen/codegen.types.js';
 import {
   renderServer,
   reviewLineConfig,
@@ -30,12 +31,51 @@ export function modulePlan(input: unknown, approval = false) {
     files.find((f) => f.path.endsWith('.menu.json'))!.content,
   ) as { page: { permission: string }; buttons: { permission: string }[] };
   const component = adminComponentKey(c);
+  const service = serviceName(c);
   const privateFields = c.fields
     .filter((f) => ['masked', 'hidden'].includes(f.fieldPerm?.default ?? ''))
     .map((f) => f.name);
   return {
     valid: true as const,
     component,
+    ...(c.options?.moduleEnabled
+      ? {
+          module: {
+            name: service,
+            source: c.module + '/' + c.business,
+            command:
+              'pnpm jim module init ' +
+              service +
+              ' ' +
+              c.module +
+              '/' +
+              c.business,
+            shared: ['mysql', 'redis'],
+            active: 'local',
+            manualConfirmation: true,
+            runtimeVerified: false,
+          },
+        }
+      : {}),
+    ...(c.options?.serviceEnabled
+      ? {
+          service: {
+            name: service,
+            source: c.module + '/' + service,
+            command:
+              'pnpm jim service init ' +
+              service +
+              ' ' +
+              c.module +
+              '/' +
+              service,
+            permission: c.permPrefix + ':calculate',
+            active: 'local',
+            manualConfirmation: true,
+            runtimeVerified: false,
+          },
+        }
+      : {}),
     rowActions: {
       component: c.options?.reviewFields ? 'ReviewCrudPage' : 'CrudPage',
       replace: 'rowActions',

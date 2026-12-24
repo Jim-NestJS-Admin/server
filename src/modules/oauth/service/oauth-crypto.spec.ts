@@ -5,7 +5,7 @@ describe('OAuth协议状态加密', () => {
     const crypto = new OAuthCrypto({
         oauth: { masterKey: 'ab'.repeat(32) },
       } as AppConfigService),
-      value = { clientId: '101.client', scope: 'ai:read' };
+      value = { clientId: '101.client', scope: 'system:read' };
     const encrypted = crypto.encrypt(value, 'AuthorizationCode:fixture');
     expect(crypto.decrypt(encrypted, 'AuthorizationCode:fixture')).toEqual(
       value,

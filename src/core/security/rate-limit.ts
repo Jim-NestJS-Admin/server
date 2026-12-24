@@ -12,6 +12,7 @@ import { AppConfigService } from '../config/app-config.service.js';
 import { BusinessException } from '../exceptions/business.exception.js';
 import { ErrorCode } from '../exceptions/error-code.js';
 import { RedisService } from '../redis/redis.service.js';
+import { moduleRequests } from '../module-runtime/internal.js';
 
 export const RATE_LIMIT_KEY = 'jna:rate-limit';
 
@@ -63,6 +64,8 @@ export class RateLimitGuard implements CanActivate {
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     if (ctx.getType() !== 'http') return true;
     const req = ctx.switchToHttp().getRequest<Request>();
+    // 独立模块的签名请求已在网关按真实来源计数，避免所有用户共享回环 IP 限额。
+    if (moduleRequests.has(req)) return true;
     const res = ctx.switchToHttp().getResponse<Response>();
     const ip = req.ip ?? req.socket.remoteAddress ?? 'unknown';
     const rules: RateLimitRule[] = [

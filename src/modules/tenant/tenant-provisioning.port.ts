@@ -4,6 +4,7 @@ import type { PackageMenuItem } from './dto/tenant.dto.js';
 export abstract class TenantMenus {
   abstract platformMenus(
     manager?: EntityManager,
+    retained?: readonly string[],
   ): Promise<
     Array<
       Omit<PackageMenuItem, 'children'> & { path: string | null; scope: string }

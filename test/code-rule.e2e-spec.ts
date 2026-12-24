@@ -142,6 +142,20 @@ describe('T43真实MySQL编码分配、规则与用途隔离', () => {
       ),
     );
 
+  it('编码预览保留权限和租户隔离且不占号', async () => {
+    const { id: ruleId } = await bound('q_', '12');
+    const preview = (await post('preview', { ruleId }).expect(200)).body.data;
+    expect(preview.codes[0]).toBe('q_000012');
+    await post('preview', { ruleId }, '2').expect(404);
+    await post('preview', { ruleId }, '1', '2').expect(403);
+    const { timezone, resetPeriod, start, segments } = data('q_', '12');
+    const checked = await post('validate', {
+      data: { timezone, resetPeriod, start, segments },
+    }).expect(200);
+    expect(checked.body.data.codes).toEqual(preview.codes);
+    expect((await take(1))[0]?.codes).toEqual(['q_000012']);
+  });
+
   it('实际自动编码列或租户唯一索引不匹配时记录失败并保留登记基线和绑定', async () => {
     assertTestDatabase(db.options.database, process.env.DB_NAME);
     const usageKey = fieldUsageKey('crud', 'order/test', 'orderNo');

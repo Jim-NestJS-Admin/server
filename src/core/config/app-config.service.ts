@@ -30,6 +30,15 @@ export class AppConfigService {
   get volumeId() {
     return this.config.get('SHARED_VOLUME_ID', { infer: true });
   }
+  get jimServicesConfig() {
+    return this.config.get('JIM_SERVICES_CONFIG', { infer: true });
+  }
+  get jimModulesConfig() {
+    return this.config.get('JIM_MODULES_CONFIG', { infer: true });
+  }
+  get jimPlugins() {
+    return this.config.get('JIM_PLUGINS', { infer: true }) || undefined;
+  }
   get fileRoot() {
     return this.config.get('SHARED_FILE_ROOT', { infer: true });
   }
@@ -69,19 +78,21 @@ export class AppConfigService {
       dcrTenantId: this.config.get('OAUTH_DCR_TENANT_ID', { infer: true }),
     };
   }
-  get ai() {
-    return {
-      masterKey: this.config.get('AI_MASTER_KEY', { infer: true }),
-      apiKey: this.config.get('AI_ANTHROPIC_API_KEY', { infer: true }),
-      model: this.config.get('AI_DEFAULT_MODEL', { infer: true }) ?? '',
-      maxOutputTokens: this.config.get('AI_MAX_OUTPUT_TOKENS', { infer: true }),
-      timeoutMs: this.config.get('AI_TIMEOUT_MS', { infer: true }),
-    };
-  }
-  get integration() {
+  get integration(): {
+    masterKey?: string;
+    corpId?: string;
+    officialToken?: string;
+    officialTenantId?: string;
+    officialAccountId?: string;
+  } {
     return {
       masterKey: this.config.get('INTEGRATION_MASTER_KEY', { infer: true }),
       corpId: this.config.get('WECOM_CORP_ID', { infer: true }),
+      officialToken: this.config.get('WECHAT_MP_TOKEN', { infer: true }),
+      officialTenantId: this.config.get('WECHAT_MP_TENANT_ID', { infer: true }),
+      officialAccountId: this.config.get('WECHAT_MP_ACCOUNT_ID', {
+        infer: true,
+      }),
     };
   }
   constructor(

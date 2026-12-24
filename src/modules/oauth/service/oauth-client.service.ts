@@ -142,7 +142,7 @@ export class OAuthClientService extends BaseService<OAuthClient> {
       return false;
     return this.context.run({ tenantId: this.tenantFor(id)! }, () =>
       this.ledger.transaction(async (manager) => {
-        await this.quota.aiTokenLimit(this.context.current().tenantId, manager);
+        await this.quota.lockTenant(this.context.current().tenantId, manager);
         const current = await this.repos
           .for(OAuthClient)
           .query('c', manager)
@@ -245,7 +245,7 @@ export class OAuthClientService extends BaseService<OAuthClient> {
       for (const key of keys) await importJWK(key);
     }
     return this.ledger.transaction(async (manager) => {
-      await this.quota.aiTokenLimit(this.context.current().tenantId, manager);
+      await this.quota.lockTenant(this.context.current().tenantId, manager);
       await this.scopes.sync(manager);
       const old = body.id
         ? await this.select(manager, 'info')
@@ -337,7 +337,7 @@ export class OAuthClientService extends BaseService<OAuthClient> {
     if (tenantId === '0')
       throw crudErrors.badRequest('请在业务租户创建接入应用');
     const result = await this.ledger.transaction(async (manager) => {
-      await this.quota.aiTokenLimit(tenantId, manager);
+      await this.quota.lockTenant(tenantId, manager);
       const old = body.id
         ? await this.select(manager, 'info')
             .addSelect('e.secretHash')
@@ -441,7 +441,7 @@ export class OAuthClientService extends BaseService<OAuthClient> {
       throw crudErrors.badRequest('scope无效');
     await this.context.run({ tenantId }, () =>
       this.ledger.transaction(async (manager) => {
-        await this.quota.aiTokenLimit(tenantId, manager);
+        await this.quota.lockTenant(tenantId, manager);
         if (
           (await this.repos.for(OAuthClient).query('c', manager).getCount()) >=
           100

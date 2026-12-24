@@ -1,8 +1,11 @@
 import { createServer } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { buffer } from 'node:stream/consumers';
+import type OSS from 'ali-oss';
 import { once } from 'node:events';
 import { S3Client } from '@aws-sdk/client-s3';
-import { S3BlobStore } from './cloud.store.js';
+import { S3BlobStore, OssBlobStore } from './cloud.store.js';
 
 it('两个 S3 客户端跨节点回读同一对象，拒绝覆盖，清理后不可再读', async () => {
   // 回环 HTTP 替身只模拟对象语义，真实 SDK 负责组装请求和读取响应流。
@@ -56,10 +59,55 @@ it('两个 S3 客户端跨节点回读同一对象，拒绝覆盖，清理后不
     });
     await b.discard(key);
     await expect(a.get(key, 100)).rejects.toThrow();
+    const expected = {
+      bytes: data.length,
+      sha256: createHash('sha256').update(data).digest('hex'),
+    };
+    await a.putStream(key, Readable.from(data), 'image/png', data.length);
+    expect(await buffer(await b.getVerifiedStream(key, expected))).toEqual(
+      data,
+    );
+    await expect(
+      b.getVerifiedStream(key, { ...expected, bytes: data.length - 1 }),
+    ).rejects.toThrow();
+    await b.discard(key);
     expect(objects.size).toBe(0);
   } finally {
     first.destroy();
     second.destroy();
     await new Promise<void>((done) => server.close(() => done()));
   }
+});
+
+it('OSS 流式写入限定长度、私有且拒绝覆盖，下载先验证摘要', async () => {
+  const key = 'tenants/1/storage-2/' + randomUUID() + '.mp4';
+  const data = Buffer.alloc(300000, 9);
+  const putStream = vi.fn(
+    async (_key: string, input: Readable, options: OSS.PutStreamOptions) => {
+      expect(options.contentLength).toBe(data.length);
+      expect(options.headers).toMatchObject({
+        'x-oss-object-acl': 'private',
+        'x-oss-forbid-overwrite': 'true',
+      });
+      expect((await buffer(input)).equals(data)).toBe(true);
+    },
+  );
+  const store = new OssBlobStore({
+    putStream,
+    getStream: async () => ({
+      stream: Readable.from([data.subarray(0, 100), data.subarray(100)]),
+    }),
+  } as unknown as OSS);
+  await store.putStream(key, Readable.from(data), 'video/mp4', data.length);
+  expect(putStream).toHaveBeenCalledOnce();
+  const expected = {
+    bytes: data.length,
+    sha256: createHash('sha256').update(data).digest('hex'),
+  };
+  await expect(
+    store.getVerifiedStream(key, { ...expected, sha256: '0'.repeat(64) }),
+  ).rejects.toThrow();
+  expect(
+    (await buffer(await store.getVerifiedStream(key, expected))).equals(data),
+  ).toBe(true);
 });

@@ -546,6 +546,77 @@ describe('T31 平台租户管理、初始化与事务配额', () => {
     ).rejects.toThrow();
   });
 
+  it('升级旧库后不再授权内置 AI，旧套餐仍能回读和编辑，其他配额保留', async () => {
+    const { id, menuIds } = await context.run({ tenantId: '0' }, async () => {
+      const repo = repos.for(SystemMenu);
+      const base = {
+        scope: 'tenant' as const,
+        rank: 0,
+        hidden: false,
+        keepAlive: false,
+      };
+      const parentId = await repo.insert({
+        ...base,
+        type: 'directory',
+        title: 'AI能力',
+        path: '/ai',
+        parentId: null,
+      });
+      const page = await repo.insert({
+        ...base,
+        type: 'page',
+        title: 'AI配置',
+        path: '/ai/config',
+        component: 'ai/config',
+        permission: 'ai:config:info',
+        parentId,
+      });
+      const button = await repo.insert({
+        ...base,
+        type: 'button',
+        title: '配置',
+        path: '',
+        parentId: page,
+        permission: 'ai:config:update',
+      });
+      const menuIds = [parentId, page, button];
+      const quotas = Object.assign(new TenantQuotas(), {
+        aiTokensMonthly: 50,
+        mcpCallsMonthly: 23,
+      });
+      const id = await repos.for(TenantPackage).insert({
+        code: 'legacy',
+        name: '旧套餐',
+        enabled: true,
+        menuIds,
+        quotas,
+      });
+      return { id, menuIds };
+    });
+    const menus = (await http('platform/package/menus').expect(200)).body.data;
+    expect(JSON.stringify(menus)).not.toContain('ai:config');
+    expect(
+      JSON.stringify((await get('session/menu').expect(200)).body.data),
+    ).not.toContain('ai:config');
+    const old = (await http('platform/package/info', { id }).expect(200)).body
+      .data;
+    expect(old.quotas).not.toHaveProperty('aiTokensMonthly');
+    expect(old.quotas.mcpCallsMonthly).toBe(23);
+    await http('platform/package/update', {
+      id,
+      version: old.version,
+      data: { name: '编辑旧套餐', quotas: old.quotas, menuIds },
+    }).expect(200);
+    await http('platform/package/add', {
+      data: {
+        code: 'extra',
+        name: '新套餐',
+        enabled: true,
+        menuIds,
+        quotas: old.quotas,
+      },
+    }).expect(400);
+  });
   it('T98 只有平台可读进程快照，响应不包含主机和连接信息', async () => {
     const directory = DEFAULT_MENUS.find((dir) => dir.path === '/platform')!;
     const page = directory.pages.find((p) => p.path === '/platform/monitor')!;
@@ -583,6 +654,15 @@ describe('T31 平台租户管理、初始化与事务配额', () => {
     const response = await get('platform/monitor/info').expect(200);
     expect(response.headers['cache-control']).toContain('no-store');
     expect(response.body.data).toEqual({
+      services: expect.arrayContaining([
+        expect.objectContaining({
+          name: 'code-preview',
+          mode: 'local',
+        }),
+      ]),
+      cpuPercent: expect.any(Number),
+      memoryPercent: expect.any(Number),
+      diskPercent: expect.any(Number),
       sampledAt: expect.any(String),
       uptimeSeconds: expect.any(Number),
       rssBytes: expect.any(Number),

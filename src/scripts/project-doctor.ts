@@ -171,12 +171,16 @@ export function registeredMigrations(
   );
   return [...new Set(names ?? [])];
 }
-export async function localChecks(server: string): Promise<Check[]> {
+export async function localChecks(
+  server: string,
+  initial?: ReturnType<typeof validateEnv>,
+): Promise<Check[]> {
   let env: ReturnType<typeof validateEnv>;
   try {
-    env = envFile(server);
+    env = initial ?? envFile(server);
     if (
       env.NODE_ENV !== 'development' ||
+      (initial && env.DB_NAME !== 'jim_admin_local') ||
       ![env.DB_HOST, env.REDIS_HOST].every((h) =>
         ['127.0.0.1', '::1'].includes(h),
       )
@@ -204,27 +208,41 @@ export async function localChecks(server: string): Promise<Check[]> {
     });
     try {
       checks.push(check('mysql', true, ''));
-      const [applied] = await db.query<import('mysql2').RowDataPacket[]>({
-        sql: 'SELECT name FROM migrations',
-        timeout: 3000,
-      });
-      const registered = registeredMigrations(
-        readFileSync(join(server, 'src/scripts/bootstrap-local.ts'), 'utf8'),
-        readFileSync(join(server, 'src/examples.ts'), 'utf8'),
-        readFileSync(join(server, 'src/installed.ts'), 'utf8'),
-      );
-      const missing = registered.filter(
-        (name) => !applied.some((row) => row.name === name),
-      );
-      checks.push(
-        check(
-          'migrations',
-          !!registered.length && !missing.length,
-          registered.length
-            ? '核对迁移注册及缺失项 ' + missing.join(', ')
-            : '无法识别迁移登记，请核对 bootstrap-local.ts 和 installed.ts',
-        ),
-      );
+      if (initial) {
+        const [tables] = await db.query<import('mysql2').RowDataPacket[]>({
+          sql: 'SHOW TABLES',
+          timeout: 3000,
+        });
+        checks.push(
+          check(
+            'empty',
+            !tables.length,
+            '请使用独立空库 jim_admin_local，已有项目不要重新初始化',
+          ),
+        );
+      } else {
+        const [applied] = await db.query<import('mysql2').RowDataPacket[]>({
+          sql: 'SELECT name FROM migrations',
+          timeout: 3000,
+        });
+        const registered = registeredMigrations(
+          readFileSync(join(server, 'src/scripts/bootstrap-local.ts'), 'utf8'),
+          readFileSync(join(server, 'src/examples.ts'), 'utf8'),
+          readFileSync(join(server, 'src/installed.ts'), 'utf8'),
+        );
+        const missing = registered.filter(
+          (name) => !applied.some((row) => row.name === name),
+        );
+        checks.push(
+          check(
+            'migrations',
+            !!registered.length && !missing.length,
+            registered.length
+              ? '核对迁移注册及缺失项 ' + missing.join(', ')
+              : '无法识别迁移登记，请核对 bootstrap-local.ts 和 installed.ts',
+          ),
+        );
+      }
     } finally {
       db.destroy();
     }
@@ -236,11 +254,13 @@ export async function localChecks(server: string): Promise<Check[]> {
       error.code === 'ER_NO_SUCH_TABLE';
     checks.push(
       check(
-        checks.length ? 'migrations' : 'mysql',
+        checks.length && !initial ? 'migrations' : 'mysql',
         false,
-        missingTable
-          ? '未找到 migrations 表。确认是全新本机空库后运行 pnpm bootstrap:local。已有数据请停止并核对目标库与迁移历史。'
-          : '检查本机 MySQL 连接和 migrations 表只读访问权限',
+        initial
+          ? '检查本机 MySQL 端口、账号、密码及 jim_admin_local 库访问权限'
+          : missingTable
+            ? '未找到 migrations 表。确认是全新本机空库后运行 pnpm bootstrap:local。已有数据请停止并核对目标库与迁移历史。'
+            : '检查本机 MySQL 连接和 migrations 表只读访问权限',
       ),
     );
   }

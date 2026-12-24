@@ -1,4 +1,6 @@
 import { readGuide } from './local-guide.js';
+import * as serviceManifest from './service-manifest.js';
+import { randomBytes } from 'node:crypto';
 import { runJim } from './jim.js';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { validateSpec } from '../modules/codegen/module-spec.js';
@@ -45,6 +47,240 @@ async function connectGuide(offline = false) {
   await b.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
   return { request, call, tools };
 }
+
+it('开发 MCP 只提供脱敏状态与切换预览，不能提交或选择外部路径', async () => {
+  const { request, call } = await connectGuide(true);
+  const secret = randomBytes(32).toString('hex');
+  const mock = vi.spyOn(serviceManifest, 'readManifest').mockResolvedValue({
+    services: {
+      shipping: {
+        source: 'logistics/shipping',
+        active: 'blue',
+        previous: 'local',
+        secret,
+        targets: {
+          blue: { origin: 'http://127.0.0.1:17801', version: '1.0.0' },
+        },
+      },
+    },
+  });
+  onTestFinished(() => {
+    mock.mockRestore();
+  });
+  const invoke = async (name: string, args: Record<string, unknown>) =>
+    JSON.parse(await request('tools/call', { name, arguments: args }));
+  const state = await invoke('inspect_services', {});
+  expect(state.structuredContent).toMatchObject({
+    readOnly: true,
+    runtimeVerified: false,
+    services: [{ name: 'shipping', active: 'blue' }],
+  });
+  const preview = await invoke('preview_service_change', {
+    name: 'shipping',
+    action: 'local',
+  });
+  expect(preview.structuredContent).toMatchObject({
+    target: 'local',
+    manualConfirmation: true,
+    preview: 'pnpm jim service switch shipping local',
+  });
+  const output = JSON.stringify([state, preview]);
+  expect(output.includes(secret)).toBe(false);
+  expect(output).not.toMatch(/secret|127\.0\.0\.1|--apply|origin|digest/);
+  expect(
+    (await invoke('inspect_services', { path: '../secret' })).isError,
+  ).toBe(true);
+  expect(
+    (
+      await invoke('preview_service_change', {
+        name: 'shipping',
+        action: 'local',
+        apply: true,
+      })
+    ).isError,
+  ).toBe(true);
+  const modules = await invoke('inspect_modules', {});
+  expect(modules.structuredContent).toMatchObject({
+    modules: [{ name: 'shipping', active: 'blue' }],
+    runtimeVerified: false,
+  });
+  expect(mock).toHaveBeenLastCalledWith(process.cwd(), 'module');
+  const route = await invoke('preview_module_change', {
+    name: 'shipping',
+    action: 'local',
+  });
+  expect(route.structuredContent).toMatchObject({
+    target: 'local',
+    preview: 'pnpm jim module switch shipping local',
+    manualConfirmation: true,
+  });
+  expect(JSON.stringify([modules, route])).not.toMatch(
+    /secret|127\.0\.0\.1|--apply|origin|digest/,
+  );
+  expect((await invoke('inspect_modules', { path: '..' })).isError).toBe(true);
+  expect(
+    (
+      await invoke('preview_module_change', {
+        name: 'shipping',
+        action: 'local',
+        apply: true,
+      })
+    ).isError,
+  ).toBe(true);
+  expect(mock).toHaveBeenCalledTimes(4);
+  expect(call).not.toHaveBeenCalled();
+});
+
+it('插件离线检查只列资源与权限，不接收脚本、路径、凭据和操作', async () => {
+  const { request, call } = await connectGuide(true);
+  const invoke = async (args: Record<string, unknown>) =>
+    JSON.parse(
+      await request('tools/call', { name: 'inspect_plugin', arguments: args }),
+    );
+  const resource = {
+    key: 'order',
+    title: '订单',
+    fields: [{ key: 'orderNo', title: '单号', type: 'string', required: true }],
+    search: ['orderNo'],
+  };
+  const manifest = {
+    id: 'fulfillment',
+    title: '履约',
+    version: '1.0.0',
+    resources: [resource],
+  };
+  expect((await invoke({ manifest })).structuredContent).toMatchObject({
+    runtimeVerified: false,
+    readOnly: true,
+    signatureVerified: false,
+    resources: [
+      {
+        path: '/plugin/fulfillment/order',
+        permissions: expect.arrayContaining(['plugin-fulfillment:order:add']),
+      },
+    ],
+  });
+  const marker = randomBytes(16).toString('hex');
+  for (const args of [
+    { manifest, action: 'sign' },
+    { manifest, privateKey: marker },
+    { manifest, path: marker },
+    ...['validate', 'page', 'pageFile', 'validateFile'].map((key) => ({
+      manifest: { ...manifest, resources: [{ ...resource, [key]: marker }] },
+    })),
+  ]) {
+    const result = await invoke(args);
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result)).not.toContain(marker);
+  }
+  for (const language of ['zh', 'en']) {
+    const guide = JSON.parse(
+      await request('tools/call', {
+        name: 'read_guide',
+        arguments: { topic: 'plugin', language },
+      }),
+    );
+    expect(guide.structuredContent).toEqual(
+      runJim(['read', 'plugin', '--lang', language]),
+    );
+    expect(guide.structuredContent.next).toBeNull();
+  }
+  expect(call).not.toHaveBeenCalled();
+});
+
+it('整模块示例的 CLI 与 MCP 指南、权限和初始化指令一致', async () => {
+  const { request } = await connectGuide(true);
+  for (const language of ['zh', 'en'] as const) {
+    const result = JSON.parse(
+      await request('tools/call', {
+        name: 'read_guide',
+        arguments: { topic: 'module', language },
+      }),
+    );
+    expect(result.structuredContent).toEqual(
+      runJim(['read', 'module', '--lang', language]),
+    );
+    expect(result.structuredContent.text).toContain(
+      'pnpm jim module switch fulfillment-order remote',
+    );
+    expect(result.structuredContent.next).toBeNull();
+  }
+  const resource = JSON.parse(
+    await request('resources/read', { uri: 'jim://codegen/examples/module' }),
+  );
+  const spec = JSON.parse(resource.contents[0].text);
+  const result = JSON.parse(
+    await request('tools/call', {
+      name: 'inspect_module',
+      arguments: { spec },
+    }),
+  );
+  expect(result.structuredContent).toMatchObject({
+    valid: true,
+    module: {
+      name: 'fulfillment-order',
+      source: 'fulfillment/order',
+      command: 'pnpm jim module init fulfillment-order fulfillment/order',
+      shared: ['mysql', 'redis'],
+      manualConfirmation: true,
+      runtimeVerified: false,
+    },
+    files: expect.arrayContaining([
+      'server/src/modules/fulfillment/order.module.ts',
+    ]),
+    permissions: expect.arrayContaining([
+      'fulfillment:order:page',
+      'fulfillment:order:add',
+    ]),
+  });
+  expect(result.structuredContent).not.toHaveProperty('service');
+  expect(modulePlan({ ...spec, options: {} })).not.toHaveProperty('module');
+});
+
+it('独立计算示例可从离线 MCP 读取并规划，两个语言版本与 CLI 一致', async () => {
+  const { request } = await connectGuide(true);
+  for (const language of ['zh', 'en'] as const) {
+    const result = JSON.parse(
+      await request('tools/call', {
+        name: 'read_guide',
+        arguments: { topic: 'service', language },
+      }),
+    );
+    expect(result.structuredContent).toEqual(
+      runJim(['read', 'service', '--lang', language]),
+    );
+    expect(result.structuredContent.text).toContain(
+      'pnpm jim service switch warehouse-parcel remote',
+    );
+    expect(result.structuredContent.next).toBeNull();
+  }
+  const resource = JSON.parse(
+    await request('resources/read', { uri: 'jim://codegen/examples/service' }),
+  );
+  const spec = JSON.parse(resource.contents[0].text);
+  const result = JSON.parse(
+    await request('tools/call', {
+      name: 'inspect_module',
+      arguments: { spec },
+    }),
+  );
+  expect(result.structuredContent).toMatchObject({
+    valid: true,
+    service: {
+      name: 'warehouse-parcel',
+      source: 'warehouse/warehouse-parcel',
+      permission: 'warehouse:parcel:calculate',
+      command:
+        'pnpm jim service init warehouse-parcel warehouse/warehouse-parcel',
+      runtimeVerified: false,
+    },
+    files: expect.arrayContaining([
+      'server/src/modules/warehouse/service/warehouse-parcel.service.ts',
+    ]),
+    permissions: expect.arrayContaining(['warehouse:parcel:calculate']),
+  });
+  expect(modulePlan({ ...spec, options: {} })).not.toHaveProperty('service');
+});
 
 it('离线部署检查与 CLI 一致，不能把配置通过当成运行或恢复成功', async () => {
   const { request, call } = await connectGuide(true);

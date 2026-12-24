@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "moduleName": "fulfillment",
+  "businessName": "order",
+  "title": "履约订单",
+  "permissionPrefix": "fulfillment:order",
+  "tableName": "fulfillment_order",
+  "template": "single",
+  "options": {
+    "scopeEnabled": true,
+    "deleteMode": "soft",
+    "exportEnabled": false,
+    "moduleEnabled": true
+  },
+  "fields": [
+    {
+      "property": "orderNo",
+      "column": "order_no",
+      "label": "订单号",
+      "type": "string",
+      "length": 40,
+      "unique": true
+    },
+    {
+      "property": "quantity",
+      "column": "quantity",
+      "label": "数量",
+      "type": "int"
+    },
+    {
+      "property": "remark",
+      "column": "remark",
+      "label": "备注",
+      "type": "string",
+      "length": 200,
+      "nullable": true
+    },
+    {
+      "property": "enabled",
+      "column": "enabled",
+      "label": "启用",
+      "type": "boolean",
+      "defaultValue": true
+    }
+  ]
+}

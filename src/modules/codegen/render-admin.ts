@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type ts from 'typescript';
 import { crudResourceName } from '../../core/crud/crud-meta.js';
-import type { CodegenConfig } from './codegen.types.js';
+import { serviceName, type CodegenConfig } from './codegen.types.js';
 import { reviewLineConfig, type GeneratedFile } from './render-server.js';
 
 /** 前端模板（admin 项目 codegen-templates/，Codex 维护，契约 codegen.md 第 6 节） */
@@ -191,6 +191,20 @@ export function manualSteps(
     lang === 'en'
       ? `Rebuild and restart the server before testing.`
       : `后端：重新构建并重启服务后联调`,
+    ...(c.options?.moduleEnabled === true
+      ? [
+          lang === 'en'
+            ? `Verify ${serviceName(c)} on the host first. Test /admin/${key}/page and a local write with a test account. If the outcome is unknown, retry the same form without changes to reuse its Idempotency-Key. Separate deployment requires a shared database and Redis.`
+            : `先在主进程验证 ${serviceName(c)}。用本机测试账号检查 /admin/${key}/page 和写入。提交结果不明时，保留原表单直接重试以复用 Idempotency-Key。独立部署时共享数据库和 Redis。`,
+        ]
+      : []),
+    ...(c.options?.serviceEnabled === true
+      ? [
+          lang === 'en'
+            ? `Test ${serviceName(c)} locally with ${c.permPrefix}:calculate. POST /admin/${key}/calculate with {"quantity":3,"unitValue":125} and check data.total = 375. Independent hosting is optional.`
+            : `用有 ${c.permPrefix}:calculate 权限的账号试算 ${serviceName(c)}。向 POST /admin/${key}/calculate 提交 {"quantity":3,"unitValue":125}，核对 data.total = 375。默认进程内运行，可选独立部署。`,
+        ]
+      : []),
   ];
 }
 

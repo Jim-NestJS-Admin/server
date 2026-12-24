@@ -161,6 +161,14 @@ export class SpecOptions {
   @ApiPropertyOptional({ enum: ['soft', 'hard'] }) deleteMode?: 'soft' | 'hard';
   @ApiPropertyOptional() scopeEnabled?: boolean;
   @ApiPropertyOptional() exportEnabled?: boolean;
+  @ApiPropertyOptional({
+    description: '生成可独立运行的纯计算服务和带权限的试算接口，默认关闭',
+  })
+  serviceEnabled?: boolean;
+  @ApiPropertyOptional({
+    description: '生成可独立部署、共享数据库的业务模块，默认关闭',
+  })
+  moduleEnabled?: boolean;
   @ApiPropertyOptional({ type: [String] }) importFields?: string[];
   @ApiPropertyOptional({ type: [String] }) importDetails?: string[];
   @ApiPropertyOptional({ type: [String] }) reviewFields?: string[];
@@ -526,6 +534,8 @@ export function validateSpec(raw: unknown): SpecError[] {
         'deleteMode',
         'scopeEnabled',
         'exportEnabled',
+        'serviceEnabled',
+        'moduleEnabled',
         'importFields',
         'importDetails',
         'reviewFields',
@@ -703,9 +713,31 @@ export function validateSpec(raw: unknown): SpecError[] {
           '自动审批支持启用组织隔离和软删除的单表或指定 reviewLines 的主子表，需要非空 enabled 布尔列、1–20 个不重复且非空的公开标量字段。审批状态和实例列由模板维护',
         );
     }
-    for (const k of ['scopeEnabled', 'exportEnabled'])
+    for (const k of [
+      'scopeEnabled',
+      'exportEnabled',
+      'serviceEnabled',
+      'moduleEnabled',
+    ])
       if (raw.options[k] !== undefined && typeof raw.options[k] !== 'boolean')
         bad(`options.${k}`, '必须是布尔值');
+    if (
+      (raw.options.serviceEnabled === true ||
+        raw.options.moduleEnabled === true) &&
+      raw.moduleName === 'then'
+    )
+      bad('moduleName', '独立服务的模块名不能使用 then');
+    if (raw.options.moduleEnabled === true && raw.businessName === 'then')
+      bad('businessName', '独立模块的业务名不能使用 then');
+    if (
+      raw.options.moduleEnabled === true &&
+      typeof raw.permissionPrefix === 'string' &&
+      /^(platform|dev|mcp):/.test(raw.permissionPrefix)
+    )
+      bad(
+        'permissionPrefix',
+        '独立模块仅支持普通后台业务，不能使用 platform、dev 或 mcp 前缀',
+      );
   }
   if (raw.template === 'tree') {
     if (keys(raw.tree, ['parentField', 'nameField', 'sortField'], 'tree')) {
@@ -840,6 +872,12 @@ export function specToConfig(s: ModuleSpec): CodegenConfig {
       deleteMode: s.options?.deleteMode ?? 'soft',
       dataScope: s.options?.scopeEnabled ?? false,
       export: s.options?.exportEnabled ?? true,
+      ...(s.options?.serviceEnabled !== undefined && {
+        serviceEnabled: s.options.serviceEnabled,
+      }),
+      ...(s.options?.moduleEnabled !== undefined && {
+        moduleEnabled: s.options.moduleEnabled,
+      }),
       ...(s.options?.importFields && { importFields: s.options.importFields }),
       ...(s.options?.importDetails && {
         importDetails: s.options.importDetails,
@@ -924,6 +962,12 @@ export function migrateLegacyConfig(c: CodegenConfig): ModuleSpec {
       deleteMode: c.options?.deleteMode ?? 'soft',
       scopeEnabled: c.options?.dataScope ?? false,
       exportEnabled: c.options?.export ?? true,
+      ...(c.options?.serviceEnabled !== undefined && {
+        serviceEnabled: c.options.serviceEnabled,
+      }),
+      ...(c.options?.moduleEnabled !== undefined && {
+        moduleEnabled: c.options.moduleEnabled,
+      }),
       ...(c.options?.importFields && { importFields: c.options.importFields }),
       ...(c.options?.importDetails && {
         importDetails: c.options.importDetails,

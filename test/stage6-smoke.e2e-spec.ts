@@ -90,7 +90,10 @@ import {
 import { DictionaryTags1794614400000 } from '../src/database/migrations/1794614400000-DictionaryTags.js';
 import { CommonCodeRuleStatus1794618000000 } from '../src/database/migrations/1794618000000-CommonCodeRuleStatus.js';
 import { DeliveryFailure } from '../src/modules/integration/service/notification-channel.js';
-import { SystemOperationLog } from '../src/modules/system-log/entity/system-log.entity.js';
+import {
+  SystemLoginLog,
+  SystemOperationLog,
+} from '../src/modules/system-log/entity/system-log.entity.js';
 import { NotifyWorkerService } from '../src/modules/notify/service/notify-worker.service.js';
 import { RedisService } from '../src/core/redis/redis.service.js';
 import { McpPipeline } from '../src/scripts/mcp-pipeline.js';
@@ -103,16 +106,7 @@ import {
 import { verifyRealtimePeers } from './support/realtime-peers.js';
 import { verifyWorkflowMigrations } from './support/workflow-migrations.js';
 import { assertTestDatabase } from './support/test-database.js';
-import {
-  AiProvider,
-  AiProviderFailure,
-} from '../src/modules/ai/service/ai-provider.js';
-import { AiService } from '../src/modules/ai/service/ai.service.js';
-import { AiQueueService } from '../src/modules/ai/service/ai-queue.service.js';
-import { AiTask } from '../src/modules/ai/entity/ai.entity.js';
-import { AiFoundation1794722400000 } from '../src/database/migrations/1794722400000-AiFoundation.js';
 await vi.hoisted(async () => {
-  process.env.AI_MASTER_KEY = 'ab'.repeat(32);
   const { generateKeyPairSync, randomBytes } = await import('node:crypto');
   process.env.INTEGRATION_MASTER_KEY = randomBytes(32).toString('hex');
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -136,25 +130,9 @@ await vi.hoisted(async () => {
     ],
   });
 });
-const provider = {
-  async stream(
-    _input: unknown,
-    onText: (text: string) => Promise<void>,
-  ): Promise<{ text: string; inputTokens: number; outputTokens: number }> {
-    const result = await provider.generate();
-    await onText(result.text);
-    return result;
-  },
-  count: vi.fn(async () => 200),
-  generate: vi.fn(async () => ({
-    text: '测试草稿，待人工校对',
-    inputTokens: 200,
-    outputTokens: 30,
-  })),
-};
 
 /** 仅独立_test库；真实出题、认证、会话和权限，不替换正式身份来源。 */
-describe('T48–T50 AI与OAuth真实身份定向验证', () => {
+describe('OAuth 与 MCP 真实身份定向验证', () => {
   let app: INestApplication;
   let peer: ChildProcess | undefined;
   let peerUrl: string;
@@ -537,7 +515,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     if (counters.length) await redis.del(...counters);
   }, 20000);
   async function authorizeOAuth(
-    scopes = ['ai:read'],
+    scopes = ['system:read'],
     sessionToken = tokens[0],
   ) {
     const agent = request.agent(app.getHttpServer()),
@@ -656,8 +634,6 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
           blobs.delete(key);
         },
       })
-      .overrideProvider(AiProvider)
-      .useValue(provider)
       .overrideProvider(OAuthMetadataFetcher)
       .useValue({
         fetch: async (input: unknown, init?: RequestInit) => {
@@ -681,7 +657,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
               response_types: ['code'],
               grant_types: ['authorization_code', 'refresh_token'],
               token_endpoint_auth_method: 'none',
-              scope: 'openid offline_access ai:read',
+              scope: 'openid offline_access system:read',
             }),
             { headers: { 'Content-Type': 'application/json' } },
           );
@@ -708,7 +684,6 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       await new ImportJob1814906215553().up(runner);
       await new DictionaryTags1794614400000().up(runner);
       await new CommonCodeRuleStatus1794618000000().up(runner);
-      await new AiFoundation1794722400000().up(runner);
     } finally {
       await runner.release();
     }
@@ -903,6 +878,40 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     await post('platform/tenant/page', tokens[0], {}).expect(403);
   });
 
+  it('工作台成功登录按租户和账号去重，统计与审计列表一致，拒绝超范围日期', async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const body = { start: today, end: today, offset: 0 };
+    const token = await login(0);
+    await login(0);
+    const series = async (key: string) =>
+      (await post('system/' + key + '-log/dashboard', token, body).expect(200))
+        .body.data;
+    const before = await series('login');
+    const extra = async (i: number, username: string, success = true) =>
+      context.run({ tenantId: tenants[i] }, () =>
+        repos.for(SystemLoginLog).insert({ event: 'login', username, success }),
+      );
+    await extra(0, 'dashboard-local');
+    await extra(0, 'dashboard-local');
+    await extra(0, 'dashboard-denied', false);
+    await extra(1, 'dashboard-peer');
+    const auth = await series('login');
+    expect(auth.today).toBe(before.today + 1);
+    expect(auth.available).toBe(true);
+    expect(auth.today).toBeGreaterThan(0);
+    expect(auth.daily).toEqual([auth.today]);
+    const op = await series('operation');
+    expect(op.daily).toEqual([op.today]);
+    expect(op.ranking.length).toBeLessThanOrEqual(5);
+    await post('system/login-log/dashboard', token, {
+      ...body,
+      start: '2020-01-01',
+    }).expect(400);
+    await post('system/operation-log/dashboard', token, {
+      ...body,
+      offset: 900,
+    }).expect(400);
+  });
   it('任务中心校验权限、跨租户、版本、互斥以及重复派发', async () => {
     const token = tokens[0];
     const body = {
@@ -1426,9 +1435,6 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         action: 'info',
         operationId: '1',
       },
-      'ai/task': { feature: 'generate', status: 'queued', model: 'unused' },
-      'ai/template': { code: 'generate', revision: 1 },
-      'ai/reconciliation': { taskId: '1', charged: false },
       'notify/message': {
         event: 'task.created',
         instanceId: '1',
@@ -1512,7 +1518,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         authMethod: confidential ? 'client_secret_basic' : 'none',
         ...(confidential ? { secret } : {}),
         redirectUris: ['https://client.example/callback'],
-        scopes: ['ai:read'],
+        scopes: ['system:read'],
       }).expect(200);
     const own = await create(tokens[0], true);
     await create(tokens[0], false, true);
@@ -2085,7 +2091,6 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     });
   });
 
-  // 与审批流测试共用在职审批人，后续 AI 测试会停用该成员。
   it('T78 绑定表单、发起内容审核，审批前不公开，批准后发布', async () => {
     const token = tokens[0];
     const tenant = { tenantId: tenants[0] };
@@ -6073,254 +6078,18 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       expect(data.taskForms).toMatchObject([{ form: { values: { note } } }]);
     }
   }, 30000);
-  it('AI配置不回传密钥，模板版本不可变，非法变量拒绝', async () => {
-    await post('ai/config/save', tokens[0], {
-      enabled: true,
-      model: 'fixture-model',
-      maxOutputTokens: 1024,
-      apiKey: 'fixture-api-key-never-real',
-      version: 0,
-    }).expect(200);
-    const config = await http()
+  it('已移除的内置 AI 不再注册权限和接口', async () => {
+    expect(
+      app
+        .get(PermissionRegistry)
+        .all()
+        .some((p) => p.code.startsWith('ai:')),
+    ).toBe(false);
+    await http()
       .get('/admin/ai/config')
-      .set('Authorization', `Bearer ${tokens[0]}`)
-      .expect(200);
-    expect(config.body.data.hasTenantKey).toBe(true);
-    expect(JSON.stringify(config.body)).not.toContain('fixture-api-key');
-    const templates = await http()
-      .get('/admin/ai/template/available')
-      .set('Authorization', `Bearer ${tokens[0]}`)
-      .expect(200);
-    expect(templates.body.data.list).toHaveLength(3);
-    await post('ai/template/save', tokens[0], {
-      code: 'generate',
-      content: '品牌要求 {{text}} {{instruction}}',
-      revision: 0,
-    }).expect(200);
-    await post('ai/template/save', tokens[0], {
-      code: 'generate',
-      content: '新版 {{text}}',
-      revision: 0,
-    }).expect(409);
-    await post('ai/template/save', tokens[0], {
-      code: 'generate',
-      content: '{{text}} {{password}}',
-      revision: 1,
-    }).expect(400);
+      .set('Authorization', 'Bearer ' + tokens[0])
+      .expect(404);
   });
-  it('AI预占、幂等、真实回执结算、加密草稿和跨租户/无权限拒绝', async () => {
-    const key = randomUUID(),
-      body = { feature: 'generate', text: '不可出现在历史接口中的测试原文' };
-    const submit = () =>
-      http()
-        .post('/admin/ai/task/submit')
-        .set('Authorization', `Bearer ${tokens[0]}`)
-        .set('Idempotency-Key', key)
-        .send(body);
-    const first = await submit().expect(200),
-      replay = await submit().expect(200);
-    expect(replay.body.data).toEqual(first.body.data);
-    const id = first.body.data.id as string;
-    const before = await http()
-      .get('/admin/ai/task/usage')
-      .set('Authorization', `Bearer ${tokens[0]}`)
-      .expect(200);
-    expect(BigInt(before.body.data.reservedTokens)).toBeGreaterThan(0n);
-    const stored = await context.run({ tenantId: tenants[0] }, () =>
-      repos
-        .for(AiTask)
-        .query('t')
-        .addSelect('t.requestCipher')
-        .andWhere('t.id=:id', { id })
-        .getOneOrFail(),
-    );
-    expect(stored.requestCipher).not.toContain(body.text);
-    await context.run({ tenantId: tenants[0] }, () =>
-      app.get(AiService).runPending(),
-    );
-    const result = await post('ai/task/result', tokens[0], { id }).expect(200);
-    expect(result.body.data).toMatchObject({
-      status: 'succeeded',
-      text: '测试草稿，待人工校对',
-    });
-    const after = await http()
-      .get('/admin/ai/task/usage')
-      .set('Authorization', `Bearer ${tokens[0]}`)
-      .expect(200);
-    expect(after.body.data).toMatchObject({
-      usedTokens: '230',
-      reservedTokens: '0',
-    });
-    const history = await post('ai/task/page', tokens[0], {}).expect(200);
-    expect(JSON.stringify(history.body)).not.toMatch(
-      /测试原文|测试草稿|requestCipher|resultCipher|keyCipher/,
-    );
-    await post('ai/task/result', tokens[1], { id }).expect(404);
-    await post('ai/task/result', peerToken, { id }).expect(404);
-    await post('ai/task/result', limitedToken, { id }).expect(403);
-    expect(provider.generate).toHaveBeenCalledTimes(1);
-  });
-  it('AI明确拒绝释放预占，账号停用的排队任务不发给模型', async () => {
-    const first = await post('ai/task/submit', tokens[0], {
-      feature: 'rewrite',
-      text: '明确失败样例',
-    }).expect(200);
-    provider.generate.mockRejectedValueOnce(new AiProviderFailure(true));
-    await context.run({ tenantId: tenants[0] }, () =>
-      app.get(AiService).runPending(),
-    );
-    const failed = await post('ai/task/result', tokens[0], {
-      id: first.body.data.id,
-    }).expect(200);
-    expect(failed.body.data.status).toBe('failed');
-    const before = provider.generate.mock.calls.length;
-    const second = await post('ai/task/submit', peerToken, {
-      feature: 'rewrite',
-      text: '账号停用前排队',
-    }).expect(200);
-    await context.run({ tenantId: tenants[0] }, () =>
-      repos.for(SystemUser).update([peerId], { enabled: false }),
-    );
-    try {
-      await context.run({ tenantId: tenants[0] }, () =>
-        app.get(AiService).runPending(),
-      );
-      const stopped = await context.run({ tenantId: tenants[0] }, () =>
-        repos
-          .for(AiTask)
-          .query('t')
-          .andWhere('t.id=:id', { id: second.body.data.id })
-          .getOneOrFail(),
-      );
-      expect(stopped.status).toBe('failed');
-      expect(provider.generate).toHaveBeenCalledTimes(before);
-    } finally {
-      // 停用只服务于本次排队校验。后续巡检与登录基准复用这个测试账号。
-      await context.run({ tenantId: tenants[0] }, () =>
-        repos.for(SystemUser).update([peerId], { enabled: true }),
-      );
-    }
-    const usage = await http()
-      .get('/admin/ai/task/usage')
-      .set('Authorization', `Bearer ${tokens[0]}`)
-      .expect(200);
-    expect(usage.body.data.reservedTokens).toBe('0');
-  });
-  it('AI套餐零配额、并发入队以及计费不确定时不重发并保留预占', async () => {
-    const previous = provider.generate.mock.calls.length;
-    const setLimit = (limit: number) =>
-      context.run({ tenantId: '0' }, () =>
-        repos.for(TenantPackage).update([packageId], {
-          quotas: Object.assign(new TenantQuotas(), { aiTokensMonthly: limit }),
-        }),
-      );
-    await setLimit(0);
-    await post('ai/task/submit', tokens[0], {
-      feature: 'rewrite',
-      text: '测试内容',
-    }).expect(400);
-    expect(provider.generate).toHaveBeenCalledTimes(previous);
-    await setLimit(3000);
-    const responses = await Promise.all([
-      post('ai/task/submit', tokens[0], { feature: 'rewrite', text: '并发一' }),
-      post('ai/task/submit', tokens[0], { feature: 'rewrite', text: '并发二' }),
-    ]);
-    expect(responses.map((r) => r.status).sort((a, b) => a - b)).toEqual([
-      200, 400,
-    ]);
-    provider.generate.mockRejectedValueOnce(new AiProviderFailure(false));
-    await context.run({ tenantId: tenants[0] }, () =>
-      app.get(AiService).runPending(),
-    );
-    const id = responses.find((r) => r.status === 200)!.body.data.id as string;
-    const uncertain = await post('ai/task/result', tokens[0], { id }).expect(
-      200,
-    );
-    expect(uncertain.body.data.status).toBe('uncertain');
-    const usage = await http()
-      .get('/admin/ai/task/usage')
-      .set('Authorization', `Bearer ${tokens[0]}`)
-      .expect(200);
-    expect(BigInt(usage.body.data.reservedTokens)).toBeGreaterThan(0n);
-    await context.run({ tenantId: tenants[0] }, () =>
-      app.get(AiService).runPending(),
-    );
-    expect(provider.generate).toHaveBeenCalledTimes(previous + 1);
-    await setLimit(100000);
-  });
-  it('AI进程中断租约到期只转待核对，不重复调用模型', async () => {
-    const first = await post('ai/task/submit', tokens[0], {
-      feature: 'generate',
-      text: '模拟执行进程中断',
-    }).expect(200);
-    const count = provider.generate.mock.calls.length;
-    await context.run({ tenantId: tenants[0] }, () =>
-      repos.for(AiTask).update([first.body.data.id], {
-        status: 'running',
-        claimToken: randomUUID(),
-        leaseUntil: new Date(Date.now() - 1000),
-      }),
-    );
-    await context.run({ tenantId: tenants[0] }, () =>
-      app.get(AiService).runPending(),
-    );
-    const result = await post('ai/task/result', tokens[0], {
-      id: first.body.data.id,
-    }).expect(200);
-    expect(result.body.data.status).toBe('uncertain');
-    expect(provider.generate).toHaveBeenCalledTimes(count);
-  });
-  it('批量原子预占、BullMQ真实调度、SSE结果与一次性账单核对', async () => {
-    const first = await post('ai/task/batch', tokens[0], {
-      items: [
-        { feature: 'generate', text: '批量一' },
-        { feature: 'rewrite', text: '批量二' },
-      ],
-    }).expect(200);
-    const ids = first.body.data.ids as string[];
-    expect(ids).toHaveLength(2);
-    await post('ai/task/batch', tokens[0], {
-      items: [
-        { feature: 'generate', text: '应回滚' },
-        { feature: 'translate', text: '缺少语言' },
-      ],
-    }).expect(400);
-    await context.run({ tenantId: tenants[0] }, () =>
-      app.get(AiQueueService).dispatch(),
-    );
-    await expect
-      .poll(
-        async () =>
-          (await post('ai/task/result', tokens[0], { id: ids[1] }).expect(200))
-            .body.data.status,
-        { timeout: 10000 },
-      )
-      .toBe('succeeded');
-    const stream = await http()
-      .get('/admin/ai/task/events')
-      .set('Authorization', `Bearer ${tokens[0]}`)
-      .query({ id: ids[0] })
-      .expect(200);
-    expect(stream.headers['content-type']).toContain('text/event-stream');
-    expect(stream.text).toContain('测试草稿');
-    const uncertain = await http()
-      .get('/admin/ai/reconciliation/uncertain')
-      .set('Authorization', `Bearer ${tokens[0]}`)
-      .expect(200);
-    const task = uncertain.body.data.list[0] as { id: string; version: number };
-    expect(task).toBeDefined();
-    const body = {
-      id: task.id,
-      version: task.version,
-      charged: false,
-      inputTokens: 0,
-      outputTokens: 0,
-      evidence: '测试账单确认未计费',
-    };
-    await post('ai/reconciliation/settle', tokens[1], body).expect(404);
-    await post('ai/reconciliation/settle', tokens[0], body).expect(200);
-    await post('ai/reconciliation/settle', tokens[0], body).expect(409);
-  }, 20000);
   it('OAuth发现文档、应用登记、PKCE授权及固定租户/组织scope校验', async () => {
     app.get(OAuthRuntimeService).provider();
     const metadata = await http()
@@ -6332,7 +6101,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       enabled: true,
       authMethod: 'none',
       redirectUris: ['https://client.example/callback'],
-      scopes: ['ai:read'],
+      scopes: ['system:read'],
     }).expect(200);
     oauthClientRow = created.body.data.id as string;
     const info = await post('oauth/client/info', tokens[0], {
@@ -6356,7 +6125,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     expect(oauthRefresh).toBeTruthy();
     const principal = await app
       .get(OAuthRuntimeService)
-      .runAuthorized(oauthAccess, audience, 'ai:task:info', async () =>
+      .runAuthorized(oauthAccess, audience, 'system:parameter:info', async () =>
         context.current(),
       );
     expect(principal).toMatchObject({
@@ -6367,7 +6136,12 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     await expect(
       app
         .get(OAuthRuntimeService)
-        .runAuthorized(oauthAccess, audience, 'ai:task:add', async () => true),
+        .runAuthorized(
+          oauthAccess,
+          audience,
+          'system:parameter:add',
+          async () => true,
+        ),
     ).rejects.toThrow();
     await expect(
       app
@@ -6375,7 +6149,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         .runAuthorized(
           oauthAccess,
           'http://127.0.0.1:3012/open',
-          'ai:task:info',
+          'system:parameter:info',
           async () => true,
         ),
     ).rejects.toThrow();
@@ -6399,7 +6173,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       client_id: oauthClientId,
       redirect_uri: 'https://client.example/callback',
       response_type: 'code',
-      scope: 'openid ai:read',
+      scope: 'openid system:read',
       resource: audience,
     });
     expect([400, 303]).toContain(without.status);
@@ -6413,7 +6187,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         client_id: oauthClientId,
         redirect_uri: 'https://evil.example/callback',
         response_type: 'code',
-        scope: 'openid ai:read',
+        scope: 'openid system:read',
       })
       .expect(400);
     const mine = await http()
@@ -6428,7 +6202,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       orgId: orgs[0],
       audience,
       active: true,
-      scopes: expect.arrayContaining(['ai:read']),
+      scopes: expect.arrayContaining(['system:read']),
     });
     await post('oauth/grant/revoke-mine', tokens[1], { id: grant.id }).expect(
       404,
@@ -6448,7 +6222,12 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
     await expect(
       app
         .get(OAuthRuntimeService)
-        .runAuthorized(freshAccess, audience, 'ai:task:info', async () => true),
+        .runAuthorized(
+          freshAccess,
+          audience,
+          'system:parameter:info',
+          async () => true,
+        ),
     ).rejects.toThrow();
   });
   it('OAuth发现文档的撤销端点可撤销刷新凭据并阻断同授权的访问', async () => {
@@ -6469,7 +6248,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         .runAuthorized(
           access_token,
           audience,
-          'ai:task:info',
+          'system:parameter:info',
           async () => true,
         );
     await expect(useAccess()).resolves.toBe(true);
@@ -6502,7 +6281,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         response_types: ['code'],
         grant_types: ['authorization_code', 'refresh_token'],
         token_endpoint_auth_method: 'none',
-        scope: 'openid offline_access ai:read',
+        scope: 'openid offline_access system:read',
       })
       .expect(201);
     expect(registered.body.client_id).toMatch(
@@ -6561,7 +6340,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         authMethod: 'client_secret_basic',
         secret,
         redirectUris: ['https://client.example/callback'],
-        scopes: ['ai:read'],
+        scopes: ['system:read'],
         serviceUserId: serviceId,
         serviceOrgId: orgs[0],
       }).expect(200);
@@ -6576,7 +6355,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       .type('form')
       .send({
         grant_type: 'client_credentials',
-        scope: 'ai:read',
+        scope: 'system:read',
         resource: audience,
       });
     if (token.status !== 200)
@@ -6587,7 +6366,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       .runAuthorized(
         token.body.access_token,
         audience,
-        'ai:task:info',
+        'system:parameter:info',
         async () => context.current(),
       );
     expect(identity).toMatchObject({
@@ -6602,7 +6381,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         .runAuthorized(
           token.body.access_token,
           audience,
-          'ai:task:info',
+          'system:parameter:info',
           async () => true,
         ),
     ).rejects.toThrow();
@@ -6641,7 +6420,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
       authMethod: 'private_key_jwt',
       jwks: { keys: [publicJwk] },
       redirectUris: ['https://client.example/callback'],
-      scopes: ['ai:read'],
+      scopes: ['system:read'],
       serviceUserId: serviceId,
       serviceOrgId: orgs[0],
     }).expect(200);
@@ -6666,7 +6445,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
           'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
         client_assertion: assertion,
         resource: audience,
-        scope: 'ai:read',
+        scope: 'system:read',
       });
     const loaded = await app
       .get(OAuthRuntimeService)
@@ -6719,7 +6498,7 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         .runAuthorized(
           refreshed.body.access_token,
           audience,
-          'ai:task:info',
+          'system:parameter:info',
           async () => true,
         ),
     ).rejects.toThrow();
@@ -8101,7 +7880,6 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         'system:read',
         'system:write',
         'system:risk',
-        'ai:read',
         'order:read',
         'order:risk',
         'workflow:read',
@@ -8116,7 +7894,6 @@ describe('T48–T50 AI与OAuth真实身份定向验证', () => {
         'system:read',
         'system:write',
         'system:risk',
-        'ai:read',
         'order:read',
         'order:risk',
       ])

@@ -53,6 +53,45 @@ function success(reply: Reply, code: string) {
   return reply;
 }
 
+// 只映射受支持的错误码。上游 errmsg、请求地址和网络异常可能含有凭据或成员信息。
+class WeComFailure extends Error {}
+
+async function wecomRequest(url: URL) {
+  let reply: Reply;
+  try {
+    reply = await request(url);
+  } catch {
+    throw new WeComFailure(
+      '企业微信接口请求失败，请检查后端到 qyapi.weixin.qq.com 的网络连接后重试',
+    );
+  }
+  switch (reply.errcode) {
+    case 0:
+      return reply;
+    case 60020:
+      throw new WeComFailure(
+        '企业微信拒绝访问（60020），请核对该应用的企业可信 IP 是否包含后端公网出口 IP',
+      );
+    case 40029:
+      throw new WeComFailure(
+        '企业微信授权码无效（40029），请重新发起授权并扫描新二维码',
+      );
+    case 48002:
+      throw new WeComFailure(
+        '企业微信接口权限不足（48002），请检查自建应用的权限和可见范围',
+      );
+    default:
+      if (
+        Number.isSafeInteger(reply.errcode) &&
+        Math.abs(Number(reply.errcode)) < 1000000
+      )
+        throw new WeComFailure(
+          '企业微信接口拒绝请求，错误码 ' + String(reply.errcode),
+        );
+      throw new WeComFailure('企业微信接口响应格式异常，请稍后重试');
+  }
+}
+
 @Injectable()
 export class SocialLoginAdapter {
   authorize(
@@ -102,8 +141,7 @@ export class SocialLoginAdapter {
         corpid: app.companyId,
         corpsecret: secret,
       }).toString();
-      const reply = await request(url);
-      return string(success(reply, 'errcode').access_token);
+      return string((await wecomRequest(url)).access_token);
     }
     if (app.platform === 'dingtalk') {
       const reply = await request(
@@ -128,7 +166,9 @@ export class SocialLoginAdapter {
   async verify(app: SocialLoginApp, secret: string) {
     try {
       await this.appToken(app, secret);
-    } catch {
+    } catch (error) {
+      if (error instanceof WeComFailure)
+        throw crudErrors.badRequest(error.message);
       throw crudErrors.badRequest('平台无法验证应用凭据');
     }
   }
@@ -139,6 +179,7 @@ export class SocialLoginAdapter {
     code: string,
     redirect: string,
     verifier: string,
+    flow: 'login' | 'bind' = 'login',
   ) {
     try {
       if (app.platform === 'wecom') {
@@ -150,8 +191,12 @@ export class SocialLoginAdapter {
           access_token: accessToken,
           code,
         }).toString();
-        const reply = success(await request(url), 'errcode');
-        return string(reply.userid);
+        const reply = await wecomRequest(url);
+        if (typeof reply.userid !== 'string' || !reply.userid.trim())
+          throw new WeComFailure(
+            '企业微信没有返回企业成员身份，请使用应用所属企业的成员账号重新授权',
+          );
+        return reply.userid;
       }
       if (app.platform === 'dingtalk') {
         const token = await request(
@@ -209,7 +254,9 @@ export class SocialLoginAdapter {
       if (identity.tenant_key !== app.companyId)
         throw new Error('飞书租户不一致');
       return string(identity.open_id);
-    } catch {
+    } catch (error) {
+      if (flow === 'bind' && error instanceof WeComFailure)
+        throw crudErrors.badRequest(error.message);
       throw crudErrors.badRequest('无法验证该平台的企业成员身份');
     }
   }

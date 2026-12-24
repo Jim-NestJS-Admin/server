@@ -9,8 +9,28 @@ import { apiHash } from './project-doctor.js';
 const topics = ['approval', 'generator', 'verification'] as const;
 const langs = ['zh', 'en'] as const;
 const language = z.enum(langs).default('zh');
-const topic = z.enum(topics);
+const extraTopics = ['plugin', 'service', 'module'] as const;
+const topic = z.enum([...topics, ...extraTopics]);
 const page = 1600;
+function extraGuide(
+  id: (typeof extraTopics)[number],
+  lang: (typeof langs)[number],
+) {
+  const source = readFileSync(
+    new URL(
+      '../../.agents/skills/jim-crud/references/' + id + '.' + lang + '.md',
+      import.meta.url,
+    ),
+    'utf8',
+  ).replaceAll('\r\n', '\n');
+  const [title, ...lines] = source.trim().split('\n');
+  return {
+    id,
+    title: title.replace(/^# /, ''),
+    text: lines.join('\n').trim(),
+    version: createHash('sha256').update(source).digest('hex'),
+  };
+}
 function index(lang: (typeof langs)[number], server: string) {
   const source = readFileSync(
     new URL(
@@ -31,12 +51,15 @@ function index(lang: (typeof langs)[number], server: string) {
     language: lang,
     version: createHash('sha256').update(source).digest('hex'),
     contract,
-    sections: topics.map((id, i) => {
-      const section = sections[i]!;
-      if (!section.startsWith(id + ' ')) throw Error('指南章节标识不匹配');
-      const [title, ...lines] = section.slice(id.length + 1).split('\n');
-      return { id, title, text: lines.join('\n').trim() };
-    }),
+    sections: [
+      ...topics.map((id, i) => {
+        const section = sections[i]!;
+        if (!section.startsWith(id + ' ')) throw Error('指南章节标识不匹配');
+        const [title, ...lines] = section.slice(id.length + 1).split('\n');
+        return { id, title, text: lines.join('\n').trim(), version: undefined };
+      }),
+      ...extraTopics.map((id) => extraGuide(id, lang)),
+    ],
   };
 }
 export function searchGuide(
@@ -54,9 +77,10 @@ export function searchGuide(
           (s.id + ' ' + s.title + ' ' + s.text).toLowerCase().includes(t),
         ),
       )
-      .map(({ id, title, text }) => ({
+      .map(({ id, title, text, version }) => ({
         id,
         title,
+        ...(version ? { version } : {}),
         length: text.length,
         excerpt: text.slice(0, 120),
       })),
@@ -79,6 +103,7 @@ export function readGuide(
     throw Error('未知主题或偏移量');
   return {
     ...meta,
+    ...(section.version ? { version: section.version } : {}),
     id,
     title: section.title,
     text: section.text.slice(offset, offset + page),

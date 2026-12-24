@@ -33,6 +33,8 @@ const cases = [
   ['codegen-mcp', '--offline'],
   ['codegen-mcp'],
   ['export-openapi'],
+  ['jim', 'plugin', 'keygen', join(root, 'offline')],
+  ['jim', 'plugin', 'sign', 'input.json', 'key', 'out.jim'],
   ['bootstrap-local'],
   ['bootstrap-local', '--menus-only'],
   ['bootstrap-local', '--migrate-only'],

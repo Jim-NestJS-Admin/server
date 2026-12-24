@@ -1,4 +1,5 @@
 import { CodeUsageDiagnostics } from './usage-diagnostics.js';
+import { CodePreviewService, localPreview } from './code-preview.service.js';
 import { AppConfigService } from '../../../core/config/app-config.service.js';
 import { TenantSource } from '../../../core/tenant/tenant-source.js';
 import { CrudRuntime } from '../../../core/crud/crud.runtime.js';
@@ -33,6 +34,7 @@ import { canonicalTimeZone } from '../../../core/time/time-zones.js';
 import { BusinessException } from '../../../core/exceptions/business.exception.js';
 import { ErrorCode } from '../../../core/exceptions/error-code.js';
 import {
+  type RuleConfig,
   validateConfig,
   compatible,
   maximum,
@@ -95,6 +97,7 @@ export class CodeRuleService
     private readonly diagnostics: CodeUsageDiagnostics,
     private readonly config: AppConfigService,
     private readonly tenantSource: TenantSource,
+    private readonly previews: CodePreviewService,
   ) {
     super();
   }
@@ -499,13 +502,32 @@ export class CodeRuleService
       .getOne();
     const start = seq ? BigInt(seq.current) + 1n : BigInt(rule.start);
     if (start > maximum(rule)) conflict('流水号已用尽，请新建规则并更换绑定');
-    return {
-      codes: Array.from({ length: 3 }, (_, i) => start + BigInt(i))
-        .filter((n) => n <= maximum(rule))
-        .map((n) => renderCode(rule, n, now)),
-      periodKey: period,
-      consumes: false,
+    return this.previewCodes(rule, now, start.toString(), period);
+  }
+
+  async previewCodes(
+    rule: RuleConfig,
+    now: Date,
+    start = rule.start,
+    expectedPeriod?: string,
+  ) {
+    // 只传入渲染规则和当前序号，不向计算服务传递实体或访问凭证。
+    const input = {
+      timezone: rule.timezone,
+      resetPeriod: rule.resetPeriod,
+      segments: rule.segments,
+      start,
+      timestamp: now.getTime(),
     };
+    const output = await this.previews.render(input);
+    const count = Math.min(Number(maximum(input) - BigInt(start) + 1n), 3);
+    if (
+      output.periodKey !== (expectedPeriod ?? periodKey(rule, now)) ||
+      output.codes.length !== count ||
+      new Set(output.codes).size !== count
+    )
+      return localPreview(input);
+    return output;
   }
   async versions(ruleId: string) {
     const visible = await this.info(ruleId);

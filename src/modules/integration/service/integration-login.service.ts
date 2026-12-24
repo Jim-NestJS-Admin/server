@@ -2,6 +2,7 @@ import { LoginFactor } from '../../../core/auth/login-factor.js';
 import { Injectable } from '@nestjs/common';
 import { SystemDirectory } from '../../system/service/system-directory.service.js';
 import { createHash, randomBytes } from 'node:crypto';
+import { PLATFORM_TENANT_ID } from '../../../core/tenant/tenant.constants.js';
 import { RequestContext } from '../../../core/tenant/request-context.js';
 import { RedisService } from '../../../core/redis/redis.service.js';
 import { TenantRepositoryFactory } from '../../../core/tenant/tenant-repository.js';
@@ -31,6 +32,8 @@ export class IntegrationLoginService {
     private readonly directory: SystemDirectory,
   ) {}
   private async assertLegacyLogin() {
+    if (this.context.current().tenantId === PLATFORM_TENANT_ID)
+      throw crudErrors.badRequest('平台账号请使用本人绑定的企业微信登录');
     const configured = await this.repos
       .for(SocialLoginApp)
       .query('a')
@@ -144,11 +147,19 @@ export class IntegrationLoginService {
     const identity = await this.directory.notificationIdentity(userId);
     const currentOrg =
       orgs.find((org) => org.id === identity?.orgId) ?? orgs[0];
-    if (!currentOrg) throw crudErrors.badRequest('账号尚未分配可用组织角色');
+    // 平台管理员的全局角色没有组织范围，与密码登录一致保留空组织。
+    if (
+      !currentOrg &&
+      (tenantId !== PLATFORM_TENANT_ID ||
+        !(await this.directory.grants(tenantId, userId)).some(
+          (grant) => grant.scopeOrgId === null,
+        ))
+    )
+      throw crudErrors.badRequest('账号尚未分配可用组织角色');
     const created = await this.sessions.create({
       tenantId,
       userId,
-      orgId: currentOrg.id,
+      orgId: currentOrg?.id ?? null,
       ip,
       userAgent,
       expectedEpoch: epoch,
@@ -170,7 +181,7 @@ export class IntegrationLoginService {
           userId,
           sessionId: created.session.sessionId,
           sessionVersion: created.session.version,
-          orgId: currentOrg.id,
+          orgId: currentOrg?.id ?? null,
         }),
         expiresIn: this.tokens.accessTtlSeconds,
         tokenType: 'Bearer' as const,
