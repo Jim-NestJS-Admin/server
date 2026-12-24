@@ -122,6 +122,8 @@ describe('Plugins 签发和资源边界', () => {
         enabled: true,
         packages: [pkg],
       };
+      await expect(a.save('../stock', state)).rejects.toThrow();
+      await expect(a.save('sub\\stock', state)).rejects.toThrow();
       await a.save('stock', state);
       await expect(a.save('other', state)).rejects.toThrow();
       await expect(

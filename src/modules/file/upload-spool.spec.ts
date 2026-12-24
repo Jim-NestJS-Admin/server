@@ -12,6 +12,8 @@ it('私有分片目录限制路径、按位置写入、校验整文件并仅回�
     const data = Buffer.from('hello');
     const hash = createHash('sha256').update(data).digest('hex');
     await expect(spool.write('../outside', 0, data)).rejects.toThrow();
+    await expect(spool.discard('sub/' + id)).rejects.toThrow();
+    await expect(spool.write('sub\\' + id, 0, data)).rejects.toThrow();
     await spool.write(id, 0, data.subarray(0, 2));
     await expect(spool.write(id, 4, data)).rejects.toThrow();
     await spool.write(id, 2, data.subarray(2));

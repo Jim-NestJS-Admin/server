@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import {
   lstat,
   readFile,
@@ -126,7 +126,9 @@ export class PluginStore {
   }
   async save(id: string, state: PluginState) {
     if (!this.locked) throw Error('需要独占目录');
-    const file = join(this.root, 'plugin-' + pluginId.parse(id) + '.state');
+    const name = 'plugin-' + pluginId.parse(id) + '.state';
+    const file = resolve(this.root, basename(name));
+    if (dirname(file) !== resolve(this.root)) throw Error('无效插件路径');
     const tmp = file + '.' + randomUUID() + '.tmp';
     const content = JSON.stringify({
       ...state,

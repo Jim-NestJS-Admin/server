@@ -9,7 +9,7 @@ import {
   unlink,
 } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { LocalBlobStore } from '../storage/local.store.js';
 import { BusinessException } from '../../../core/exceptions/business.exception.js';
 import { ErrorCode } from '../../../core/exceptions/error-code.js';
@@ -40,7 +40,9 @@ export class UploadSpool {
   }
   private path(id: string) {
     if (!validId.test(id)) throw new Error('无效上传编号');
-    return resolve(this.directory, id);
+    const path = resolve(this.directory, basename(id));
+    if (dirname(path) !== this.directory) throw new Error('无效分片路径');
+    return path;
   }
   async write(id: string, offset: number, data: Buffer) {
     await this.ready();
